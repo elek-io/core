@@ -56,7 +56,7 @@ const indexUrl = import.meta.resolve('@elek-io/core/docs/index.md');
 
 ## Concepts
 
-elek.io Core organises content into a small set of nested concepts:
+elek.io Core organizes content into a small set of nested concepts:
 
 ```
 |-- Project - e.g. "Website" - a git-versioned container for everything below
