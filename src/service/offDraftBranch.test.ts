@@ -11,6 +11,7 @@ import {
   createProject,
   execGit,
   expectCoreError,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -47,6 +48,7 @@ describe('A Project off its draft branch', function () {
 
   /** Every entry point that writes a Project, its content or its remote. */
   function writes(): [label: string, run: () => Promise<unknown>][] {
+    const titleFieldId = uuid();
     return [
       [
         'collections.create',
@@ -60,7 +62,8 @@ describe('A Project off its draft branch', function () {
             },
             slug: { singular: 'never', plural: 'nevers' },
             description: { en: 'Never created', de: 'Never created' },
-            fieldDefinitions: [],
+            entryTitleFieldDefinitionId: titleFieldId,
+            fieldDefinitions: [titleFieldDefinition(titleFieldId)],
           }),
       ],
       [
@@ -76,7 +79,8 @@ describe('A Project off its draft branch', function () {
             },
             slug: { singular: 'never', plural: 'nevers' },
             description: { en: 'Never updated', de: 'Never updated' },
-            fieldDefinitions: [],
+            entryTitleFieldDefinitionId: titleFieldId,
+            fieldDefinitions: [titleFieldDefinition(titleFieldId)],
           }),
       ],
       [
@@ -475,6 +479,7 @@ describe('A Project off its draft branch', function () {
     const halfAProject = uuid();
     await Fs.ensureDir(core.util.pathTo.project(halfAProject));
 
+    const titleFieldId = uuid();
     for (const id of [missing, halfAProject]) {
       await expectCoreError(
         core.collections.create({
@@ -486,7 +491,8 @@ describe('A Project off its draft branch', function () {
           },
           slug: { singular: 'never', plural: 'nevers' },
           description: { en: 'Never created', de: 'Never created' },
-          fieldDefinitions: [],
+          entryTitleFieldDefinitionId: titleFieldId,
+          fieldDefinitions: [titleFieldDefinition(titleFieldId)],
         }),
         'NotFound'
       );
