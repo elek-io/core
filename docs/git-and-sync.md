@@ -15,7 +15,7 @@ A Project is a git repository you can read with any tool, but change only throug
 
 Reading is safe: a log, a diff, a backup, or a copy of the folder.
 
-One state Core does guard against is the wrong branch. A working tree left off `draft`, by a `git switch` run by hand or by `branches.switch()`, has every write and every `synchronize()` refused until it is back, see [The branch model](#the-branch-model).
+One state Core does guard against is the wrong branch. A working tree left off `draft`, by a `git switch` run by hand or by `branches.switch()`, has every edit, every Release and every `synchronize()` refused until it is back, see [The branch model](#the-branch-model).
 
 ## The git backend
 
@@ -37,11 +37,13 @@ When `core.projects.create()` runs, it initializes the repository with `main` as
 
 `draft` is promoted into `main` through **Releases** (tagged snapshots managed by `core.releases`). Day-to-day create / update / delete operations never touch `main` directly.
 
-**Every write and every sync needs `draft`.** Off it, each one throws `PreconditionFailed` with the reason `not_on_draft` and writes nothing. The message names the branch the Project is on, or says it is on none, which is what a detached `HEAD` is:
+**Every edit, every Release and every sync needs `draft`.** Off it, each call below throws `PreconditionFailed` with the reason `not_on_draft` and writes nothing. The message names the branch the Project is on, or says it is on none, which is what a detached `HEAD` is:
 
 - Every content create, update and delete, and `projects.update()`.
 - `projects.synchronize()`, so unreleased edits never reach the remote's `main`.
 - `releases.prepare()`, `releases.create()` and `releases.createPreview()`, which already compared `draft` against `main`.
+
+`branches.switch()` itself, `projects.delete()` and `projects.setRemoteOriginUrl()` still run off `draft`.
 
 So switching to `main` is for reading released content, and `branches.switch({ branch: 'draft' })` is what makes a Project writable again. The one exception is Core itself: `projects.upgrade()` refuses off `draft` too, then migrates every file on an `upgrade/core-*` branch of its own, which only its own writes reach, and a Release commits the version on `main`.
 

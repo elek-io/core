@@ -79,7 +79,7 @@ export class AssetService extends AbstractEntityService {
    *
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
    * off the `draft` branch, and `BadRequest` for a file type Core cannot
-   * recognise. A failure mid-write rolls the working tree back.
+   * recognize. A failure mid-write rolls the working tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -238,7 +238,7 @@ export class AssetService extends AbstractEntityService {
    * extension differs.
    *
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, and `BadRequest` for an unrecognised file type. A
+   * off the `draft` branch, and `BadRequest` for an unrecognized file type. A
    * failure mid-write rolls the working tree back.
    *
    * @see ../../contributing/error-handling-internals.md

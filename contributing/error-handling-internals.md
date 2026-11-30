@@ -177,7 +177,9 @@ It is a field of its own rather than `Error.cause`, which was the first pick and
 - `cause` already carries git's stdout and stderr, which echo the command line and can hold a remote URL with a credential, so a host such as Desktop drops it at its process boundary rather than forwarding it, while the local API answers with its stack because nothing there leaves the computer.
 - A host that forwards the cause to a window would then have to tell structured data from git's text, and a refusal would arrive with nothing to branch on.
 
-Each value names the state Core refused for rather than the call that was refused, which is why `read_only_mode` and `provisioned_copy` are set in `assertNotReadOnly` and `assertNotProvisioned` and in the git-layer backstops alike. The states below the service layer carry theirs the same way:
+Each value names the state Core refused for rather than the call that was refused, which is why `read_only_mode` and `provisioned_copy` are set in `assertNotReadOnly` and `assertNotProvisioned` and in the git-layer backstops alike.
+
+`not_on_draft` comes from one `notOnDraftError`, which `assertOnDraft` throws for an edit, a sync or an upgrade, and the `diff` behind every Release call throws for a Release. The states below the service layer carry theirs the same way:
 
 - `classifyLoadError`, for a loader that failed.
 - `CloudClient.request`, for a Cloud that did not answer.
