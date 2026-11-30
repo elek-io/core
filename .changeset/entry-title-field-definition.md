@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**Every Collection names the field definition whose Value titles its Entries**, in the new required `entryTitleFieldDefinitionId`. Until now every app guessed, usually by taking the first field that held text, so the same Entry was named differently in two apps and reordering a Collection's fields renamed every Entry in it.
+**Every Collection names the field definition whose Value titles its Entries**, in the new required `entryTitleFieldDefinitionId`. Until now every app guessed, usually by taking the first field that held text, so two apps could name the same Entry differently, and reordering a Collection's fields could rename every Entry in it.
 
 ```typescript
 const nameFieldDefinitionId = uuid();
