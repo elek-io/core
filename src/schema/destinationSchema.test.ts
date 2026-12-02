@@ -10,11 +10,11 @@ const ids = {
   headline: '00000000-0000-4000-8000-000000000012',
 };
 
-/** A `destination.json` as Core wrote one before a field had ways of filling */
-const before = {
+/** A `destination.json` as Core writes one */
+const stored = {
   objectType: 'destination',
   id: ids.destination,
-  coreVersion: '0.28.0',
+  coreVersion: '0.29.0',
   created: '2026-11-24T00:00:00.000Z',
   updated: null,
   name: 'autohaus-ebersfelde.de',
@@ -23,39 +23,83 @@ const before = {
   mapping: {
     collections: {
       [ids.cars]: {
-        from: { collectionId: ids.ownCars },
-        fields: { [ids.title]: { fieldDefinitionId: ids.headline } },
+        from: { collectionId: ids.ownCars, where: [] },
+        fields: {
+          [ids.title]: { fill: 'field', fieldDefinitionId: ids.headline },
+        },
       },
     },
   },
+  waiting: null,
+  createdFromTheme: { collectionIds: [], componentIds: [] },
 };
 
-describe('destinationFileSchema', function () {
-  it('reads a Destination written before a field had ways of filling', function () {
-    const parsed = destinationFileSchema.parse(before);
+/** The stored Destination with one Mapping entry of the caller's shape */
+function mapped(collectionMapping: unknown) {
+  return {
+    ...stored,
+    mapping: { collections: { [ids.cars]: collectionMapping } },
+  };
+}
 
-    expect(parsed.mapping.collections[ids.cars]).toEqual({
-      from: { collectionId: ids.ownCars, where: [] },
-      fields: {
-        [ids.title]: { fill: 'field', fieldDefinitionId: ids.headline },
-      },
-    });
-    expect(parsed.waiting).toEqual(null);
-    expect(parsed.createdFromTheme).toEqual({
-      collectionIds: [],
-      componentIds: [],
-    });
+describe('destinationFileSchema', function () {
+  it('reads one as Core writes it', function () {
+    expect(destinationFileSchema.parse(stored)).toEqual(stored);
   });
 
-  it('reads the Mapping of a version that waits the same way', function () {
-    const parsed = destinationFileSchema.parse({
-      ...before,
-      waiting: { version: '1.1.0', mapping: before.mapping },
-    });
+  it('refuses a Mapping that does not say how a field is filled', function () {
+    expect(
+      destinationFileSchema.safeParse(
+        mapped({
+          from: { collectionId: ids.ownCars, where: [] },
+          fields: { [ids.title]: { fieldDefinitionId: ids.headline } },
+        })
+      ).success
+    ).toBe(false);
+  });
 
-    expect(parsed.waiting?.mapping.collections[ids.cars]?.fields).toEqual({
-      [ids.title]: { fill: 'field', fieldDefinitionId: ids.headline },
-    });
+  it('refuses a Mapping that does not say which Entries it takes', function () {
+    expect(
+      destinationFileSchema.safeParse(
+        mapped({
+          from: { collectionId: ids.ownCars },
+          fields: {
+            [ids.title]: { fill: 'field', fieldDefinitionId: ids.headline },
+          },
+        })
+      ).success
+    ).toBe(false);
+  });
+
+  it('refuses one that does not say whether a version waits', function () {
+    const { waiting: _waiting, ...withoutWaiting } = stored;
+
+    expect(destinationFileSchema.safeParse(withoutWaiting).success).toBe(false);
+  });
+
+  it('refuses one that does not say what it created from its theme', function () {
+    const { createdFromTheme: _created, ...withoutCreated } = stored;
+
+    expect(destinationFileSchema.safeParse(withoutCreated).success).toBe(false);
+  });
+
+  it('refuses the Mapping of a version that waits the same way', function () {
+    expect(
+      destinationFileSchema.safeParse({
+        ...stored,
+        waiting: {
+          version: '1.1.0',
+          mapping: {
+            collections: {
+              [ids.cars]: {
+                from: { collectionId: ids.ownCars, where: [] },
+                fields: { [ids.title]: { fieldDefinitionId: ids.headline } },
+              },
+            },
+          },
+        },
+      }).success
+    ).toBe(false);
   });
 });
 

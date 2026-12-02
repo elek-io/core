@@ -438,6 +438,8 @@ describe('DestinationService', function () {
           kind: 'website',
           contract: { id: uuid(), version: '1.0.0' },
           mapping: { collections: {} },
+          waiting: null,
+          createdFromTheme: { collectionIds: [], componentIds: [] },
         });
       }
       const folderOrder = (

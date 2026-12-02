@@ -30,6 +30,6 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 
 **Two websites on one theme each keep their own version.** Switching one leaves the other as it is. Finding and keeping a new version reads the theme's address, while switching, checking and building read the Contract copies the Project keeps, so a switch needs no access to the theme. A site's build reads the version its website uses and never one that waits, so a theme's new version changes nothing until the website switches to it.
 
-A website with no version waiting behaves exactly as before: `destination.json` gains `waiting`, and a file written before a version could wait reads as one that follows the version it uses. See `docs/destinations.md`.
+A website with no version waiting behaves exactly as before, and its `destination.json` says so under `waiting`. See `docs/destinations.md`.
 
 **A version is one `semver` reads and writes back unchanged**, in every version Core parses. So `1.1.0-rc-hotfix.1` is a version and a theme's tag for it is read, while `01.1.0`, `1.0.0-beta_1` and `1.0.0+build.1` are refused rather than kept and compared later.

@@ -97,7 +97,7 @@ A Project with no website behaves exactly as one did before Destinations existed
 
 ## What a Mapping can do
 
-A Mapping fills each field of the Contract in one of four ways, named by `fill`. A caller writing a Mapping names it, and a `destination.json` that leaves it out reads as `field`, the way `where` left out reads as no condition and `separator` as a space.
+A Mapping fills each field of the Contract in one of four ways, named by `fill`. Every Mapping names it, the one in a `destination.json` included, and `separator` is the one thing a Mapping leaves to Core.
 
 | `fill` | Fills the field from | Takes a `language` order |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ The four ways in detail:
 
 ## Which Entries a website takes
 
-Each Collection of the Mapping takes the Entries meeting every condition under `from.where`, and all of them where it holds none, which is what a `destination.json` without it reads as.
+Each Collection of the Mapping names the conditions an Entry has to meet under `from.where`, and takes every Entry of it where that list is empty.
 
 ```typescript
 const from = {

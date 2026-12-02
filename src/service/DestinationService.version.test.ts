@@ -862,7 +862,7 @@ describe('a theme that tagged a new version', function () {
       );
     });
 
-    it('reads a Destination written before a version could wait', async function () {
+    it('refuses a stored Destination that does not say whether a version waits', async function () {
       // Written by hand rather than added, so nothing of it was read before
       // and the file itself is what answers
       const id = uuid();
@@ -876,11 +876,14 @@ describe('a theme that tagged a new version', function () {
         kind: 'website',
         contract: { id: uuid(), version: '1.0.0' },
         mapping: { collections: {} },
+        createdFromTheme: { collectionIds: [], componentIds: [] },
       });
 
-      expect(
-        (await core.destinations.read({ projectId, id })).waiting
-      ).toBeNull();
+      await expectCoreError(
+        core.destinations.read({ projectId, id }),
+        'Internal',
+        'waiting'
+      );
 
       await Fs.remove(core.util.pathTo.destination(projectId, id));
     });

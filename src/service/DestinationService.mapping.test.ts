@@ -949,15 +949,15 @@ describe('a Mapping with an editor’s options', function () {
     });
   });
 
-  describe('a Mapping made before a field had ways of filling', function () {
-    it('keeps working as it is', async function () {
+  describe('a stored Mapping that leaves out what it says', function () {
+    it('is refused when it is read, rather than read with a default', async function () {
       const website = await core.destinations.read({
         projectId: siteProjectId,
         id: websiteId,
       });
-      // A `destination.json` as Core wrote one before a field had ways of
-      // filling it and a Collection had conditions, written as a second
-      // website of the same theme so nothing of it was ever parsed
+      // A `destination.json` saying neither how a field is filled nor which
+      // Entries it takes, written as a second website of the same theme so
+      // nothing of it was ever parsed
       const id = uuid();
       const path = core.util.pathTo.destinationFile(siteProjectId, id);
       await Fs.outputJson(path, {
@@ -977,54 +977,25 @@ describe('a Mapping with an editor’s options', function () {
                 [themeTitle.id]: { fieldDefinitionId: siteHeadline.id },
               },
             },
-            [themeContacts.id]: {
-              from: { collectionId: imprints.id },
-              fields: {
-                [themePhone.id]: { fieldDefinitionId: siteTelephone.id },
-              },
-            },
           },
         },
+        waiting: null,
+        createdFromTheme: { collectionIds: [], componentIds: [] },
       });
       onTestFinished(async function () {
         await Fs.remove(core.util.pathTo.destination(siteProjectId, id));
       });
 
-      const read = await core.destinations.read({
-        projectId: siteProjectId,
-        id,
-      });
-
-      expect(read.mapping.collections[themePosts.id]).toEqual({
-        from: { collectionId: articles.id, where: [] },
-        fields: {
-          [themeTitle.id]: {
-            fill: 'field',
-            fieldDefinitionId: siteHeadline.id,
-          },
-        },
-      });
-      expect(read.createdFromTheme).toEqual({
-        collectionIds: [],
-        componentIds: [],
-      });
-      expect(
-        await core.destinations.values({
-          projectId: siteProjectId,
-          id,
-          contractCollectionId: themePosts.id,
-          entryId: golf,
-        })
-      ).toMatchObject({ title: text('Golf GTI') });
-      expect(
-        await core.destinations.checkAll({ projectId: siteProjectId, id })
-      ).toEqual([]);
-      expect(
-        await core.destinations.createdCollections({
-          projectId: siteProjectId,
-          id,
-        })
-      ).toEqual([]);
+      await expectCoreError(
+        core.destinations.read({ projectId: siteProjectId, id }),
+        'Internal',
+        'where'
+      );
+      await expectCoreError(
+        core.destinations.checkAll({ projectId: siteProjectId, id }),
+        'Internal',
+        'where'
+      );
     });
   });
 

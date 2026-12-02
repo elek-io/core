@@ -62,12 +62,11 @@ export type FixedValue = z.infer<typeof fixedValueSchema>;
  *
  * `fill` says which way: one field of the Project, a fixed Value, several
  * fields joined by `separator`, or one field whose options are matched onto
- * the Contract's. A caller names it, and a stored Mapping that leaves it out
- * reads as `field`, the one field it names.
+ * the Contract's. Every Mapping names it, a stored one included.
  */
 export const fieldMappingSchema = z.union([
   z.object({
-    fill: z.literal('field').default('field'),
+    fill: z.literal('field'),
     fieldDefinitionId: uuidSchema,
     language: mappingLanguagesSchema.optional(),
   }),
@@ -106,14 +105,14 @@ export type EntryCondition = z.infer<typeof entryConditionSchema>;
  * its Entries the website takes, and which of its field definitions fills
  * each field, keyed by the Contract's own ids.
  *
- * `where` holds the conditions an Entry has to meet, all of them. A caller
- * names it, and a stored Mapping that leaves it out reads as none, which
- * takes every Entry of the Collection.
+ * `where` holds the conditions an Entry has to meet, all of them. Every
+ * Mapping names it, a stored one included, and an empty list takes every
+ * Entry of the Collection.
  */
 export const collectionMappingSchema = z.object({
   from: z.object({
     collectionId: uuidSchema,
-    where: z.array(entryConditionSchema).default([]),
+    where: z.array(entryConditionSchema),
   }),
   fields: z.record(uuidSchema, fieldMappingSchema),
 });
@@ -158,11 +157,8 @@ export const destinationFileSchema = baseFileSchema.extend({
   kind: destinationKindSchema,
   contract: z.object({ id: uuidSchema, version: versionSchema }),
   mapping: mappingSchema,
-  /**
-   * Defaults to none, so a Destination written before a version could wait
-   * reads as one that follows the version it uses.
-   */
-  waiting: waitingVersionSchema.nullable().default(null),
+  /** Null while no newer version waits, which is what a new website is */
+  waiting: waitingVersionSchema.nullable(),
   /**
    * What this website created from its theme, in the order it was created,
    * so an app groups those Collections under the website they came from and
@@ -170,12 +166,10 @@ export const destinationFileSchema = baseFileSchema.extend({
    * Collection deleted since is still named here and holds nothing, which is
    * why `createdCollections()` reads them against the Project.
    */
-  createdFromTheme: z
-    .object({
-      collectionIds: z.array(uuidSchema),
-      componentIds: z.array(uuidSchema),
-    })
-    .default({ collectionIds: [], componentIds: [] }),
+  createdFromTheme: z.object({
+    collectionIds: z.array(uuidSchema),
+    componentIds: z.array(uuidSchema),
+  }),
 });
 export type DestinationFile = z.infer<typeof destinationFileSchema>;
 
