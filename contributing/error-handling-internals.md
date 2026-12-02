@@ -98,7 +98,7 @@ Two things about the reset decide what may go inside the wrapper:
 
 An operation that cannot make one commit resets to the commit it started on instead, which is what `DestinationService.undoneOnFailure` does for creating from a theme. That create writes a Component, its record on the Destination, the Collection and the Mapping through three services, each committing its own file.
 
-- **It wraps one step at a time**, not the whole create. A refused create keeps the Components it wrote and recorded, which is what the `resolutions` round trip retries with, while the step that did not finish leaves no Collection and no Component for the next call to refuse on.
+- **What it wraps is all or nothing.** `createCollection()` wraps its whole create, so a failure anywhere in it leaves no Collection and no Component for the next call to refuse on. `createFieldDefinition()` wraps one step at a time, because a refused create keeps the Components it wrote and recorded, which is what the `resolutions` round trip retries with.
 - **The reset's own failure is logged and swallowed**, the way `ReleaseService.unwind` handles its steps, so the caller is told what made the step fail rather than what failed while undoing it.
 - **It reaches further back than `HEAD`**, and is repository wide the same way, so a commit another call landed during the step would go with it.
 
