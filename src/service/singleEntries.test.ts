@@ -36,6 +36,7 @@ describe('A Collection limited to one Entry', function () {
    */
   async function writeOlderCollection(projectId: string) {
     const id = uuid();
+    const titleFieldDefinitionId = uuid();
     const filePath = core.util.pathTo.collectionFile(projectId, id);
     await Fs.outputJson(filePath, {
       objectType: 'collection',
@@ -50,9 +51,10 @@ describe('A Collection limited to one Entry', function () {
       slug: { singular: 'page', plural: 'pages' },
       description: { en: 'The pages', de: 'Die Seiten' },
       icon: 'home',
+      entryTitleFieldDefinitionId: titleFieldDefinitionId,
       fieldDefinitions: [
         {
-          id: uuid(),
+          id: titleFieldDefinitionId,
           slug: 'title',
           valueType: 'string',
           fieldType: 'text',
@@ -198,6 +200,7 @@ describe('A Collection limited to one Entry', function () {
       name: single.name,
       description: single.description,
       slug: single.slug,
+      entryTitleFieldDefinitionId: single.entryTitleFieldDefinitionId,
       fieldDefinitions: single.fieldDefinitions,
     });
     expect(kept.isSingleEntry).toBe(true);

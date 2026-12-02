@@ -10,6 +10,7 @@ import {
 } from 'vitest';
 import core, {
   CoreError,
+  entryTitleFieldTypeSchema,
   flattenFieldDefinitions,
   uuid,
   type Collection,
@@ -24,7 +25,11 @@ import {
   createFakeTheme,
   type FakeTheme,
 } from '../test/theme.js';
-import { createProject, expectCoreError } from '../test/util.js';
+import {
+  createProject,
+  expectCoreError,
+  titleFieldDefinition,
+} from '../test/util.js';
 
 function textField(
   slug: string,
@@ -199,6 +204,15 @@ async function createCollectionOf(props: {
   isSingleEntry?: boolean;
   pointsAt?: string;
 }): Promise<Collection> {
+  // A dynamic or reference field cannot title an Entry, so a Collection of
+  // those alone gets a `title` text field for it
+  const titling =
+    props.fieldDefinitions.find((field) => {
+      return entryTitleFieldTypeSchema.safeParse(field.fieldType).success;
+    }) ?? titleFieldDefinition(uuid());
+  const fieldDefinitions = props.fieldDefinitions.includes(titling)
+    ? props.fieldDefinitions
+    : [titling, ...props.fieldDefinitions];
   const created = await core.collections.create({
     projectId: props.projectId,
     icon: 'home',
@@ -211,9 +225,10 @@ async function createCollectionOf(props: {
     },
     slug: props.slug,
     description: { en: props.slug.plural, de: props.slug.plural },
-    fieldDefinitions: props.fieldDefinitions,
+    entryTitleFieldDefinitionId: titling.id,
+    fieldDefinitions,
   });
-  const points = props.fieldDefinitions.some((field) => {
+  const points = fieldDefinitions.some((field) => {
     return field.fieldType === 'entry';
   });
   if (points === false) {
@@ -226,12 +241,26 @@ async function createCollectionOf(props: {
     name: created.name,
     description: created.description,
     slug: created.slug,
+    entryTitleFieldDefinitionId: created.entryTitleFieldDefinitionId,
     fieldDefinitions: created.fieldDefinitions.map((field) =>
       'ofCollections' in field
         ? { ...field, ofCollections: [props.pointsAt ?? created.id] }
         : field
     ),
   });
+}
+
+/** The field definition whose Value titles the Entries of a Collection */
+function titlingFieldOf(collection: Collection): FieldDefinition {
+  const found = flattenFieldDefinitions(collection.fieldDefinitions).find(
+    (fieldDefinition) => {
+      return fieldDefinition.id === collection.entryTitleFieldDefinitionId;
+    }
+  );
+  if (found === undefined) {
+    throw new Error('No field definition of the Collection titles its Entries');
+  }
+  return found;
 }
 
 /** A website on a theme that released the Contract given, and that theme */
@@ -1165,7 +1194,10 @@ describe('a Mapping with an editor’s options', function () {
             {
               ...rooms,
               slug: { singular: 'ring-room', plural: 'ring-rooms' },
-              fieldDefinitions: [dynamicField('blocks', [alpha])],
+              fieldDefinitions: [
+                titlingFieldOf(rooms),
+                dynamicField('blocks', [alpha]),
+              ],
             },
           ],
           components: [
@@ -1208,7 +1240,10 @@ describe('a Mapping with an editor’s options', function () {
             {
               ...rooms,
               slug: { singular: 'missing-room', plural: 'missing-rooms' },
-              fieldDefinitions: [dynamicField('blocks', [uuid()])],
+              fieldDefinitions: [
+                titlingFieldOf(rooms),
+                dynamicField('blocks', [uuid()]),
+              ],
             },
           ],
           components: [],
@@ -1790,6 +1825,7 @@ describe('a Mapping with an editor’s options', function () {
         })
       );
       // The theme tags a version holding a Collection the Project lacks
+      const caption = textField('caption');
       const offers: Collection = {
         ...structuredClone(creating['news']),
         id: uuid(),
@@ -1798,7 +1834,8 @@ describe('a Mapping with an editor’s options', function () {
           plural: { en: 'offers', de: 'offers' },
         },
         slug: { singular: 'offer', plural: 'offers' },
-        fieldDefinitions: [textField('caption')],
+        entryTitleFieldDefinitionId: caption.id,
+        fieldDefinitions: [caption],
       };
       const next: Contract = {
         ...contract,
@@ -1867,15 +1904,18 @@ describe('a Mapping with an editor’s options', function () {
         language: { default: 'en', supported: ['en'] },
       });
       destroy.push(oneLanguage.destroy);
+      const captionFieldDefinition = {
+        ...textField('caption'),
+        label: { en: 'caption' },
+      };
       await core.collections.create({
         projectId: oneLanguage.id,
         icon: 'home',
         name: { singular: { en: 'listing' }, plural: { en: 'listings' } },
         slug: { singular: 'listing', plural: 'listings' },
         description: { en: 'listings' },
-        fieldDefinitions: [
-          { ...textField('caption'), label: { en: 'caption' } },
-        ],
+        entryTitleFieldDefinitionId: captionFieldDefinition.id,
+        fieldDefinitions: [captionFieldDefinition],
       });
       const narrow = await core.contracts.generate({
         projectId: oneLanguage.id,

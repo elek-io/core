@@ -111,7 +111,8 @@ describe('a site built on its Contract through astro sync', function () {
     projectId: string,
     singular: string,
     plural: string,
-    fieldDefinitions: StringFieldDefinition[]
+    /** The first one titles the Entries */
+    fieldDefinitions: [StringFieldDefinition, ...StringFieldDefinition[]]
   ): Promise<Collection> {
     return core.collections.create({
       projectId,
@@ -122,6 +123,7 @@ describe('a site built on its Contract through astro sync', function () {
       },
       slug: { singular, plural },
       description: { en: plural, de: plural },
+      entryTitleFieldDefinitionId: fieldDefinitions[0].id,
       fieldDefinitions,
     });
   }

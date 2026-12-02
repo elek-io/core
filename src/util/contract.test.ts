@@ -85,6 +85,7 @@ function collection(
     description: { en: 'Cars' },
     icon: 'car',
     isSingleEntry: false,
+    entryTitleFieldDefinitionId: ids.titleField,
     fieldDefinitions,
   };
 }

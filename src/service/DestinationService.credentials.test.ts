@@ -7,7 +7,13 @@ import { FakeCloudGit } from '../test/cloudGit.js';
 import { createCredentialRecorder } from '../test/credentialRecorder.js';
 import { startFakeGitHost, type Authorize } from '../test/gitHost.js';
 import { testUserProps } from '../test/setup.js';
-import { createTmpCore, execGit, expectCoreError } from '../test/util.js';
+import {
+  createTmpCore,
+  execGit,
+  expectCoreError,
+  titleFieldDefinition,
+} from '../test/util.js';
+import { uuid } from '../util/shared.js';
 
 /**
  * Who answers for a theme's address, which is the one git call Core makes
@@ -100,13 +106,17 @@ async function projectOf(core: ElekIoCore) {
     description: 'A Project with a website',
     settings: { language: { default: 'en', supported: ['en'] } },
   });
+  const titleFieldDefinitionId = uuid();
   await core.collections.create({
     projectId: project.id,
     icon: 'home',
     name: { singular: { en: 'Car' }, plural: { en: 'Cars' } },
     slug: { singular: 'car', plural: 'cars' },
     description: { en: 'Cars' },
-    fieldDefinitions: [],
+    entryTitleFieldDefinitionId: titleFieldDefinitionId,
+    fieldDefinitions: [
+      titleFieldDefinition(titleFieldDefinitionId, { en: 'Title' }),
+    ],
   });
   return project;
 }

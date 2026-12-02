@@ -130,7 +130,11 @@ function references(collectionId: string, ids: string[]) {
 async function createCollectionOf(props: {
   projectId: string;
   slug: { singular: string; plural: string };
-  fieldDefinitions: Array<StringFieldDefinition | EntryFieldDefinition>;
+  /** The first one titles the Entries, so a reference cannot come first */
+  fieldDefinitions: [
+    StringFieldDefinition,
+    ...Array<StringFieldDefinition | EntryFieldDefinition>,
+  ];
   isSingleEntry?: boolean;
 }): Promise<Collection> {
   const created = await core.collections.create({
@@ -145,6 +149,7 @@ async function createCollectionOf(props: {
     },
     slug: props.slug,
     description: { en: props.slug.plural, de: props.slug.plural },
+    entryTitleFieldDefinitionId: props.fieldDefinitions[0].id,
     fieldDefinitions: props.fieldDefinitions,
   });
   const points = props.fieldDefinitions.some((field) => {
@@ -160,6 +165,7 @@ async function createCollectionOf(props: {
     name: created.name,
     description: created.description,
     slug: created.slug,
+    entryTitleFieldDefinitionId: created.entryTitleFieldDefinitionId,
     fieldDefinitions: created.fieldDefinitions.map((field) =>
       'ofCollections' in field
         ? { ...field, ofCollections: [created.id] }
@@ -1139,6 +1145,7 @@ describe('a site reading its Entries through its own Contract', function () {
       name: siteArticles.name,
       description: siteArticles.description,
       slug: siteArticles.slug,
+      entryTitleFieldDefinitionId: siteArticles.entryTitleFieldDefinitionId,
       fieldDefinitions: [
         ...siteArticles.fieldDefinitions,
         textField('byline', false),
@@ -1152,6 +1159,7 @@ describe('a site reading its Entries through its own Contract', function () {
         name: siteArticles.name,
         description: siteArticles.description,
         slug: siteArticles.slug,
+        entryTitleFieldDefinitionId: siteArticles.entryTitleFieldDefinitionId,
         fieldDefinitions: siteArticles.fieldDefinitions,
       });
     });

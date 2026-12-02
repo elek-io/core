@@ -1,5 +1,89 @@
 # @elek-io/core
 
+## 0.29.0
+
+### Minor Changes
+
+- 4cde53e: **Every Collection names the field definition whose Value titles its Entries**, in the new required `entryTitleFieldDefinitionId`. Until now every app guessed, usually by taking the first field that held text, so two apps could name the same Entry differently, and reordering a Collection's fields could rename every Entry in it.
+  
+  ```typescript
+  const nameFieldDefinitionId = uuid();
+  
+  await core.collections.create({
+    projectId: project.id,
+    icon: 'package',
+    name: {
+      singular: { en: 'Product' },
+      plural: { en: 'Products' },
+    },
+    slug: { singular: 'product', plural: 'products' },
+    description: { en: 'The products we offer' },
+    entryTitleFieldDefinitionId: nameFieldDefinitionId,
+    fieldDefinitions: [
+      { id: nameFieldDefinitionId, slug: 'name', fieldType: 'text' /* ... */ },
+    ],
+  });
+  ```
+  
+  What it accepts:
+  
+  - One of that Collection's own field definitions, at the top level or inside a group. A group's own id is not one, and neither is a field definition of a Component, which is shared between Collections.
+  - A one-line field type only: `text`, `email`, `url`, `ipv4`, `date`, `time`, `datetime`, `telephone`, `slug`, `select`. `entryTitleFieldTypeSchema` parses that list and `EntryTitleFieldType` is its type, so an app offers exactly those. `textarea` is not one of them.
+  - `create` and `update` both require it, so a Collection needs at least one one-line field definition. Either call throws `BadRequest` and writes nothing when the id is missing or names something that cannot title an Entry.
+  - An update that removes the named field definition, or changes it to a type that cannot title an Entry, is refused unless the same call names another one.
+  
+  **An older Project has to add the key to every `collection.json` by hand.** There is no migration, and nothing is loud until a Collection is read. `projects.read()` still opens the Project, `collections.count()` still counts the Collection, and `collections.list()` answers it in `total` while leaving it out of `list`, so it drops out of a list with no error. Its Entries still list and read. `collections.read()` throws `Internal`, as it does for any `collection.json` Core cannot parse, and `projects.upgrade()` refuses the whole Project with `BadRequest`. Pick a one-line field definition of that Collection and add its `id`:
+  
+  ```diff
+     "icon": "home",
+  +  "entryTitleFieldDefinitionId": "<the id of one of its one-line field definitions>",
+     "fieldDefinitions": [
+  ```
+  
+  A Collection with no one-line field definition at all, such as one holding only `markdown` and `asset` fields, has nothing to pick. Add a one-line field definition to its `fieldDefinitions` too and name that one. Its Entries hold no Value for it until each is updated, so there is nothing to read as their title yet.
+  
+  A read at a `commitHash` an older Core wrote keeps failing after the edit, because the Project's history still holds the file without the key.
+  
+  See `docs/fields.md`.
+- 30ab591: **Three of Core's own dependencies moved:**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/node-server`          | 2.1.6   | 2.1.11  |
+  | `@scalar/hono-api-reference` | 0.12.18 | 0.12.25 |
+  | `hono`                       | 4.13.17 | 4.13.22 |
+  
+  Six packages they bring moved with them: `@scalar/client-side-rendering` 0.4.17 to 0.4.24, `@scalar/helpers` 0.17.0 to 0.20.0, `@scalar/schemas` 0.16.1 to 0.20.1, `@scalar/types` 0.27.0 to 0.32.1, `@scalar/validation` 0.6.7 to 0.6.9 and `nanoid` 5.1.16 to 6.0.2.
+  
+  These moves add, remove or rename no export of any entry point and change no public type. Apart from the order members are printed in, which two builds of one source differ on anyway, they leave the declarations of all four entries as they were. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+  
+  **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.84.0 instead of 1.77.0. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
+  
+  - The moves leave the HTML Core serves and the OpenAPI document behind it byte for byte as they were, and the page still lists the same 15 content routes.
+  - The bundle is 4.68 MB instead of 4.93 MB, because Scalar highlights a code block in a description with its own highlighter rather than bundling highlight.js for it.
+  - The version of the API description is shown as it is written, so Core's `0.1.0` reads `0.1.0` where it read `v0.1.0`.
+  - Scalar redesigned the cards the request example and the example responses sit in, so the page's markup moved. Nothing else it displays did.
+  
+  **The fixes in the five hono and five node-server releases are in paths the local API does not take.** Its 15 content routes are all `GET`. Fourteen of them validate a path parameter or a query string, and the fifteenth takes no input at all. None of them reads a JSON or form body, the API calls neither `mount()` nor `serveStatic()`, and it asks for no WebSocket upgrade.
+  
+  One of them does reach it. From `@hono/node-server` 2.1.8 on, a response whose reader has disconnected is canceled rather than read to the end.
+  
+  The git Core develops and tests against moved too, to the one dugite 3.3.3 bundles, which is git 2.56.1 and Git LFS 3.8.1. The `dugite` peer range is unchanged, so the version a consumer installs still decides which git runs.
+- 06994d0: **Core refuses every write and every synchronization while a Project is off its `draft` branch.** `draft` is where every change is committed, and a Project that sits on `main` used to take edits and commit them there. The next `synchronize()` then pushed those unreleased edits to the remote's `main`, the released branch, and the next Release was refused because `draft` lacked them. Only raw git got such a Project back.
+  
+  Off `draft`, each of these throws `PreconditionFailed` before anything is written, with the branch in its message:
+  
+  - Every content `create()`, `update()` and `delete()` of Collections, Components, Entries and Assets, and `projects.update()`.
+  - `projects.synchronize()`, so no unreleased edit reaches the remote.
+  - `projects.upgrade()`, which refuses at its start and then migrates every file on an `upgrade/core-*` branch of its own, as before. Only the upgrade's own writes reach that branch, so a write started beside a running upgrade is refused as well.
+  - `releases.prepare()`, `releases.create()` and `releases.createPreview()`, which already refused there.
+  
+  **One new `CoreErrorReason`, `not_on_draft`**, carried by every one of those refusals, so an app maps that state to a sentence of its own rather than reading a message. Code that maps `CoreErrorReason` exhaustively has one more value to answer. A detached `HEAD`, which has no branch to name, says so instead.
+  
+  `projects.branches.switch()` is deliberately not guarded, because it is what gets a Project back to `draft`, and neither is `projects.delete()` or `setRemoteOriginUrl()`. `projects.create()` and `clone()` leave a Project on `draft` as they did, and a Project on `draft` edits, synchronizes, upgrades and releases exactly as before.
+  
+  See `docs/git-and-sync.md`.
+
 ## 0.28.0
 
 ### Minor Changes

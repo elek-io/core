@@ -24,6 +24,7 @@ import {
   createProject,
   ensureCleanGitStatus,
   expectCoreError,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -56,7 +57,11 @@ describe('Releasing a Project that has a website', function () {
     cloned.id = uuid();
     cloned.slug = { singular: slug, plural: `${slug}s` };
     for (const field of flattenFieldDefinitions(cloned.fieldDefinitions)) {
-      field.id = uuid();
+      const own = uuid();
+      if (field.id === cloned.entryTitleFieldDefinitionId) {
+        cloned.entryTitleFieldDefinitionId = own;
+      }
+      field.id = own;
     }
     return cloned;
   }
@@ -81,6 +86,7 @@ describe('Releasing a Project that has a website', function () {
       },
       slug: { singular: slug, plural: `${slug}s` },
       description: { en: 'Notes', de: 'Notes' },
+      entryTitleFieldDefinitionId: fieldDefinitionId,
       fieldDefinitions: [
         {
           id: fieldDefinitionId,
@@ -289,6 +295,9 @@ describe('Releasing a Project that has a website', function () {
         max: null,
       };
       specFieldId = required.id;
+      // The field titling an Entry cannot be deleted, so the Collection
+      // holds one beside the field the test drops
+      const titleFieldDefinitionId = uuid();
       specs = await core.collections.create({
         projectId: project.id,
         icon: 'home',
@@ -298,7 +307,11 @@ describe('Releasing a Project that has a website', function () {
         },
         slug: { singular: 'spec', plural: 'specs' },
         description: { en: 'The specs', de: 'Die Specs' },
-        fieldDefinitions: [required],
+        entryTitleFieldDefinitionId: titleFieldDefinitionId,
+        fieldDefinitions: [
+          titleFieldDefinition(titleFieldDefinitionId),
+          required,
+        ],
       });
 
       const theme = await themeWith([
@@ -328,7 +341,9 @@ describe('Releasing a Project that has a website', function () {
       await core.collections.update({
         ...specs,
         projectId: project.id,
-        fieldDefinitions: [],
+        fieldDefinitions: specs.fieldDefinitions.filter((fieldDefinition) => {
+          return fieldDefinition.id !== specFieldId;
+        }),
       });
 
       const prepared = await core.releases.prepare({ projectId: project.id });
@@ -1064,6 +1079,7 @@ describe('Releasing a Project that has a website', function () {
         },
         slug: { singular: 'part', plural: 'parts' },
         description: { en: 'The parts', de: 'Die Teile' },
+        entryTitleFieldDefinitionId: field.status,
         fieldDefinitions: [
           {
             id: field.status,
@@ -1093,6 +1109,7 @@ describe('Releasing a Project that has a website', function () {
         },
         slug: { singular: 'spec', plural: 'specs' },
         description: { en: 'The specs', de: 'Die Specs' },
+        entryTitleFieldDefinitionId: field.vin,
         fieldDefinitions: specFields({ max: 10, options: ['red', 'blue'] }),
       });
       // No Entry holds a Value of this Collection, so a field of it is
@@ -1106,6 +1123,7 @@ describe('Releasing a Project that has a website', function () {
         },
         slug: { singular: 'label', plural: 'labels' },
         description: { en: 'The labels', de: 'Die Labels' },
+        entryTitleFieldDefinitionId: field.caption,
         fieldDefinitions: labelFields(textKind),
       });
 

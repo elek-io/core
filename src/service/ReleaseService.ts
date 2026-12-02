@@ -50,6 +50,7 @@ import {
 } from '../util/release.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
 import { issueCountsOf } from '../util/destinationCheck.js';
+import { notOnDraftError } from '../util/git.js';
 import type { ReleasePreparation } from '../util/releasePreparation.js';
 import { CoreError, datetime } from '../util/shared.js';
 import { AbstractService } from './AbstractService.js';
@@ -233,7 +234,10 @@ export class ReleaseService extends AbstractService {
    */
   public prepare(props: PrepareReleaseProps): Promise<ReleasePreparation> {
     return this.validated('prepare', prepareReleaseSchema, props, async () => {
-      const { diff, destinationIssues } = await this.diff(props.projectId);
+      const { diff, destinationIssues } = await this.diff(
+        'prepare',
+        props.projectId
+      );
       return { ...diff, destinationIssues };
     });
   }
@@ -259,6 +263,7 @@ export class ReleaseService extends AbstractService {
 
       const hasOrigin = await this.fetchOrigin(projectPath);
       const { diff, destinationIssues, released } = await this.diff(
+        'create',
         props.projectId
       );
 
@@ -391,7 +396,10 @@ export class ReleaseService extends AbstractService {
         const projectFilePath = this.pathTo.projectFile(props.projectId);
 
         const hasOrigin = await this.fetchOrigin(projectPath);
-        const { diff, destinationIssues } = await this.diff(props.projectId);
+        const { diff, destinationIssues } = await this.diff(
+          'createPreview',
+          props.projectId
+        );
 
         if (!diff.bump || !diff.nextVersion) {
           throw CoreError.preconditionFailed(
@@ -560,8 +568,15 @@ export class ReleaseService extends AbstractService {
    * The diff behind prepare(), create() and createPreview(), what every
    * Destination of the Project cannot take about `draft`, and the released
    * commit it was taken against, so create() builds on exactly that commit.
+   *
+   * Refuses a Project off `draft` with the `not_on_draft` cause every
+   * refused write carries, so all three refuse it before they read further.
+   * `context` is the calling method, for the message.
    */
-  private async diff(projectId: string): Promise<{
+  private async diff(
+    context: string,
+    projectId: string
+  ): Promise<{
     diff: ReleaseDiff;
     destinationIssues: DestinationIssue[];
     released: ReleasedSide;
@@ -571,9 +586,7 @@ export class ReleaseService extends AbstractService {
 
     const currentBranch = await this.gitService.branches.current(projectPath);
     if (currentBranch !== currentRef) {
-      throw CoreError.preconditionFailed(
-        `Not on draft branch (currently on "${currentBranch}")`
-      );
+      throw notOnDraftError(context, projectId, currentBranch);
     }
 
     const branches = await this.gitService.branches.list(projectPath);

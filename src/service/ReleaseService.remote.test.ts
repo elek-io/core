@@ -2,7 +2,7 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type ElekIoCore from '../index.node.js';
-import core, { projectFileSchema, testUserProps } from '../test/setup.js';
+import core, { projectFileSchema, testUserProps, uuid } from '../test/setup.js';
 import {
   createBareRemoteOf,
   createCollection,
@@ -11,6 +11,7 @@ import {
   createTmpCore,
   execGit,
   expectCoreError,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -25,6 +26,7 @@ describe('ReleaseService against a remote', function () {
   /** A minor change, with a slug of its own so it never clashes. */
   async function addCollection(on: ElekIoCore, projectId: string) {
     counter += 1;
+    const titleFieldDefinitionId = uuid();
     return on.collections.create({
       projectId,
       icon: 'home',
@@ -34,7 +36,8 @@ describe('ReleaseService against a remote', function () {
       },
       description: { en: 'A change', de: 'A change' },
       slug: { singular: `thing-${counter}`, plural: `things-${counter}` },
-      fieldDefinitions: [],
+      entryTitleFieldDefinitionId: titleFieldDefinitionId,
+      fieldDefinitions: [titleFieldDefinition(titleFieldDefinitionId)],
     });
   }
 
@@ -42,6 +45,21 @@ describe('ReleaseService against a remote', function () {
   async function rename(on: ElekIoCore, id: string, name: string) {
     const project = await on.projects.read({ id });
     await on.projects.update({ ...project, name });
+  }
+
+  /**
+   * A commit on the checked-out branch, made through the git layer because
+   * Core refuses every write while a Project is off `draft`.
+   */
+  async function commitByHand(path: string, id: string, name: string) {
+    const filePath = core.util.pathTo.projectFile(id);
+    const projectFile = projectFileSchema.parse(await Fs.readJson(filePath));
+    await Fs.writeJson(filePath, { ...projectFile, name });
+    await core.git.add(path, [filePath]);
+    await core.git.commit(path, {
+      method: 'update',
+      reference: { objectType: 'project', id },
+    });
   }
 
   /** The Project version committed on a ref of a repository. */
@@ -311,7 +329,7 @@ describe('ReleaseService against a remote', function () {
 
     // A commit on main that was never pushed
     await core.projects.branches.switch({ id: project.id, branch: 'main' });
-    await rename(core, project.id, 'Edited on main');
+    await commitByHand(path, project.id, 'Edited on main');
     await core.projects.branches.switch({ id: project.id, branch: 'draft' });
     const mainBefore = await core.git.revParse(path, 'main');
 

@@ -1004,6 +1004,17 @@ export class DestinationService extends AbstractEntityService {
             collectionIds,
             componentIds: components.of,
           });
+          // The Contract's own title field definition, as the Project's own.
+          // It is one of the Contract Collection's definitions, which the
+          // Contract would not parse without, so the translation holds it
+          const entryTitleFieldDefinitionId = fields.fieldDefinitionIds.get(
+            contractCollection.entryTitleFieldDefinitionId
+          );
+          if (entryTitleFieldDefinitionId === undefined) {
+            throw CoreError.internal(
+              `The Collection ${named} names the field definition "${contractCollection.entryTitleFieldDefinitionId}" as the one titling its Entries, which it does not hold`
+            );
+          }
           const created = await this.collectionService.create({
             projectId: validatedProps.projectId,
             name: contractCollection.name,
@@ -1012,6 +1023,7 @@ export class DestinationService extends AbstractEntityService {
             icon: contractCollection.icon,
             isSingleEntry: contractCollection.isSingleEntry,
             fieldDefinitions: fields.fieldDefinitions,
+            entryTitleFieldDefinitionId,
           });
           const itself = selfReferencingIds(
             contractCollection.fieldDefinitions,

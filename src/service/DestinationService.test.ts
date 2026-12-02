@@ -16,6 +16,8 @@ import {
   createProject,
   createRefCollection,
   expectCoreError,
+  titleFieldDefinition,
+  titleValue,
 } from '../test/util.js';
 
 /**
@@ -60,10 +62,12 @@ describe('DestinationService', function () {
 
   /**
    * A Collection whose one text field is optional, so an Entry of it can
-   * hold no Value for it and still be written through Core
+   * hold no Value for it and still be written through Core. Another field
+   * titles its Entries, so the optional one can be dropped
    */
   async function optionalCollection(slug = 'note') {
     const fieldDefinitionId = uuid();
+    const titleFieldDefinitionId = uuid();
     const created = await core.collections.create({
       projectId,
       icon: 'notebook',
@@ -73,7 +77,9 @@ describe('DestinationService', function () {
       },
       slug: { singular: slug, plural: `${slug}s` },
       description: { en: 'Notes', de: 'Notes' },
+      entryTitleFieldDefinitionId: titleFieldDefinitionId,
       fieldDefinitions: [
+        titleFieldDefinition(titleFieldDefinitionId),
         {
           id: fieldDefinitionId,
           slug: 'note',
@@ -644,6 +650,7 @@ describe('DestinationService', function () {
         projectId,
         collectionId: optional.collection.id,
         values: {
+          ...titleValue(),
           note: {
             objectType: 'value',
             valueType: 'string',
@@ -730,6 +737,7 @@ describe('DestinationService', function () {
         projectId,
         collectionId: optional.collection.id,
         values: {
+          ...titleValue(),
           note: {
             objectType: 'value',
             valueType: 'string',
@@ -755,7 +763,11 @@ describe('DestinationService', function () {
       await core.collections.update({
         ...optional.collection,
         projectId,
-        fieldDefinitions: [],
+        fieldDefinitions: optional.collection.fieldDefinitions.filter(
+          (fieldDefinition) => {
+            return fieldDefinition.id !== optional.fieldDefinitionId;
+          }
+        ),
         acceptedContentLoss: [optional.fieldDefinitionId],
       });
 
