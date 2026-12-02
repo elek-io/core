@@ -66,13 +66,12 @@ import {
   unfilledMessage,
 } from '../util/contractCreate.js';
 import {
-  conditionsBySource,
   contractValuesOf,
+  entryIdsNotTaken,
   entryIssuesOf,
   mappingByMatchingIds,
   mappingForVersion,
   mappingIssuesOf,
-  takesEntry,
 } from '../util/destinationCheck.js';
 import type {
   DestinationIssue,
@@ -560,7 +559,7 @@ export class DestinationService
             collection,
             entry,
             languages,
-            entryIdsNotTaken: await this.entryIdsNotTaken({
+            entryIdsNotTaken: await this.readEntryIdsNotTaken({
               projectId: validatedProps.projectId,
               mapping,
               collections,
@@ -1330,7 +1329,7 @@ export class DestinationService
       collections,
       languages,
     });
-    const entryIdsNotTaken = await this.entryIdsNotTaken({
+    const notTaken = await this.readEntryIdsNotTaken({
       projectId,
       mapping: through.mapping,
       collections,
@@ -1366,7 +1365,7 @@ export class DestinationService
             collection,
             entry,
             languages,
-            entryIdsNotTaken,
+            entryIdsNotTaken: notTaken,
           })
         );
       }
@@ -1527,55 +1526,52 @@ export class DestinationService
    * The Entries of the Project the website does not take, by id, among the
    * ones named or every Entry of the Collections it takes a part of.
    *
-   * Only a Collection every entry of the Mapping reads through a condition
-   * is read, because one read without a condition takes all of its Entries.
-   * An Entry that is gone is left out, which a reference pointing at it is
-   * reported for elsewhere.
+   * Reads the Entry files of a Collection the Mapping reads through a
+   * condition and weighs them with `entryIdsNotTaken`, which a site's build
+   * reads through as well. An Entry that is gone is left out, which a
+   * reference pointing at it is reported for elsewhere.
    */
-  private async entryIdsNotTaken(props: {
+  private async readEntryIdsNotTaken(props: {
     projectId: Uuid;
     mapping: Mapping;
     collections: readonly CollectionFile[];
     among?: ReadonlyArray<{ collectionId: Uuid; id: Uuid }>;
   }): Promise<Set<Uuid>> {
-    const conditions = conditionsBySource(props.mapping);
-    const notTaken = new Set<Uuid>();
-    for (const collection of props.collections) {
-      const lists = conditions.get(collection.id);
-      if (lists === undefined) {
-        continue;
-      }
-      const ids =
-        props.among === undefined
-          ? (
-              await this.listReferences(
-                objectTypeSchema.enum.entry,
-                props.projectId,
-                collection.id
-              )
-            ).map(({ id }) => id)
-          : props.among
-              .filter((one) => one.collectionId === collection.id)
-              .map(({ id }) => id);
-      for (const id of ids) {
-        const entry = await this.jsonFileService
-          .read(
-            this.pathTo.entryFile(props.projectId, collection.id, id),
-            entryFileSchema
-          )
-          .catch(notFoundAsUndefined);
-        if (entry === undefined) {
-          continue;
+    const byId = new Map(props.collections.map((one) => [one.id, one]));
+    return entryIdsNotTaken({
+      mapping: props.mapping,
+      read: async (collectionId) => {
+        const collection = byId.get(collectionId);
+        if (collection === undefined) {
+          return null;
         }
-        const isTaken = lists.some((where) => {
-          return takesEntry({ where, collection, entry });
-        });
-        if (isTaken === false) {
-          notTaken.add(entry.id);
+        const ids =
+          props.among === undefined
+            ? (
+                await this.listReferences(
+                  objectTypeSchema.enum.entry,
+                  props.projectId,
+                  collectionId
+                )
+              ).map(({ id }) => id)
+            : props.among
+                .filter((one) => one.collectionId === collectionId)
+                .map(({ id }) => id);
+        const entries: EntryFile[] = [];
+        for (const id of ids) {
+          const entry = await this.jsonFileService
+            .read(
+              this.pathTo.entryFile(props.projectId, collectionId, id),
+              entryFileSchema
+            )
+            .catch(notFoundAsUndefined);
+          if (entry !== undefined) {
+            entries.push(entry);
+          }
         }
-      }
-    }
-    return notTaken;
+        return { collection, entries };
+      },
+    });
   }
 
   /**
@@ -1857,22 +1853,6 @@ export class DestinationService
         ? {}
         : { createdFromTheme: props.createdFromTheme }),
     });
-  }
-
-  /** Every Collection of a Project, in folder order */
-  private async readCollections(projectId: Uuid): Promise<CollectionFile[]> {
-    const references = await this.listReferences(
-      objectTypeSchema.enum.collection,
-      projectId
-    );
-    return Promise.all(
-      references.map(({ id }) =>
-        this.jsonFileService.read(
-          this.pathTo.collectionFile(projectId, id),
-          collectionFileSchema
-        )
-      )
-    );
   }
 
   /**

@@ -18,8 +18,8 @@ import type { Entry } from '../schema/entrySchema.js';
 import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
-  conditionsBySource,
   contractValuesOf,
+  entryIdsNotTaken,
   entryIssuesOf,
   isValueIssue,
   mappingIssuesOf,
@@ -532,44 +532,37 @@ export function elekEntriesLoader<const T extends ElekConfig>(
   };
 
   /**
-   * The Entries of the Project the website does not take, by id, over every
-   * Collection its Mapping reads through a condition, so an Entry pointing
-   * at one of them is named rather than left pointing at nothing.
+   * The Entries of the Project the website does not take, by id, read
+   * through Core's own calls and weighed by `entryIdsNotTaken`, which Core's
+   * own check reads through as well. So the build and the check name the
+   * same Entries.
    */
   const readEntryIdsNotTaken = async (
     core: ReturnType<typeof getCore>,
     through: NonNullable<EntriesPlan['through']>
   ): Promise<Set<string>> => {
-    const notTaken = new Set<string>();
-    for (const [sourceId, lists] of conditionsBySource(
-      through.destination.mapping
-    )) {
-      const collection = await core.collections
-        .read({ projectId, id: sourceId })
-        .catch((error: unknown) => {
-          if (error instanceof CoreError && error.type === 'NotFound') {
-            return undefined;
-          }
-          throw error;
-        });
-      if (collection === undefined) {
-        continue;
-      }
-      const { list } = await core.entries.list({
-        projectId,
-        collectionId: sourceId,
-        limit: 0,
-      });
-      for (const entry of list) {
-        const isTaken = lists.some((where) => {
-          return takesEntry({ where, collection, entry });
-        });
-        if (isTaken === false) {
-          notTaken.add(entry.id);
+    return entryIdsNotTaken({
+      mapping: through.destination.mapping,
+      read: async (sourceId) => {
+        const collection = await core.collections
+          .read({ projectId, id: sourceId })
+          .catch((error: unknown) => {
+            if (error instanceof CoreError && error.type === 'NotFound') {
+              return undefined;
+            }
+            throw error;
+          });
+        if (collection === undefined) {
+          return null;
         }
-      }
-    }
-    return notTaken;
+        const { list } = await core.entries.list({
+          projectId,
+          collectionId: sourceId,
+          limit: 0,
+        });
+        return { collection, entries: list };
+      },
+    });
   };
 
   /**
@@ -587,7 +580,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     source: CollectionFile | undefined,
     entries: readonly Entry[],
     languages: ProjectLanguages,
-    entryIdsNotTaken: ReadonlySet<string>
+    notTaken: ReadonlySet<string>
   ): void => {
     const mine = (issue: DestinationIssue): boolean => {
       return issue.contractCollectionId === through.collection.id;
@@ -609,7 +602,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
             collection: source,
             entry,
             languages,
-            entryIdsNotTaken,
+            entryIdsNotTaken: notTaken,
           }).filter(mine)
         );
       }

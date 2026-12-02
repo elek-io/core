@@ -317,6 +317,41 @@ export function conditionsBySource(
 }
 
 /**
+ * The Entries of the Project the website does not take, by id, over every
+ * Collection its Mapping reads through a condition, so an Entry pointing at
+ * one of them is named rather than left pointing at nothing.
+ *
+ * `read` answers with one such Collection and the Entries of it to weigh,
+ * or null for a Collection that is not there. That is what lets the service
+ * read the files and a site's build read through Core's own calls, with one
+ * rule about which Entries a website takes.
+ */
+export async function entryIdsNotTaken(props: {
+  mapping: Mapping;
+  read: (collectionId: Uuid) => Promise<{
+    collection: CollectionFile;
+    entries: readonly EntryFile[];
+  } | null>;
+}): Promise<Set<Uuid>> {
+  const notTaken = new Set<Uuid>();
+  for (const [sourceId, lists] of conditionsBySource(props.mapping)) {
+    const source = await props.read(sourceId);
+    if (source === null) {
+      continue;
+    }
+    for (const entry of source.entries) {
+      const isTaken = lists.some((where) => {
+        return takesEntry({ where, collection: source.collection, entry });
+      });
+      if (isTaken === false) {
+        notTaken.add(entry.id);
+      }
+    }
+  }
+  return notTaken;
+}
+
+/**
  * Whether the website takes one Entry of a Collection, which it does while
  * the Entry meets every condition of the Mapping.
  *

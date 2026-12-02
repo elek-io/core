@@ -1467,6 +1467,39 @@ describe('a site reading its Entries through its own Contract', function () {
       });
     });
 
+    it("names the Entries Core's own check names as the ones left out", async function () {
+      await withMapping(postsWhere('Polo'), async function () {
+        const checked = await core.destinations.checkAll({
+          projectId: siteProjectId,
+          id: websiteId,
+        });
+        const site = await buildSite({
+          collectionIdOrSlug: 'posts',
+          contract,
+          destination: 'autohaus-ebersfelde.de',
+        });
+
+        const refused = await site.load().then(
+          () => '',
+          (error: unknown) => (error instanceof CoreError ? error.message : '')
+        );
+
+        // The check names the Entry the website does not take, through the
+        // reference of the one it takes pointing at it, and the build names
+        // that same Entry rather than one of its own. Once per language on
+        // the check's side, which is where a reference is held
+        const names = `The field "related" points at the Entry "${firstEntryId}" of the Collection "${siteArticles.id}" of the Project, which the website does not take`;
+        expect(
+          new Set(
+            checked
+              .filter((issue) => issue.issue === 'reference_not_taken')
+              .map((issue) => issue.message)
+          )
+        ).toEqual(new Set([names]));
+        expect(refused).toContain(names);
+      });
+    });
+
     it('stops the build when an Entry points at one the website does not take', async function () {
       await withMapping(postsWhere('Polo'), async function () {
         const site = await buildSite({

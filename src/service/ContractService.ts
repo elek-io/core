@@ -1,7 +1,6 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import {
-  collectionFileSchema,
   componentFileSchema,
   contractFileSchema,
   contractSchema,
@@ -17,7 +16,6 @@ import {
   serviceTypeSchema,
   themeVersionsSchema,
   CONTRACT_FILE_NAME,
-  type CollectionFile,
   type ComponentFile,
   type Contract,
   type ContractFile,
@@ -584,22 +582,6 @@ export class ContractService extends AbstractEntityService {
       );
     }
     return error;
-  }
-
-  /** Every Collection of a Project, in folder order */
-  private async readCollections(projectId: Uuid): Promise<CollectionFile[]> {
-    const references = await this.listReferences(
-      objectTypeSchema.enum.collection,
-      projectId
-    );
-    return Promise.all(
-      references.map(({ id }) =>
-        this.jsonFileService.read(
-          this.pathTo.collectionFile(projectId, id),
-          collectionFileSchema
-        )
-      )
-    );
   }
 
   /** Every Component of a Project, in folder order */
