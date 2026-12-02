@@ -16,10 +16,8 @@ import {
   type ComponentChange,
   type ComponentFieldChange,
   type ComponentFile,
-  contractFileSchema,
   type ContractChange,
   type ContractFile,
-  destinationFileSchema,
   type DestinationChange,
   type DestinationFile,
   type ElekIoCoreOptions,
@@ -58,6 +56,8 @@ import {
   migrateAssetFile,
   migrateCollectionFile,
   migrateComponentFile,
+  migrateContractFile,
+  migrateDestinationFile,
   migrateEntryFile,
 } from './migrations/index.js';
 import type { DestinationService } from './DestinationService.js';
@@ -1095,10 +1095,8 @@ export class ReleaseService extends AbstractService {
 
   /**
    * Reads Destination files as they exist at a given git ref, through
-   * `fileAtRef` the way `getAssetsAtRef` does.
-   *
-   * A Destination has no migration chain, so parsing it is the whole read,
-   * and one this Core cannot parse is compared by its content alone.
+   * `fileAtRef` the way `getAssetsAtRef` does, each migrated so a
+   * Destination an older Core wrote is compared in today's shape.
    */
   private async getDestinationsAtRef(
     projectId: string,
@@ -1119,7 +1117,7 @@ export class ReleaseService extends AbstractService {
         ref,
         folderName,
         'destination',
-        (file) => destinationFileSchema.parse(file)
+        (file) => migrateDestinationFile(this.coreVersion, file)
       );
       if (destination) {
         destinations.push(destination);
@@ -1130,9 +1128,9 @@ export class ReleaseService extends AbstractService {
   }
 
   /**
-   * Reads the Contracts the Project keeps at a given git ref, each with the
-   * versions it holds a copy of there, which are the files beside
-   * `contract.json`.
+   * Reads the Contracts the Project keeps at a given git ref, each migrated
+   * and with the versions it holds a copy of there, which are the files
+   * beside `contract.json`.
    *
    * A folder whose `contract.json` cannot be read there is left out, the way
    * every other read at a ref leaves out what the ref does not hold.
@@ -1156,7 +1154,7 @@ export class ReleaseService extends AbstractService {
         ref,
         folderName,
         'contract',
-        (file) => contractFileSchema.parse(file)
+        (file) => migrateContractFile(this.coreVersion, file)
       );
       if (contract === null) {
         continue;

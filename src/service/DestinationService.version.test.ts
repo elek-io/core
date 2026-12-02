@@ -116,8 +116,9 @@ describe('a theme that tagged a new version', function () {
     theme: { url: string },
     options: { name?: string; version?: string } = {}
   ) {
-    return core.destinations.addWebsite({
+    return core.destinations.create({
       projectId,
+      kind: 'website',
       name: options.name ?? `website-${uuid()}.example`,
       url: theme.url,
       ...(options.version === undefined ? {} : { version: options.version }),

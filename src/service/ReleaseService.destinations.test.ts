@@ -164,8 +164,9 @@ describe('Releasing a Project that has a website', function () {
         }
       }
       const theme = await themeWith([demanding]);
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'demanding.example',
         url: theme.url,
       });
@@ -321,8 +322,9 @@ describe('Releasing a Project that has a website', function () {
           version: '1.0.0',
         }),
       ]);
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'specs.example',
         url: theme.url,
       });
@@ -420,8 +422,9 @@ describe('Releasing a Project that has a website', function () {
       extra.slug = { singular: 'extra', plural: 'extras' };
       needs.collections.push(extra);
       const theme = await themeWith([needs]);
-      const needy = await core.destinations.addWebsite({
+      const needy = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'needy.example',
         url: theme.url,
       });
@@ -617,8 +620,9 @@ describe('Releasing a Project that has a website', function () {
         demanding,
       ]);
       await core.releases.create({ projectId: project.id });
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'versioned.example',
         url: theme.url,
         version: '1.0.0',
@@ -755,8 +759,9 @@ describe('Releasing a Project that has a website', function () {
       spareId = spare.id;
       next.collections.push(spare);
       const theme = await themeWith([contract, next]);
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'changing.example',
         url: theme.url,
         version: '1.0.0',
@@ -876,8 +881,9 @@ describe('Releasing a Project that has a website', function () {
         });
         needs.collections.push(spareCollection(needs, 'wanted'));
         added.push(
-          await core.destinations.addWebsite({
+          await core.destinations.create({
             projectId: project.id,
+            kind: 'website',
             name,
             url: (await themeWith([needs])).url,
           })
@@ -1163,8 +1169,9 @@ describe('Releasing a Project that has a website', function () {
           version: '1.0.0',
         }),
       ]);
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'changed.example',
         url: theme.url,
       });
@@ -1402,6 +1409,94 @@ describe('Releasing a Project that has a website', function () {
     });
   });
 
+  describe('a website another Core wrote', function () {
+    let project: Awaited<ReturnType<typeof createProject>>;
+    let website: DestinationFile;
+
+    beforeAll(async function () {
+      project = await createProject();
+      const collection = await createCollection(project.id);
+      const asset = await createAsset(project.id);
+      await createEntry(project.id, collection.id, asset.id);
+      const theme = await themeWith([
+        await core.contracts.generate({
+          projectId: project.id,
+          name: '@acme/other-core-site',
+          version: '1.0.0',
+        }),
+      ]);
+      website = await core.destinations.create({
+        projectId: project.id,
+        kind: 'website',
+        name: 'other-core.example',
+        url: theme.url,
+      });
+      await core.releases.create({ projectId: project.id });
+    });
+
+    afterAll(async function () {
+      await project.destroy();
+    });
+
+    afterEach(async function ({ task }) {
+      await ensureCleanGitStatus(task, project.id);
+    });
+
+    it('reads a website an older Core wrote, and names what changed in it', async function () {
+      // The file a Core before this one wrote, in the shape it writes and
+      // under its own version, which the migration chain brings forward
+      const projectPath = core.util.pathTo.project(project.id);
+      const destinationFilePath = core.util.pathTo.destinationFile(
+        project.id,
+        website.id
+      );
+      await Fs.writeJson(destinationFilePath, {
+        ...(await Fs.readJson(destinationFilePath)),
+        coreVersion: '0.0.1',
+        name: 'renamed-by-an-older-core.example',
+      });
+      await core.git.add(projectPath, [destinationFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+
+      const prepared = await core.releases.prepare({ projectId: project.id });
+
+      expect(prepared.destinationChanges).toEqual([
+        {
+          destinationId: website.id,
+          changeType: 'nameChanged',
+          bump: 'major',
+        },
+      ]);
+    });
+
+    it('reads a website a newer Core wrote by its content alone', async function () {
+      // A version this Core is older than, which every other object file at
+      // a ref is read by too, so neither side's fields are compared
+      const projectPath = core.util.pathTo.project(project.id);
+      const destinationFilePath = core.util.pathTo.destinationFile(
+        project.id,
+        website.id
+      );
+      await Fs.writeJson(destinationFilePath, {
+        ...(await Fs.readJson(destinationFilePath)),
+        coreVersion: '99.0.0',
+        name: 'renamed-by-a-newer-core.example',
+      });
+      await core.git.add(projectPath, [destinationFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+
+      const prepared = await core.releases.prepare({ projectId: project.id });
+
+      expect(prepared.destinationChanges).toEqual([]);
+    });
+  });
+
   describe('a website and a Contract this Core cannot read', function () {
     let project: Awaited<ReturnType<typeof createProject>>;
     let website: DestinationFile;
@@ -1418,8 +1513,9 @@ describe('Releasing a Project that has a website', function () {
           version: '1.0.0',
         }),
       ]);
-      website = await core.destinations.addWebsite({
+      website = await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'unreadable.example',
         url: theme.url,
       });

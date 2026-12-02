@@ -1,6 +1,10 @@
 import Fs from 'fs-extra';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Contract, DestinationFile } from '../schema/index.js';
+import type {
+  Contract,
+  CreateDestinationProps,
+  DestinationFile,
+} from '../schema/index.js';
 import core, {
   flattenFieldDefinitions,
   uuid,
@@ -120,15 +124,16 @@ describe('DestinationService', function () {
   /** A website on a fresh theme, under a name no other test uses */
   async function websiteOf(name: string, given: Contract = contract) {
     const theme = await themeOf(given);
-    const website = await core.destinations.addWebsite({
+    const website = await core.destinations.create({
       projectId,
+      kind: 'website',
       name,
       url: theme.url,
     });
     return { theme, website };
   }
 
-  describe('addWebsite', function () {
+  describe('create', function () {
     it('writes the website, its Contract and the Mapping, and commits', async function () {
       const { website } = await websiteOf('writes.example');
 
@@ -167,8 +172,9 @@ describe('DestinationService', function () {
         files: contractFileOf({ ...contract, version: '1.4.0' }),
       });
 
-      const website = await core.destinations.addWebsite({
+      const website = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'newest.example',
         url: theme.url,
       });
@@ -184,8 +190,9 @@ describe('DestinationService', function () {
         files: contractFileOf({ ...contract, version: '1.4.0' }),
       });
 
-      const website = await core.destinations.addWebsite({
+      const website = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'pinned.example',
         url: theme.url,
         version: '1.0.0',
@@ -200,8 +207,9 @@ describe('DestinationService', function () {
       const theme = await themeOf();
 
       await expectCoreError(
-        core.destinations.addWebsite({
+        core.destinations.create({
           projectId,
+          kind: 'website',
           name: 'taken.example',
           url: theme.url,
         }),
@@ -217,8 +225,9 @@ describe('DestinationService', function () {
       const before = await core.destinations.count({ projectId });
 
       await expectCoreError(
-        core.destinations.addWebsite({
+        core.destinations.create({
           projectId,
+          kind: 'website',
           name: 'untagged.example',
           url: theme.url,
         }),
@@ -237,8 +246,9 @@ describe('DestinationService', function () {
       const before = await core.destinations.count({ projectId });
 
       await expectCoreError(
-        core.destinations.addWebsite({
+        core.destinations.create({
           projectId,
+          kind: 'website',
           name: 'credential.example',
           url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
         }),
@@ -248,20 +258,174 @@ describe('DestinationService', function () {
 
       expect(await core.destinations.count({ projectId })).toEqual(before);
     });
+
+    it('refuses a kind it does not know, and adds nothing', async function () {
+      const theme = await themeOf();
+      const before = await core.destinations.count({ projectId });
+
+      await expectCoreError(
+        // What an app sending a kind of its own reaches Core with
+        core.destinations.create({
+          projectId,
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal is what a kind Core does not know is for
+          kind: 'ftp' as 'website',
+          name: 'unknown-kind.example',
+          url: theme.url,
+        }),
+        'BadRequest'
+      );
+      expect(await core.destinations.count({ projectId })).toEqual(before);
+    });
+
+    it('refuses one that names no kind at all', async function () {
+      const theme = await themeOf();
+
+      await expectCoreError(
+        core.destinations.create({
+          projectId,
+          name: 'no-kind.example',
+          url: theme.url,
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a caller leaving the kind out sends
+        } as CreateDestinationProps),
+        'BadRequest'
+      );
+    });
+  });
+
+  describe('the calls a Collection has too', function () {
+    it('hands back the same record from every call that answers with one', async function () {
+      const { website } = await websiteOf('same-record.example');
+
+      const read = await core.destinations.read({ projectId, id: website.id });
+      const updated = await core.destinations.update({
+        projectId,
+        id: website.id,
+        name: website.name,
+      });
+      const listed = (
+        await core.destinations.list({ projectId, limit: 0 })
+      ).list.find(({ id }) => id === website.id);
+
+      // The record `create()` answered with is the one on disk, and the
+      // other three answer with it as it stands
+      expect(read).toEqual(website);
+      expect(listed).toEqual(updated);
+      expect(updated).toEqual({ ...website, updated: updated.updated });
+      for (const record of [website, read, updated, listed]) {
+        expect(core.destinations.isDestination(record)).toBe(true);
+      }
+    });
+
+    it('reads a website as it was at an earlier commit', async function () {
+      const { website } = await websiteOf('at-a-commit.example');
+      const added = await core.destinations.history({
+        projectId,
+        id: website.id,
+      });
+      await core.destinations.update({
+        projectId,
+        id: website.id,
+        name: 'at-a-commit-renamed.example',
+      });
+
+      expect(
+        await core.destinations.read({
+          projectId,
+          id: website.id,
+          commitHash: added.at(-1)?.hash,
+        })
+      ).toEqual(website);
+      expect(
+        (await core.destinations.read({ projectId, id: website.id })).name
+      ).toEqual('at-a-commit-renamed.example');
+    });
+
+    it('lists the commits that changed it, newest first', async function () {
+      const { website } = await websiteOf('its-commits.example');
+      const added = await core.destinations.history({
+        projectId,
+        id: website.id,
+      });
+      await core.destinations.update({
+        projectId,
+        id: website.id,
+        name: 'its-commits-renamed.example',
+      });
+
+      const history = await core.destinations.history({
+        projectId,
+        id: website.id,
+      });
+
+      expect(added).toHaveLength(1);
+      expect(history.map(({ hash }) => hash)).toEqual([
+        history[0]?.hash,
+        added[0]?.hash,
+      ]);
+      expect(history[0]?.message.method).toEqual('update');
+      expect(history[1]?.message.method).toEqual('create');
+    });
+
+    it('says what is no Destination, half-built props included', async function () {
+      const { website } = await websiteOf('is-one.example');
+
+      expect(core.destinations.isDestination(website)).toBe(true);
+      expect(
+        core.destinations.isDestination({
+          projectId,
+          kind: 'website',
+          name: 'half-built.example',
+          url: 'https://example.test/theme.git',
+        })
+      ).toBe(false);
+      expect(core.destinations.isDestination(undefined)).toBe(false);
+      expect(
+        core.destinations.isDestination({ ...website, waiting: undefined })
+      ).toBe(false);
+    });
+
+    it('migrates a Destination file an older Core wrote', async function () {
+      const { website } = await websiteOf('migrated-from.example');
+      const file = {
+        objectType: 'destination',
+        id: uuid(),
+        coreVersion: '0.1.0',
+        created: '2026-01-01T00:00:00.000Z',
+        updated: null,
+        name: 'migrated.example',
+        kind: 'website',
+        contract: { id: uuid(), version: '1.0.0' },
+        mapping: { collections: {} },
+        waiting: null,
+        createdFromTheme: { collectionIds: [], componentIds: [] },
+      };
+
+      // Stamped with the version of the Core that migrated it, which is
+      // the one it writes a Destination under
+      expect(core.destinations.migrate(file)).toEqual({
+        ...file,
+        coreVersion: website.coreVersion,
+      });
+      expect(() => core.destinations.migrate({ ...file, kind: 'ftp' })).toThrow(
+        'cannot be migrated'
+      );
+    });
   });
 
   describe('a second website on one theme', function () {
     it('uses the Contract the Project already keeps', async function () {
       const theme = await themeOf();
-      const first = await core.destinations.addWebsite({
+      const first = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'first.example',
         url: theme.url,
       });
       const kept = await core.contracts.count({ projectId });
 
-      const second = await core.destinations.addWebsite({
+      const second = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'second.example',
         url: theme.url,
       });
@@ -272,13 +436,15 @@ describe('DestinationService', function () {
 
     it('keeps that Contract when the other website is removed', async function () {
       const theme = await themeOf();
-      const first = await core.destinations.addWebsite({
+      const first = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'stays-one.example',
         url: theme.url,
       });
-      const second = await core.destinations.addWebsite({
+      const second = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'stays-two.example',
         url: theme.url,
       });
@@ -311,8 +477,9 @@ describe('DestinationService', function () {
           })
         ),
       });
-      await core.destinations.addWebsite({
+      await core.destinations.create({
         projectId: project.id,
+        kind: 'website',
         name: 'released.example',
         url: theme.url,
       });
@@ -516,8 +683,9 @@ describe('DestinationService', function () {
       };
       const theme = await createFakeTheme();
       await theme.release({ tag: 'v3.0.0', files: contractFileOf(german) });
-      const germanSite = await core.destinations.addWebsite({
+      const germanSite = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'german.example',
         url: theme.url,
       });
@@ -666,8 +834,9 @@ describe('DestinationService', function () {
         tag: `v${demanding.version}`,
         files: contractFileOf(demanding),
       });
-      const demandingSite = await core.destinations.addWebsite({
+      const demandingSite = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'demanding.example',
         url: theme.url,
       });
@@ -710,8 +879,9 @@ describe('DestinationService', function () {
       stricter.version = '2.0.0';
       const theme = await createFakeTheme();
       await theme.release({ tag: 'v2.0.0', files: contractFileOf(stricter) });
-      const strict = await core.destinations.addWebsite({
+      const strict = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'strict.example',
         url: theme.url,
       });
@@ -753,8 +923,9 @@ describe('DestinationService', function () {
         tag: `v${demanding.version}`,
         files: contractFileOf(demanding),
       });
-      const stale = await core.destinations.addWebsite({
+      const stale = await core.destinations.create({
         projectId,
+        kind: 'website',
         name: 'stale.example',
         url: theme.url,
       });

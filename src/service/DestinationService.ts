@@ -1,7 +1,6 @@
 import Fs from 'fs-extra';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  addWebsiteSchema,
   checkAllDestinationSchema,
   checkDestinationSchema,
   checkMappingSchema,
@@ -9,9 +8,11 @@ import {
   countDestinationsSchema,
   createContractFieldSchema,
   createdCollectionsSchema,
+  createDestinationSchema,
   createFromContractSchema,
   deleteDestinationSchema,
   destinationFileSchema,
+  destinationHistorySchema,
   destinationValuesSchema,
   entryFileSchema,
   flattenFieldDefinitions,
@@ -19,11 +20,11 @@ import {
   listDestinationsSchema,
   newerDestinationVersionsSchema,
   objectTypeSchema,
+  projectScopeSchema,
   readDestinationSchema,
   serviceTypeSchema,
   switchDestinationVersionSchema,
   updateDestinationSchema,
-  type AddWebsiteProps,
   type CheckAllDestinationProps,
   type CheckDestinationProps,
   type CheckMappingProps,
@@ -35,14 +36,19 @@ import {
   type CountDestinationsProps,
   type CreateContractFieldProps,
   type CreatedCollectionsProps,
+  type CreateDestinationProps,
   type CreateFromContractProps,
+  type CrudServiceWithListCount,
   type DeleteDestinationProps,
+  type Destination,
   type DestinationFile,
+  type DestinationHistoryProps,
   type DestinationValuesProps,
   type ElekIoCoreOptions,
   type EntryFile,
   type FieldDefinition,
   type FieldDefinitionOrGroup,
+  type GitCommit,
   type KeepDestinationVersionProps,
   type ListDestinationsProps,
   type Mapping,
@@ -80,6 +86,7 @@ import type { PathTo } from '../util/node.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
 import { isNewerVersion } from '../util/theme.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
+import { migrateDestinationFile } from './migrations/index.js';
 import type { CacheService } from './CacheService.js';
 import type { CollectionService } from './CollectionService.js';
 import type { ComponentService } from './ComponentService.js';
@@ -93,14 +100,17 @@ import type { LogService } from './LogService.js';
  * `destination.json`: one place a Project's content goes, the Contract it
  * follows, the version of it in use and the Mapping that fills it.
  *
- * A website is the one kind. `addWebsite()` reads a theme's Contract from
- * its git address, keeps it in the Project and writes the Destination,
+ * A website is the one kind. `create()` reads a theme's Contract from its
+ * git address, keeps it in the Project and writes the Destination,
  * `check()` and `checkAll()` say what the website cannot take, and
  * `keepVersion()` and `switchVersion()` follow a theme's newer version.
  *
  * @see ../../docs/destinations.md
  */
-export class DestinationService extends AbstractEntityService {
+export class DestinationService
+  extends AbstractEntityService
+  implements CrudServiceWithListCount<Destination>
+{
   private coreVersion: string;
   private contractService: ContractService;
   private collectionService: CollectionService;
@@ -134,29 +144,29 @@ export class DestinationService extends AbstractEntityService {
   }
 
   /**
-   * Adds a website to the Project from its theme's git address, at the
-   * newest version the theme tagged or at the one given, and commits.
+   * Adds a Destination to the Project and commits. A website, the one `kind`
+   * there is, comes from its theme's git address, at the newest version
+   * tagged there or at the one given, and its Contract is kept once per
+   * address.
    *
-   * The Contract is kept once per address, and the Mapping starts out
-   * filling every field of the Contract whose id the Project's own field
-   * definitions carry. Throws `PreconditionFailed` in read-only mode and on
-   * a provisioned copy, `Conflict` on a name in use, and whatever
-   * `ContractService.readFromTheme` throws, each before anything is written.
+   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
+   * `Conflict` on a name in use, and whatever `ContractService.readFromTheme`
+   * throws, each before anything is written.
    *
    * @see ../../docs/destinations.md
    */
-  public async addWebsite(props: AddWebsiteProps): Promise<DestinationFile> {
-    this.assertNotReadOnly('addWebsite');
+  public async create(props: CreateDestinationProps): Promise<Destination> {
+    this.assertNotReadOnly('create');
     const { projectId } = this.parseOrThrow(
-      'addWebsite',
-      addWebsiteSchema.pick({ projectId: true }),
+      'create',
+      projectScopeSchema,
       props
     );
-    await this.assertNotProvisioned('addWebsite', projectId);
+    await this.assertNotProvisioned('create', projectId);
 
     return this.mutating(
-      'addWebsite',
-      addWebsiteSchema,
+      'create',
+      createDestinationSchema,
       props,
       async (validatedProps) => {
         await this.assertNameIsFree(
@@ -194,7 +204,7 @@ export class DestinationService extends AbstractEntityService {
           created: datetime(),
           updated: null,
           name: validatedProps.name,
-          kind: 'website',
+          kind: validatedProps.kind,
           contract: { id: kept.id, version: theme.version },
           mapping: mappingByMatchingIds({
             contract: theme.contract,
@@ -218,27 +228,65 @@ export class DestinationService extends AbstractEntityService {
           });
         }, [destinationPath]);
 
-        return destinationFile;
+        return this.toDestination(destinationFile);
       }
     );
   }
 
   /**
-   * A Destination of the Project. Throws `NotFound` when it holds none
-   * under that id.
+   * A Destination of the Project, as it is now or as it was at the commit
+   * given. Throws `NotFound` when the Project holds none under that id.
    */
-  public async read(props: ReadDestinationProps): Promise<DestinationFile> {
+  public async read(props: ReadDestinationProps): Promise<Destination> {
     return this.validated(
       'read',
       readDestinationSchema,
       props,
       async (validatedProps) => {
-        return this.jsonFileService.read(
-          this.pathTo.destinationFile(
-            validatedProps.projectId,
-            validatedProps.id
-          ),
-          destinationFileSchema
+        const destinationFilePath = this.pathTo.destinationFile(
+          validatedProps.projectId,
+          validatedProps.id
+        );
+        if (validatedProps.commitHash === undefined) {
+          return this.toDestination(
+            await this.jsonFileService.read(
+              destinationFilePath,
+              destinationFileSchema
+            )
+          );
+        }
+        const content = await this.gitService.getFileContentAtCommit(
+          this.pathTo.project(validatedProps.projectId),
+          destinationFilePath,
+          validatedProps.commitHash
+        );
+        return this.toDestination(this.migrate(JSON.parse(content)));
+      }
+    );
+  }
+
+  /**
+   * The git log scoped to the Destination's own `destination.json`, newest
+   * first and unpaginated. A commit that only wrote the Collections and
+   * Components a create from the theme needed never appears, while the one
+   * that filled the Mapping with them does.
+   *
+   * Reads git without touching the working tree.
+   */
+  public async history(props: DestinationHistoryProps): Promise<GitCommit[]> {
+    return this.validated(
+      'history',
+      destinationHistorySchema,
+      props,
+      async (validatedProps) => {
+        return this.gitService.log(
+          this.pathTo.project(validatedProps.projectId),
+          {
+            filePath: this.pathTo.destinationFile(
+              validatedProps.projectId,
+              validatedProps.id
+            ),
+          }
         );
       }
     );
@@ -256,7 +304,7 @@ export class DestinationService extends AbstractEntityService {
    * a Mapping leaves unfilled is saved, so an editor maps in steps, and
    * `checkMapping()` says what is left.
    */
-  public async update(props: UpdateDestinationProps): Promise<DestinationFile> {
+  public async update(props: UpdateDestinationProps): Promise<Destination> {
     this.assertNotReadOnly('update');
     const { projectId } = this.parseOrThrow(
       'update',
@@ -381,7 +429,7 @@ export class DestinationService extends AbstractEntityService {
    */
   public async list(
     props: ListDestinationsProps
-  ): Promise<PaginatedList<DestinationFile>> {
+  ): Promise<PaginatedList<Destination>> {
     return this.validated(
       'list',
       listDestinationsSchema,
@@ -420,6 +468,32 @@ export class DestinationService extends AbstractEntityService {
       async (validatedProps) => {
         return (await this.destinationIds(validatedProps.projectId)).length;
       }
+    );
+  }
+
+  /**
+   * Parses against the full Destination file schema, so `id`, `objectType`,
+   * `created`, `updated`, the Mapping and what the website created from its
+   * theme all have to be present and valid.
+   *
+   * A half-built object about to be passed to `create` therefore returns
+   * false. It never throws.
+   */
+  public isDestination(obj: unknown): obj is Destination {
+    return destinationFileSchema.safeParse(obj).success;
+  }
+
+  /**
+   * Migrates a potentially outdated Destination file to the current schema.
+   *
+   * Throws `BadRequest` when the file does not match what Core expects, with
+   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
+   * written by a newer Core than the one installed. Reads no disk.
+   */
+  public migrate(potentiallyOutdatedDestinationFile: unknown) {
+    return migrateDestinationFile(
+      this.coreVersion,
+      potentiallyOutdatedDestinationFile
     );
   }
 
@@ -919,7 +993,7 @@ export class DestinationService extends AbstractEntityService {
    */
   public async createCollection(
     props: CreateFromContractProps
-  ): Promise<DestinationFile> {
+  ): Promise<Destination> {
     this.assertNotReadOnly('createCollection');
     const { projectId } = this.parseOrThrow(
       'createCollection',
@@ -1094,7 +1168,7 @@ export class DestinationService extends AbstractEntityService {
    */
   public async createFieldDefinition(
     props: CreateContractFieldProps
-  ): Promise<DestinationFile> {
+  ): Promise<Destination> {
     this.assertNotReadOnly('createFieldDefinition');
     const { projectId } = this.parseOrThrow(
       'createFieldDefinition',
@@ -1343,7 +1417,7 @@ export class DestinationService extends AbstractEntityService {
   private async write(
     projectId: Uuid,
     destination: DestinationFile
-  ): Promise<DestinationFile> {
+  ): Promise<Destination> {
     const projectPath = this.pathTo.project(projectId);
     const destinationFilePath = this.pathTo.destinationFile(
       projectId,
@@ -1367,7 +1441,7 @@ export class DestinationService extends AbstractEntityService {
       });
     });
 
-    return destinationFile;
+    return this.toDestination(destinationFile);
   }
 
   /**
@@ -1772,7 +1846,7 @@ export class DestinationService extends AbstractEntityService {
     mapping: Mapping;
     isWaitingVersion: boolean;
     createdFromTheme?: DestinationFile['createdFromTheme'];
-  }): Promise<DestinationFile> {
+  }): Promise<Destination> {
     const waiting = props.destination.waiting;
     return this.write(props.projectId, {
       ...props.destination,
@@ -1799,6 +1873,18 @@ export class DestinationService extends AbstractEntityService {
         )
       )
     );
+  }
+
+  /**
+   * The one seam between the on-disk `DestinationFile` and the returned
+   * `Destination`. Today it is a plain spread, because `Destination` is
+   * `destinationFileSchema.openapi('Destination')` and the two shapes are
+   * identical. It is kept for the point where they diverge.
+   */
+  private toDestination(destinationFile: DestinationFile): Destination {
+    return {
+      ...destinationFile,
+    };
   }
 }
 

@@ -1,4 +1,4 @@
-import type { DestinationFile } from '../schema/destinationSchema.js';
+import type { Destination } from '../schema/destinationSchema.js';
 import type { DestinationIssue } from './destinationIssue.js';
 
 /**
@@ -13,7 +13,7 @@ export interface KeptVersion {
   /** The version the call was about */
   version: string;
   /** The website as it stands now */
-  destination: DestinationFile;
+  destination: Destination;
 }
 
 /**
@@ -27,5 +27,5 @@ export interface SwitchedVersion {
   outcome: 'switched' | 'kept';
   issues: DestinationIssue[];
   /** The website as it stands now */
-  destination: DestinationFile;
+  destination: Destination;
 }

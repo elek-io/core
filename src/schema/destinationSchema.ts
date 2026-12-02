@@ -173,23 +173,45 @@ export const destinationFileSchema = baseFileSchema.extend({
 });
 export type DestinationFile = z.infer<typeof destinationFileSchema>;
 
-export const addWebsiteSchema = z.object({
-  projectId: uuidSchema.readonly(),
-  name: z.string().trim().min(1).max(128),
-  url: z.string().trim().min(1),
-  version: versionSchema.optional(),
-});
-export type AddWebsiteProps = z.infer<typeof addWebsiteSchema>;
+export const destinationSchema = destinationFileSchema.openapi('Destination');
+export type Destination = z.infer<typeof destinationSchema>;
+
+/**
+ * Adding one Destination, by the `kind` it is. A website is read from its
+ * theme's git address, at the newest version tagged there or at the one
+ * given. A kind added later only adds a member here.
+ */
+export const createDestinationSchema = z.discriminatedUnion('kind', [
+  z.object({
+    projectId: uuidSchema.readonly(),
+    kind: z.literal(destinationKindSchema.enum.website),
+    name: z.string().trim().min(1).max(128),
+    url: z.string().trim().min(1),
+    version: versionSchema.optional(),
+  }),
+]);
+export type CreateDestinationProps = z.infer<typeof createDestinationSchema>;
 
 export const readDestinationSchema = z.object({
   projectId: uuidSchema.readonly(),
   id: uuidSchema.readonly(),
+  /** Reads the Destination as it was at that commit */
+  commitHash: z.string().optional().readonly(),
 });
 export type ReadDestinationProps = z.infer<typeof readDestinationSchema>;
 
-export const updateDestinationSchema = z.object({
-  projectId: uuidSchema.readonly(),
-  id: uuidSchema.readonly(),
+/**
+ * The ids every other call of a Destination is scoped by, which is `read`
+ * without the commit it may read at.
+ */
+const destinationScopeSchema = readDestinationSchema.omit({
+  commitHash: true,
+});
+
+export const destinationHistorySchema = destinationScopeSchema.extend({});
+export type DestinationHistoryProps = z.infer<typeof destinationHistorySchema>;
+
+export const updateDestinationSchema = destinationScopeSchema.extend({
   name: z.string().trim().min(1).max(128).optional(),
   mapping: mappingSchema.optional(),
   /** The Mapping of the version that waits, rather than the one in use */
@@ -197,7 +219,7 @@ export const updateDestinationSchema = z.object({
 });
 export type UpdateDestinationProps = z.infer<typeof updateDestinationSchema>;
 
-export const deleteDestinationSchema = readDestinationSchema.extend({});
+export const deleteDestinationSchema = destinationScopeSchema.extend({});
 export type DeleteDestinationProps = z.infer<typeof deleteDestinationSchema>;
 
 export const listDestinationsSchema = z.object({
@@ -212,7 +234,12 @@ export const countDestinationsSchema = z.object({
 });
 export type CountDestinationsProps = z.infer<typeof countDestinationsSchema>;
 
-export const checkDestinationSchema = readDestinationSchema.extend({
+export const migrateDestinationSchema = z.looseObject(
+  destinationFileSchema.pick({ id: true, coreVersion: true }).shape
+);
+export type MigrateDestinationProps = z.infer<typeof migrateDestinationSchema>;
+
+export const checkDestinationSchema = destinationScopeSchema.extend({
   entryId: uuidSchema,
   collectionId: uuidSchema,
   /** Checks the version that waits rather than the one in use */
@@ -220,7 +247,7 @@ export const checkDestinationSchema = readDestinationSchema.extend({
 });
 export type CheckDestinationProps = z.infer<typeof checkDestinationSchema>;
 
-export const checkAllDestinationSchema = readDestinationSchema.extend({
+export const checkAllDestinationSchema = destinationScopeSchema.extend({
   /** Checks the version that waits rather than the one in use */
   isWaitingVersion: z.boolean().optional(),
 });
@@ -228,14 +255,14 @@ export type CheckAllDestinationProps = z.infer<
   typeof checkAllDestinationSchema
 >;
 
-export const checkMappingSchema = readDestinationSchema.extend({
+export const checkMappingSchema = destinationScopeSchema.extend({
   mapping: mappingSchema,
   /** Checks it against the version that waits rather than the one in use */
   isWaitingVersion: z.boolean().optional(),
 });
 export type CheckMappingProps = z.infer<typeof checkMappingSchema>;
 
-export const destinationValuesSchema = readDestinationSchema.extend({
+export const destinationValuesSchema = destinationScopeSchema.extend({
   contractCollectionId: uuidSchema,
   entryId: uuidSchema,
   /** Reads the version that waits rather than the one in use */
@@ -243,10 +270,10 @@ export const destinationValuesSchema = readDestinationSchema.extend({
 });
 export type DestinationValuesProps = z.infer<typeof destinationValuesSchema>;
 
-export const createdCollectionsSchema = readDestinationSchema.extend({});
+export const createdCollectionsSchema = destinationScopeSchema.extend({});
 export type CreatedCollectionsProps = z.infer<typeof createdCollectionsSchema>;
 
-export const createFromContractSchema = readDestinationSchema.extend({
+export const createFromContractSchema = destinationScopeSchema.extend({
   contractCollectionId: uuidSchema,
   /** Creates it for the version that waits rather than the one in use */
   isWaitingVersion: z.boolean().optional(),
@@ -268,12 +295,12 @@ export type CreateContractFieldProps = z.infer<
   typeof createContractFieldSchema
 >;
 
-export const newerDestinationVersionsSchema = readDestinationSchema.extend({});
+export const newerDestinationVersionsSchema = destinationScopeSchema.extend({});
 export type NewerDestinationVersionsProps = z.infer<
   typeof newerDestinationVersionsSchema
 >;
 
-export const keepDestinationVersionSchema = readDestinationSchema.extend({
+export const keepDestinationVersionSchema = destinationScopeSchema.extend({
   /** The newest version tagged at the theme when left out */
   version: versionSchema.optional(),
 });
@@ -281,7 +308,7 @@ export type KeepDestinationVersionProps = z.infer<
   typeof keepDestinationVersionSchema
 >;
 
-export const switchDestinationVersionSchema = readDestinationSchema.extend({});
+export const switchDestinationVersionSchema = destinationScopeSchema.extend({});
 export type SwitchDestinationVersionProps = z.infer<
   typeof switchDestinationVersionSchema
 >;

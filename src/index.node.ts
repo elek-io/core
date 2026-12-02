@@ -279,6 +279,8 @@ export default class ElekIoCore {
       this.assetService,
       this.collectionService,
       this.componentService,
+      this.contractService,
+      this.destinationService,
       this.entryService,
       this.referenceService
     );

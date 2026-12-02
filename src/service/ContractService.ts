@@ -7,7 +7,7 @@ import {
   contractSchema,
   contractVersionFileSchema,
   countContractsSchema,
-  createContractSchema,
+  keepContractSchema,
   contractFromProjectSchema,
   listContractsSchema,
   objectTypeSchema,
@@ -23,7 +23,7 @@ import {
   type ContractFile,
   type ContractVersionFile,
   type CountContractsProps,
-  type CreateContractProps,
+  type KeepContractProps,
   type ElekIoCoreOptions,
   type ContractFromProjectProps,
   type KeptContract,
@@ -47,6 +47,7 @@ import {
   versionsNewestFirst,
 } from '../util/theme.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
+import { migrateContractFile } from './migrations/index.js';
 import type { CacheService } from './CacheService.js';
 import type { GitService } from './GitService.js';
 import type { JsonFileService } from './JsonFileService.js';
@@ -242,18 +243,18 @@ export class ContractService extends AbstractEntityService {
    * written into the Project here, and `PreconditionFailed` while read-only
    * or on a provisioned copy.
    */
-  public async keep(props: CreateContractProps): Promise<KeptContract> {
+  public async keep(props: KeepContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('keep');
     const { projectId } = this.parseOrThrow(
       'keep',
-      createContractSchema.pick({ projectId: true }),
+      keepContractSchema.pick({ projectId: true }),
       props
     );
     await this.assertNotProvisioned('keep', projectId);
 
     return this.mutating(
       'keep',
-      createContractSchema,
+      keepContractSchema,
       props,
       async (validatedProps) => {
         const { projectId: id_, contract, origin, commit } = validatedProps;
@@ -456,6 +457,20 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
+   * Migrates a potentially outdated `contract.json` to the current schema.
+   *
+   * Throws `BadRequest` when the file does not match what Core expects, with
+   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
+   * written by a newer Core than the one installed. Reads no disk.
+   */
+  public migrate(potentiallyOutdatedContractFile: unknown) {
+    return migrateContractFile(
+      this.coreVersion,
+      potentiallyOutdatedContractFile
+    );
+  }
+
+  /**
    * The ref names a git address advertises for its tags, read with the
    * person's own git access. Refuses an address Core does not accept before
    * git runs, because both callers write or read from it.
@@ -478,7 +493,7 @@ export class ContractService extends AbstractEntityService {
   /** The Contract the Project keeps for an origin, or undefined for none */
   private async findByOrigin(
     projectId: Uuid,
-    origin: CreateContractProps['origin']
+    origin: KeepContractProps['origin']
   ): Promise<KeptContract | undefined> {
     const ids = await this.contractIds(projectId);
     for (const id of ids) {

@@ -264,7 +264,7 @@ function titlingFieldOf(collection: Collection): FieldDefinition {
 }
 
 /** A website on a theme that released the Contract given, and that theme */
-async function addWebsite(props: {
+async function createWebsite(props: {
   projectId: string;
   name: string;
   contract: Contract;
@@ -274,8 +274,9 @@ async function addWebsite(props: {
     tag: `v${props.contract.version}`,
     files: contractFileOf(props.contract),
   });
-  const website = await core.destinations.addWebsite({
+  const website = await core.destinations.create({
     projectId: props.projectId,
+    kind: 'website',
     name: props.name,
     url: theme.url,
   });
@@ -507,7 +508,7 @@ describe('a Mapping with an editor’s options', function () {
       values: { telephone: text('030 123456') },
     });
 
-    const added = await addWebsite({
+    const added = await createWebsite({
       projectId: siteProjectId,
       name: 'autohaus-ebersfelde.de',
       contract,
@@ -515,21 +516,21 @@ describe('a Mapping with an editor’s options', function () {
     websiteId = added.website.id;
     theme = added.theme;
     creatingId = (
-      await addWebsite({
+      await createWebsite({
         projectId: siteProjectId,
         name: 'blocks.example',
         contract: creatingContract,
       })
     ).website.id;
     demandingId = (
-      await addWebsite({
+      await createWebsite({
         projectId: siteProjectId,
         name: 'vin.example',
         contract: demandingContract,
       })
     ).website.id;
     blockingId = (
-      await addWebsite({
+      await createWebsite({
         projectId: siteProjectId,
         name: 'blocks.test',
         contract: blockingContract,
@@ -1155,7 +1156,7 @@ describe('a Mapping with an editor’s options', function () {
       });
       // A ring Core's own generate() cannot write, because a Project refuses
       // a Component naming one that names it back
-      const ring = await addWebsite({
+      const ring = await createWebsite({
         projectId: siteProjectId,
         name: 'ring.test',
         contract: {
@@ -1201,7 +1202,7 @@ describe('a Mapping with an editor’s options', function () {
       if (rooms === undefined) {
         throw new Error('No Collection in the Contract');
       }
-      const missing = await addWebsite({
+      const missing = await createWebsite({
         projectId: siteProjectId,
         name: 'missing.test',
         contract: {
@@ -1499,7 +1500,7 @@ describe('a Mapping with an editor’s options', function () {
         version: '1.0.0',
       });
       halfwayId = (
-        await addWebsite({
+        await createWebsite({
           projectId: siteProjectId,
           name: 'halfway.test',
           contract: halfway,
@@ -1893,7 +1894,7 @@ describe('a Mapping with an editor’s options', function () {
         name: '@acme/english-site',
         version: '1.0.0',
       });
-      const { website } = await addWebsite({
+      const { website } = await createWebsite({
         projectId: siteProjectId,
         name: 'english.example',
         contract: narrow,
