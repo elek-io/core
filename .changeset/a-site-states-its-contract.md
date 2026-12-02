@@ -33,11 +33,12 @@ Three shapes of address are refused before git runs, each `BadRequest`, by `core
 - A remote helper address such as `ext::sh -c ...`, which git runs as a command, and anything starting with `-`, which git reads as one of its own options.
 - A path on the machine that is not absolute, such as `./dealer-site.git`. Core lists the tags from one directory and fetches the commit from another, so a relative path would name two different repositories.
 
-**`core.destinations` adds a website to a Project from its theme's git address.** A Destination is one place a Project's content goes, a website first, shown by its own name such as `autohaus-ebersfelde.de`.
+**`core.destinations` adds a website to a Project from its theme's git address.** A Destination is one place a Project's content goes, named by its `kind`, and a website is the one kind there is. It is shown by its own name, such as `autohaus-ebersfelde.de`.
 
 ```typescript
-const website = await core.destinations.addWebsite({
+const website = await core.destinations.create({
   projectId: project.id,
+  kind: 'website',
   name: 'autohaus-ebersfelde.de',
   url: 'https://github.com/acme/dealer-site.git',
 });
@@ -52,8 +53,10 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 ```
 
 - `--theme-version` pins a version rather than taking the newest tagged one. It is not `--version`, which answers with the CLI's own version.
-- `read()`, `update()`, `delete()`, `list()` and `count()` complete the set. An update replaces the Mapping, renames the website, or both, and never changes the version in use.
-- A name another Destination already carries throws `Conflict`, and every refusal happens before anything is written.
+- `read()`, `update()`, `delete()`, `list()` and `count()` complete the set, the calls and shapes `core.collections` has. An update replaces the Mapping, renames the website, or both, and never changes the version in use.
+- `read()` takes a `commitHash` to read a website as it was then, `history()` lists the commits that wrote it, and `isDestination()` says whether an object is one. A `destination.json` and a `contract.json` an older Core wrote both migrate, with every other file of a Project.
+- A name another Destination already carries throws `Conflict`, a `kind` Core does not know `BadRequest`, and every refusal happens before anything is written.
+- A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves only `separator` and a `language` order to Core.
 
 **`check()` and `checkAll()` say what a website cannot take**, one Entry or every Entry of every mapped Collection, as an array that is empty when it fits.
 

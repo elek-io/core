@@ -70,8 +70,9 @@ theme.commit; // the commit the Contract was read from
 ## Adding a website
 
 ```typescript
-const website = await core.destinations.addWebsite({
+const website = await core.destinations.create({
   projectId: project.id,
+  kind: 'website',
   name: 'autohaus-ebersfelde.de',
   url: 'https://github.com/acme/dealer-site.git',
 });
@@ -91,13 +92,35 @@ A second website on the same address shares the Contract the Project already kee
 - A name another Destination of the Project already carries throws `Conflict`.
 - `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold with `BadRequest`.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
-- `core.contracts.keep()` puts a Contract into the Project under its own origin, which `addWebsite()` does for you. It refuses an address carrying a credential or one git would run as a command, the same way, because the origin is written into the Project.
+- `core.contracts.keep()` puts a Contract into the Project under its own origin, which `create()` does for you. It refuses an address carrying a credential or one git would run as a command, the same way, because the origin is written into the Project.
 
 A Project with no website behaves exactly as one did before Destinations existed, and `list()` and `count()` answer with nothing for a Project whose folders predate them.
 
+## The calls every service of Core has
+
+`core.destinations` reads, writes and pages exactly as `core.collections` does, and every call that answers with a Destination answers with the same record:
+
+```typescript
+const website = await core.destinations.read({ projectId, id });
+const page = await core.destinations.list({ projectId, limit: 15 });
+const total = await core.destinations.count({ projectId });
+const commits = await core.destinations.history({ projectId, id });
+const before = await core.destinations.read({
+  projectId,
+  id,
+  commitHash: commits.at(-1)?.hash,
+});
+```
+
+- `kind` says what a Destination is, and `website` is the one kind there is. A kind Core does not know throws `BadRequest` and writes nothing.
+- `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first. A commit that only wrote the Collections and Components a create from the theme needed is not one of them, while the one that filled the Mapping with them is.
+- `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
+- Upgrading a Project rewrites both with every other object file, see [what the upgrade does](./schema-changes.md#what-the-upgrade-does).
+- A `destination.json` says everything Core writes into it. One that leaves a field out is refused when it is read rather than read with a default, and so is a Mapping that does not say how a field is filled or which Entries it takes.
+
 ## What a Mapping can do
 
-A Mapping fills each field of the Contract in one of four ways, named by `fill`. Every Mapping names it, the one in a `destination.json` included, and `separator` is the one thing a Mapping leaves to Core.
+A Mapping fills each field of the Contract in one of four ways, named by `fill`. Every Mapping names it, the one in a `destination.json` included, while `separator` and a `language` order are what a Mapping may leave to Core.
 
 | `fill` | Fills the field from | Takes a `language` order |
 | --- | --- | --- |

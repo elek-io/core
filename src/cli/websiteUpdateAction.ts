@@ -1,5 +1,5 @@
 import type ElekIoCore from '../index.node.js';
-import type { DestinationFile, WebsiteUpdateProps } from '../schema/index.js';
+import type { Destination, WebsiteUpdateProps } from '../schema/index.js';
 import { issueCountsOf, isValueIssue } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
 import { CoreError } from '../util/shared.js';
@@ -141,7 +141,7 @@ async function websiteOf(
   core: ElekIoCore,
   projectId: string,
   named: string
-): Promise<DestinationFile> {
+): Promise<Destination> {
   const { list } = await core.destinations.list({ projectId, limit: 0 });
   const website = list.find((candidate) => {
     return candidate.name === named || candidate.id === named;

@@ -1,6 +1,6 @@
 import type { CollectionFile } from '../schema/collectionSchema.js';
 import { contractSchema, type Contract } from '../schema/contractSchema.js';
-import type { DestinationFile } from '../schema/destinationSchema.js';
+import type { Destination } from '../schema/destinationSchema.js';
 import { CoreError } from '../util/shared.js';
 import { readDeclaration, type ElekConfig } from './elekConfig.js';
 import type { getCore } from './core.js';
@@ -8,7 +8,7 @@ import type { getCore } from './core.js';
 /** What a site reads one Project's Entries through */
 export interface SiteContract {
   /** The Destination of the Project the site is */
-  destination: DestinationFile;
+  destination: Destination;
   /** The Contract the site's own code is written against */
   contract: Contract;
   /** The version of that Contract the Destination uses */
