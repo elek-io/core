@@ -57,6 +57,10 @@ describe('themeVersions', function () {
         'refs/tags/v1',
         'refs/tags/v1.0',
         'refs/tags/vv1.0.0',
+        'refs/tags/V1.0.0',
+        'refs/tags/=v1.0.0',
+        'refs/tags/v 1.0.0',
+        'refs/tags/v1.0.0+build.1',
         'refs/tags/v01.1.0',
         'refs/tags/v1.0.0-beta_1',
         'refs/tags/v1.0.0',
@@ -138,8 +142,7 @@ describe('isPreReleaseVersion', function () {
     expect(isPreReleaseVersion('2.0.0-0')).toBe(true);
   });
 
-  it('is false for the release it leads to, build metadata included', function () {
+  it('is false for the release it leads to', function () {
     expect(isPreReleaseVersion('2.0.0')).toBe(false);
-    expect(isPreReleaseVersion('2.0.0+build.1')).toBe(false);
   });
 });

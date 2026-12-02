@@ -51,6 +51,7 @@ theme.version; // the newest version tagged there
 theme.commit; // the commit the Contract was read from
 ```
 
+- A tag names a version exactly when it is `v` and a version Core takes, such as `v1.2.0`. `V1.2.0`, `v1.0.0+build.1` and `release-1.2.0` name none, so a theme whose only tags are those has tagged no version.
 - Without a `version` it takes the newest tagged one. A pre-release such as `v2.0.0-beta.1` is taken only when it is named.
 - Core lists the tags, then fetches the one commit into a scratch repository under `tmp/`. Nothing is checked out and no Project is touched.
 - `core.contracts.versionsFromTheme({ url })` lists every version tagged there, newest first, pre-releases included, without reading a Contract.

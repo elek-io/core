@@ -197,13 +197,22 @@ describe('supportedIconSchema', () => {
 });
 
 describe('versionSchema', () => {
-  it('accepts a release, a pre-release and build metadata', () => {
+  it('accepts a release and a pre-release', () => {
     expect(versionSchema.safeParse('1.0.0').success).toBe(true);
     expect(versionSchema.safeParse('0.0.1').success).toBe(true);
     expect(versionSchema.safeParse('1.10.0').success).toBe(true);
     expect(versionSchema.safeParse('2.0.0-beta.1').success).toBe(true);
-    expect(versionSchema.safeParse('1.0.0+build.1').success).toBe(true);
-    expect(versionSchema.safeParse('1.0.0-rc.1+build.1').success).toBe(true);
+  });
+
+  it('rejects build metadata, which semver drops when it reads one', () => {
+    expect(versionSchema.safeParse('1.0.0+build.1').success).toBe(false);
+    expect(versionSchema.safeParse('1.0.0-rc.1+build.1').success).toBe(false);
+  });
+
+  it('rejects a version semver reads out of something longer', () => {
+    expect(versionSchema.safeParse(' 1.0.0').success).toBe(false);
+    expect(versionSchema.safeParse('1.0.0 ').success).toBe(false);
+    expect(versionSchema.safeParse('=v1.0.0').success).toBe(false);
   });
 
   it('accepts a pre-release identifier holding a dash', () => {
@@ -233,8 +242,6 @@ describe('versionSchema', () => {
       '1.10.0',
       '2.0.0-beta.1',
       '1.1.0-rc-hotfix.1',
-      '1.0.0+build.1',
-      '1.0.0-rc.1+build.1',
       '01.1.0',
       '1.0.0-beta_1',
       '1.0.0+build_1',
@@ -250,11 +257,9 @@ describe('versionSchema', () => {
       '1.10.0',
       '2.0.0-beta.1',
       '1.1.0-rc-hotfix.1',
-      '1.0.0+build.1',
-      '1.0.0-rc.1+build.1',
     ]);
-    expect(taken.filter((version) => Semver.valid(version) === null)).toEqual(
-      []
-    );
+    expect(
+      taken.filter((version) => Semver.valid(version) !== version)
+    ).toEqual([]);
   });
 });

@@ -1,19 +1,22 @@
 import Semver from 'semver';
-import { SEMANTIC_VERSION } from '../schema/baseSchema.js';
-
-/**
- * How a theme tags one version of itself: `v` and a semantic version, such
- * as `v1.2.0`. Everything else a repository tags is not a version of the
- * theme and is skipped.
- *
- * It reads the version through the same grammar every version of Core goes
- * through, so a tag names a version exactly when `versionSchema` takes it.
- */
-export const THEME_VERSION_TAG = new RegExp(`^v(${SEMANTIC_VERSION.source})$`);
 
 /** The tag a theme's version is read from */
 export function themeVersionTag(version: string): string {
   return `v${version}`;
+}
+
+/**
+ * The version a theme's tag names, or null when the tag names none. A tag
+ * does when it is `v` and a version Core takes, such as `v1.2.0`, so
+ * `V1.2.0` and `v1.2.0+build.1` name none. Everything else a repository
+ * tags is no version of the theme either and is skipped.
+ */
+function themeTagVersion(tag: string): string | null {
+  if (tag.startsWith('v') === false) {
+    return null;
+  }
+  const version = tag.slice(1);
+  return Semver.valid(version) === version ? version : null;
 }
 
 /**
@@ -43,10 +46,10 @@ export function themeVersions(refNames: readonly string[]): string[] {
         const tag = refName.startsWith('refs/tags/')
           ? refName.slice('refs/tags/'.length)
           : refName;
-        return THEME_VERSION_TAG.exec(tag)?.[1];
+        return themeTagVersion(tag);
       })
       .filter((version): version is string => {
-        return version !== undefined;
+        return version !== null;
       })
   );
 }

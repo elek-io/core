@@ -32,4 +32,4 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 
 A website with no version waiting behaves exactly as before: `destination.json` gains `waiting`, and a file written before a version could wait reads as one that follows the version it uses. See `docs/destinations.md`.
 
-**A version is what Semantic Versioning 2.0.0 says it is**, in every version Core parses. So `1.1.0-rc-hotfix.1` is a version and a theme's tag for it is read, while `01.1.0` and `1.0.0-beta_1` are refused rather than kept and compared later.
+**A version is one `semver` reads and writes back unchanged**, in every version Core parses. So `1.1.0-rc-hotfix.1` is a version and a theme's tag for it is read, while `01.1.0`, `1.0.0-beta_1` and `1.0.0+build.1` are refused rather than kept and compared later.

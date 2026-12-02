@@ -118,6 +118,35 @@ describe('reading a Contract from a theme', function () {
     );
   });
 
+  it('says a theme whose only tag carries build metadata tagged none', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0+build.1',
+      files: contractFileOf(at('1.0.0')),
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'PreconditionFailed',
+      'tagged no version',
+      'theme_without_version'
+    );
+  });
+
+  it('refuses a Contract whose version carries build metadata', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf(at('1.0.0+build.1')),
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'is no Contract'
+    );
+  });
+
   it('says a version it has not tagged is not there', async function () {
     const theme = await createFakeTheme();
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(at('1.0.0')) });
