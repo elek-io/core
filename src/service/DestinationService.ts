@@ -988,21 +988,22 @@ export class DestinationService extends AbstractEntityService {
           });
         }
 
-        const components = await this.createComponents({
-          projectId: validatedProps.projectId,
-          destination,
-          plan,
-          collectionIds,
-        });
-        const fields = fieldDefinitionsFromContract({
-          fieldDefinitions: contractCollection.fieldDefinitions,
-          collectionIds,
-          componentIds: components.of,
-        });
-        // The Collection, what points at it and the Mapping filled from it
-        // are undone together, so a failure between them leaves nothing the
-        // slug check of a call made again refuses on
+        // A create from the theme is all or nothing: the Components, the
+        // Collection, what points at it and the Mapping filled from it are
+        // undone together, so a failure anywhere in them leaves nothing a
+        // call made again meets under the theme's slug
         return this.undoneOnFailure(validatedProps.projectId, async () => {
+          const components = await this.createComponents({
+            projectId: validatedProps.projectId,
+            destination,
+            plan,
+            collectionIds,
+          });
+          const fields = fieldDefinitionsFromContract({
+            fieldDefinitions: contractCollection.fieldDefinitions,
+            collectionIds,
+            componentIds: components.of,
+          });
           const created = await this.collectionService.create({
             projectId: validatedProps.projectId,
             name: contractCollection.name,
@@ -1030,7 +1031,7 @@ export class DestinationService extends AbstractEntityService {
           }
           await this.pointComponentsAtCollection({
             projectId: validatedProps.projectId,
-            needed: plan.needed,
+            written: plan.toCreate,
             of: components.of,
             contractCollectionId: contractCollection.id,
             collectionId: created.id,
@@ -1527,8 +1528,8 @@ export class DestinationService extends AbstractEntityService {
 
   /**
    * Which Component of the Project each Component of the Contract the given
-   * field definitions need is, which of them are not there yet, and every
-   * one of them as the Contract states it, dependencies first.
+   * field definitions need is, and which of them are not there yet,
+   * dependencies first.
    *
    * A Component this website created from its theme before is one of them,
    * so creating a second Collection needing it works. One the Project holds
@@ -1542,11 +1543,7 @@ export class DestinationService extends AbstractEntityService {
     destination: DestinationFile;
     contract: Contract;
     fieldDefinitions: readonly FieldDefinitionOrGroup[];
-  }): Promise<{
-    needed: ComponentFile[];
-    held: Map<Uuid, Uuid>;
-    toCreate: ComponentFile[];
-  }> {
+  }): Promise<{ held: Map<Uuid, Uuid>; toCreate: ComponentFile[] }> {
     const needed = contractComponentsNeeded({
       fieldDefinitions: props.fieldDefinitions,
       contract: props.contract,
@@ -1583,7 +1580,7 @@ export class DestinationService extends AbstractEntityService {
       }
       held.set(component.id, own);
     }
-    return { needed: needed.components, held, toCreate };
+    return { held, toCreate };
   }
 
   /**
@@ -1646,25 +1643,24 @@ export class DestinationService extends AbstractEntityService {
   }
 
   /**
-   * Points the fields of the Components a Collection was created with at it,
+   * Points the fields of the Components written for a Collection at it,
    * which is the one reference nothing could fill while they were written,
    * because the Collection had no id of its own yet.
    *
-   * Every Component the create needs is read, the ones written with the
-   * Collection and the ones this website created from its theme before
-   * alike, because a Component of a create that did not finish carries that
-   * reference empty until the Collection it waits for exists. The fields are
-   * found by the slug the theme gave them, and one already pointing at the
-   * Collection is left as it is.
+   * Only the Components this create wrote carry that reference empty, so
+   * only those are read. A Component this website created from its theme
+   * before was pointed at what the theme points it at when it was written.
+   * The fields are found by the slug they were just written with, and one
+   * already pointing at the Collection is left as it is.
    */
   private async pointComponentsAtCollection(props: {
     projectId: Uuid;
-    needed: readonly ComponentFile[];
+    written: readonly ComponentFile[];
     of: ReadonlyMap<Uuid, Uuid>;
     contractCollectionId: Uuid;
     collectionId: Uuid;
   }): Promise<void> {
-    for (const one of props.needed) {
+    for (const one of props.written) {
       const own = props.of.get(one.id);
       if (own === undefined) {
         continue;

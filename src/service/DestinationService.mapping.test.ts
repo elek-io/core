@@ -405,12 +405,20 @@ describe('a Mapping with an editor’s options', function () {
       description: null,
       fieldDefinitions: [textField('heading')],
     });
+    const stamp = await core.components.create({
+      projectId: blockingProject.id,
+      name: { en: 'Stamp', de: 'Stamp' },
+      slug: 'stamp',
+      description: null,
+      fieldDefinitions: [textField('caption')],
+    });
     await createCollectionOf({
       projectId: blockingProject.id,
       slug: { singular: 'room', plural: 'rooms' },
       fieldDefinitions: [
         textField('title'),
         dynamicField('blocks', [teaser.id], { isRequired: true }),
+        dynamicField('marks', [stamp.id]),
       ],
     });
     blockingContract = await core.contracts.generate({
@@ -1348,12 +1356,15 @@ describe('a Mapping with an editor’s options', function () {
 
   /**
    * A create from a theme writes its Components, its Collection and the
-   * Mapping one commit at a time, so a write that does not land leaves part
-   * of it behind. What is left may not refuse the same call made again.
+   * Mapping one commit at a time, so a write that does not land would leave
+   * part of it behind. A `createCollection()` is undone whole instead, and
+   * nothing it wrote may refuse the same call made again.
    */
   describe('a create from the theme that does not finish', function () {
     let halfwayId = '';
     let halfway: Contract;
+    let yardsA: Collection;
+    let yardsB: Collection;
 
     beforeAll(async function () {
       const themeProject = await createProject('Theme of a halfway create');
@@ -1406,6 +1417,76 @@ describe('a Mapping with an editor’s options', function () {
         slug: { singular: 'note', plural: 'notes' },
         fieldDefinitions: [textField('body')],
       });
+      const plaque = await core.components.create({
+        projectId: themeProject.id,
+        name: { en: 'Plaque', de: 'Plaque' },
+        slug: 'plaque',
+        description: null,
+        fieldDefinitions: [textField('caption'), entryField('about-loft')],
+      });
+      const lofts = await createCollectionOf({
+        projectId: themeProject.id,
+        slug: { singular: 'loft', plural: 'lofts' },
+        fieldDefinitions: [
+          textField('label'),
+          dynamicField('pieces', [plaque.id]),
+        ],
+      });
+      await core.components.update({
+        projectId: themeProject.id,
+        id: plaque.id,
+        name: plaque.name,
+        slug: plaque.slug,
+        description: plaque.description,
+        fieldDefinitions: plaque.fieldDefinitions.map((field) =>
+          'ofCollections' in field
+            ? { ...field, ofCollections: [lofts.id] }
+            : field
+        ),
+      });
+      // A Collection the theme restricts a Component's other field to, which
+      // the Project fills from one of its own
+      const yards = await createCollectionOf({
+        projectId: themeProject.id,
+        slug: { singular: 'yard', plural: 'yards' },
+        fieldDefinitions: [textField('caption')],
+      });
+      const crest = await core.components.create({
+        projectId: themeProject.id,
+        name: { en: 'Crest', de: 'Crest' },
+        slug: 'crest',
+        description: null,
+        fieldDefinitions: [
+          textField('caption'),
+          entryField('about-court'),
+          entryField('near-yard'),
+        ],
+      });
+      const courts = await createCollectionOf({
+        projectId: themeProject.id,
+        slug: { singular: 'court', plural: 'courts' },
+        fieldDefinitions: [
+          textField('label'),
+          dynamicField('bits', [crest.id]),
+        ],
+      });
+      await core.components.update({
+        projectId: themeProject.id,
+        id: crest.id,
+        name: crest.name,
+        slug: crest.slug,
+        description: crest.description,
+        fieldDefinitions: crest.fieldDefinitions.map((field) =>
+          'ofCollections' in field
+            ? {
+                ...field,
+                ofCollections: [
+                  field.slug === 'near-yard' ? yards.id : courts.id,
+                ],
+              }
+            : field
+        ),
+      });
       halfway = await core.contracts.generate({
         projectId: themeProject.id,
         name: '@acme/halfway-theme',
@@ -1418,6 +1499,17 @@ describe('a Mapping with an editor’s options', function () {
           contract: halfway,
         })
       ).website.id;
+      yardsA = await createCollectionOf({
+        projectId: siteProjectId,
+        slug: { singular: 'yard-a', plural: 'yards-a' },
+        fieldDefinitions: [textField('caption')],
+      });
+      yardsB = await createCollectionOf({
+        projectId: siteProjectId,
+        slug: { singular: 'yard-b', plural: 'yards-b' },
+        fieldDefinitions: [textField('caption')],
+      });
+      await fillYardsFrom(yardsA.id);
     });
 
     /** The Collection of the Contract under the plural slug given */
@@ -1437,6 +1529,25 @@ describe('a Mapping with an editor’s options', function () {
         projectId: siteProjectId,
         id: halfwayId,
         contractCollectionId,
+      });
+    }
+
+    /**
+     * The website's Mapping, filling the Collection of the Contract its
+     * Component's other field is restricted to from the Collection given
+     */
+    async function fillYardsFrom(collectionId: string) {
+      return core.destinations.update({
+        projectId: siteProjectId,
+        id: halfwayId,
+        mapping: {
+          collections: {
+            [contractCollection('yards').id]: {
+              from: { collectionId, where: [] },
+              fields: {},
+            },
+          },
+        },
       });
     }
 
@@ -1477,50 +1588,129 @@ describe('a Mapping with an editor’s options', function () {
       });
     }
 
-    it('points a Component it left behind at the Collection made next', async function () {
-      const halls = contractCollection('halls');
-      const before = await core.components.count({ projectId: siteProjectId });
+    /** Lets the Collection of the next create from the theme not land */
+    function failTheNextCollection() {
       vi.spyOn(core.collections, 'create').mockRejectedValueOnce(
         CoreError.internal('Simulated Collection failure')
       );
       onTestFinished(function () {
         vi.restoreAllMocks();
       });
+    }
+
+    it('writes its Component again rather than leaving one behind', async function () {
+      const halls = contractCollection('halls');
+      const before = await core.components.count({ projectId: siteProjectId });
+      const recorded = (await halfwayWebsite()).createdFromTheme.componentIds;
+      failTheNextCollection();
 
       await expectCoreError(
         create(halls.id),
         'Internal',
         'Simulated Collection failure'
       );
-      // The Component is written and recorded before the Collection exists,
-      // so it is left pointing at nothing in particular
+      // The Component went with the Collection that did not land, so no
+      // field of it is left for an editor to rename in between
+      await expectCoreError(
+        core.components.readBySlug({
+          projectId: siteProjectId,
+          slug: 'banner',
+        }),
+        'NotFound',
+        'banner'
+      );
+      expect((await halfwayWebsite()).createdFromTheme.componentIds).toEqual(
+        recorded
+      );
+
+      vi.restoreAllMocks();
+      const website = await create(halls.id);
+      const created = website.mapping.collections[halls.id]?.from.collectionId;
       const banner = await core.components.readBySlug({
         projectId: siteProjectId,
         slug: 'banner',
       });
+
+      // The call made again writes that Component and points it at the
+      // Collection it creates
       expect(
         banner.fieldDefinitions.find(({ slug }) => slug === 'about-hall')
-      ).toMatchObject({ ofCollections: [] });
-      expect((await halfwayWebsite()).createdFromTheme.componentIds).toContain(
-        banner.id
-      );
-
-      const website = await create(halls.id);
-      const created = website.mapping.collections[halls.id]?.from.collectionId;
-
-      // The call made again uses that Component and restores the one
-      // reference it could not carry
-      expect(
-        (
-          await core.components.read({
-            projectId: siteProjectId,
-            id: banner.id,
-          })
-        ).fieldDefinitions.find(({ slug }) => slug === 'about-hall')
       ).toMatchObject({ ofCollections: [created] });
+      expect(website.createdFromTheme.componentIds).toEqual([
+        ...recorded,
+        banner.id,
+      ]);
       expect(await core.components.count({ projectId: siteProjectId })).toEqual(
         before + 1
       );
+    });
+
+    it('offers the editor no Component of a create that did not finish', async function () {
+      const lofts = contractCollection('lofts');
+      const before = await core.components.count({ projectId: siteProjectId });
+      const recorded = (await halfwayWebsite()).createdFromTheme.componentIds;
+      failTheNextCollection();
+
+      await expectCoreError(
+        create(lofts.id),
+        'Internal',
+        'Simulated Collection failure'
+      );
+      // Nothing of it is on offer: no Component taking an Entry of any
+      // Collection, and none recorded as this website's, so no Entry can
+      // come to hold a reference the call made again has to narrow
+      expect(await core.components.count({ projectId: siteProjectId })).toEqual(
+        before
+      );
+      expect((await halfwayWebsite()).createdFromTheme.componentIds).toEqual(
+        recorded
+      );
+
+      vi.restoreAllMocks();
+      const website = await create(lofts.id);
+      const created = website.mapping.collections[lofts.id]?.from.collectionId;
+      const plaque = await core.components.readBySlug({
+        projectId: siteProjectId,
+        slug: 'plaque',
+      });
+
+      expect(created).toBeDefined();
+      expect(
+        plaque.fieldDefinitions.find(({ slug }) => slug === 'about-loft')
+      ).toMatchObject({ ofCollections: [created] });
+      expect(website.createdFromTheme.componentIds).toEqual([
+        ...recorded,
+        plaque.id,
+      ]);
+    });
+
+    it('restricts its Component to the Collection filling the theme’s other one now', async function () {
+      const courts = contractCollection('courts');
+      failTheNextCollection();
+
+      await expectCoreError(
+        create(courts.id),
+        'Internal',
+        'Simulated Collection failure'
+      );
+      // The editor fills the Collection the theme restricts the other field
+      // to from another Collection of their own, before the call made again
+      vi.restoreAllMocks();
+      await fillYardsFrom(yardsB.id);
+
+      const website = await create(courts.id);
+      const created = website.mapping.collections[courts.id]?.from.collectionId;
+      const crest = await core.components.readBySlug({
+        projectId: siteProjectId,
+        slug: 'crest',
+      });
+
+      expect(
+        crest.fieldDefinitions.find(({ slug }) => slug === 'near-yard')
+      ).toMatchObject({ ofCollections: [yardsB.id] });
+      expect(
+        crest.fieldDefinitions.find(({ slug }) => slug === 'about-court')
+      ).toMatchObject({ ofCollections: [created] });
     });
 
     it('leaves no Component behind when the record of one does not land', async function () {
@@ -1914,6 +2104,87 @@ describe('a Mapping with an editor’s options', function () {
           .filter((one) => one.slug === 'teaser')
           .map(({ id }) => id)
       ).toEqual([teaser.id]);
+    });
+
+    it('undoes the Component it wrote when the record of it does not land', async function () {
+      const rooms = blockingContract.collections[0];
+      const marks = flattenFieldDefinitions(rooms?.fieldDefinitions ?? []).find(
+        ({ slug }) => slug === 'marks'
+      );
+      if (rooms === undefined || marks === undefined) {
+        throw new Error('No field to create');
+      }
+      const blocking = async () =>
+        core.destinations.read({ projectId: siteProjectId, id: blockingId });
+      const before = await core.components.count({ projectId: siteProjectId });
+      const recorded = (await blocking()).createdFromTheme.componentIds;
+      // Lets every commit through but the next one of a Destination, which
+      // is how the record of the Component does not land
+      const commit = core.git.commit.bind(core.git);
+      let failed = false;
+      vi.spyOn(core.git, 'commit').mockImplementation(async (path, message) => {
+        if (
+          failed === false &&
+          message.reference.objectType === 'destination'
+        ) {
+          failed = true;
+          throw CoreError.internal('Simulated commit failure');
+        }
+        return commit(path, message);
+      });
+      onTestFinished(function () {
+        vi.restoreAllMocks();
+      });
+      const added = async () =>
+        core.destinations.createFieldDefinition({
+          projectId: siteProjectId,
+          id: blockingId,
+          contractCollectionId: rooms.id,
+          contractFieldDefinitionId: marks.id,
+        });
+
+      await expectCoreError(added(), 'Internal', 'Simulated commit failure');
+      // The Component went with the record that did not land, so the call
+      // made again writes it rather than asking for it to be renamed
+      await expectCoreError(
+        core.components.readBySlug({
+          projectId: siteProjectId,
+          slug: 'stamp',
+        }),
+        'NotFound',
+        'stamp'
+      );
+      expect((await blocking()).createdFromTheme.componentIds).toEqual(
+        recorded
+      );
+
+      vi.restoreAllMocks();
+      const website = await added();
+      const stamp = await core.components.readBySlug({
+        projectId: siteProjectId,
+        slug: 'stamp',
+      });
+
+      const own = flattenFieldDefinitions(
+        (
+          await core.collections.read({
+            projectId: siteProjectId,
+            id: articles.id,
+          })
+        ).fieldDefinitions
+      ).find(({ slug }) => slug === 'marks');
+
+      expect(website.mapping.collections[rooms.id]?.fields[marks.id]).toEqual({
+        fill: 'field',
+        fieldDefinitionId: own?.id,
+      });
+      expect(website.createdFromTheme.componentIds).toEqual([
+        ...recorded,
+        stamp.id,
+      ]);
+      expect(await core.components.count({ projectId: siteProjectId })).toEqual(
+        before + 1
+      );
     });
 
     it('needs the Value of a required field the Entries have nothing for', async function () {
