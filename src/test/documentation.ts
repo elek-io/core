@@ -292,6 +292,17 @@ function statusCodesOf(): Map<string, string> {
 }
 
 /**
+ * The docs that restate `CoreErrorReason` as a table, and how much of it
+ * each one has to hold. `error-handling.md` documents the whole union, and
+ * `git-and-sync.md` only the reasons a sync raises, so a reason no sync can
+ * raise is not missing from it.
+ */
+const reasonTables = new Map<string, 'every' | 'some'>([
+  ['docs/error-handling.md', 'every'],
+  ['docs/git-and-sync.md', 'some'],
+]);
+
+/**
  * Every value `CoreErrorReason` holds, read out of the given source of
  * `src/util/shared.ts`.
  *
@@ -1227,10 +1238,7 @@ export const rules: Rule[] = [
   {
     id: 'links/reason-table',
     summary: 'the documented refusal reasons are the ones Core has',
-    files: () =>
-      ['docs/error-handling.md', 'docs/git-and-sync.md'].filter((file) =>
-        exists(file)
-      ),
+    files: () => [...reasonTables.keys()].filter((file) => exists(file)),
     check: (file, content) => {
       const declared = errorReasonsOf(readFile('src/util/shared.ts'));
       const documented = new Set<string>();
@@ -1249,6 +1257,9 @@ export const rules: Rule[] = [
             message: `${reason} is not a CoreErrorReason, drop the row`,
           });
         }
+      }
+      if (reasonTables.get(file) !== 'every') {
+        return violations;
       }
       for (const reason of declared) {
         if (documented.has(reason)) continue;
