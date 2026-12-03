@@ -34,6 +34,16 @@ import { cleanUpTmpCore } from './util.js';
  */
 const log = { level: 'info' } as const;
 
+/**
+ * By when a step Core gave up on has to have been given up on.
+ *
+ * The bound itself plus the margin the suite's own cleanup measurement
+ * carries, because what is read here is the give-up rather than a wait for
+ * something hung. `hungTeardownMs` is three times the bound, so a bound that
+ * regressed to twice it would pass that.
+ */
+const gaveUpByMs = TEARDOWN_BOUND_MS + cleanupTimeoutMs;
+
 /** A never settling promise, standing in for a handle nothing releases. */
 function neverFinishes(): Promise<never> {
   return new Promise<never>(() => {});
@@ -55,22 +65,27 @@ function tmpDataDir(): string {
 }
 
 /**
- * A Core whose rotating log file never emits `finish`, which is what winston
- * waits for on every transport before it emits its own.
+ * A Core one of whose log transports never emits `finish`, which is what
+ * winston waits for on every transport before it emits its own, and the
+ * rotating file it writes through, which is where an `fs` error arrives.
  *
- * The transport is ended for real once the test is done, so removing the
+ * A stuck file is ended for real once the test is done, so removing the
  * data directory cannot meet a file another handle still holds.
  */
-function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
+function coreWithAStuckTransport(
+  dataDir: string,
+  stuck: 'file' | 'console'
+): { core: ElekIoCore; rotatingFile: DailyRotateFile } {
   const createTransports = LogService.createTransports.bind(LogService);
   let rotatingFile: DailyRotateFile | undefined;
   vi.spyOn(LogService, 'createTransports').mockImplementation(
     (options, pathTo) => {
       const built = createTransports(options, pathTo);
       rotatingFile = built.rotatingFile;
-      vi.spyOn(built.rotatingFile, 'end').mockImplementation(
-        () => built.rotatingFile
-      );
+      const transport = built.transportsByPart.get(stuck);
+      if (transport !== undefined) {
+        vi.spyOn(transport, 'end').mockImplementation(() => transport);
+      }
       return built;
     }
   );
@@ -79,7 +94,7 @@ function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
     const file = rotatingFile;
     await finishesWithin(
       new Promise<void>((resolve) => {
-        if (file === undefined) {
+        if (file === undefined || stuck !== 'file') {
           resolve();
           return;
         }
@@ -90,7 +105,39 @@ function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
     );
   });
 
-  return new ElekIoCore({ dataDir, log });
+  const core = new ElekIoCore({ dataDir, log });
+  if (rotatingFile === undefined) {
+    throw new Error('the Core built no rotating log file to hand back');
+  }
+
+  return { core, rotatingFile };
+}
+
+/**
+ * Raises an error on the log file, the way a failed rotation does, and waits
+ * for the end that error causes.
+ *
+ * Node unpipes a transport that raised and winston bubbles the error onto a
+ * logger carrying no listener of its own, so the emit throws, once Core has
+ * recorded what it was. What is left is a part that ended long before the
+ * close, which is the ordinary shape of a failed rotation.
+ */
+function raiseAndAwaitTheFilesEnd(
+  transport: DailyRotateFile
+): Promise<boolean> {
+  const ended = new Promise<void>((resolve) => {
+    transport.once('finish', () => resolve());
+  });
+  try {
+    transport.emit(
+      'error',
+      Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+    );
+  } catch {
+    // What the logger rethrew, which is not what any of this asserts
+  }
+
+  return finishesWithin(ended, hungTeardownMs);
 }
 
 /** The records of a Core's log directory, in the order they were written. */
@@ -169,7 +216,7 @@ describe('a step of dispose that never finishes', function () {
     // read as deltas rather than as absolutes
     const uncaught = process.listenerCount('uncaughtException');
     const unhandled = process.listenerCount('unhandledRejection');
-    const stalling = coreWithAStuckLogFile(dataDir);
+    const { core: stalling } = coreWithAStuckTransport(dataDir, 'file');
 
     const disposing = stalling.dispose();
     expect(
@@ -203,25 +250,23 @@ describe('a step of dispose that never finishes', function () {
 
   it('hands on every part and every error the close reported', async function () {
     const dataDir = tmpDataDir();
-    const stalling = new ElekIoCore({ dataDir, log });
-    // A close that gave up with an error behind it, which no perturbation of
-    // a real transport reaches: Node unpipes a transport that raised, so the
-    // close stops waiting for it and finishes
-    vi.spyOn(LogService.prototype, 'close').mockResolvedValue({
-      isFinished: false,
-      waitingFor: ['file', 'logger'],
-      errors: ['ENOSPC'],
-    });
-    onTestFinished(async () => {
-      vi.restoreAllMocks();
-      // The real logger was never closed, so its handlers and its log file
-      // are handed back here rather than left to the directory's removal
-      await stalling.logger.close();
-    });
+    // A rotation that failed while Core ran and a console nothing comes back
+    // from, which is a close given up on with an error behind it
+    const { core: stalling, rotatingFile } = coreWithAStuckTransport(
+      dataDir,
+      'console'
+    );
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
 
     expect(await stalling.dispose()).toEqual({
       stalledSteps: ['logger'],
-      loggerStall: { waitingFor: ['file', 'logger'], errors: ['ENOSPC'] },
+      // The log file ended on the unpipe its error caused, so what is named
+      // is the end nothing came back from rather than the part that raised
+      loggerStall: { waitingFor: ['console', 'logger'], errors: ['ENOSPC'] },
     });
   });
 
@@ -326,7 +371,7 @@ describe("the cleanup of a test's Core", function () {
 
   it('fails in seconds naming the logger and what its close waited for', async function () {
     const dataDir = tmpDataDir();
-    const stalling = coreWithAStuckLogFile(dataDir);
+    const { core: stalling } = coreWithAStuckTransport(dataDir, 'file');
 
     const startedAt = Date.now();
     // The stuck transport still holds the log file, so the directory is
@@ -348,7 +393,42 @@ describe("the cleanup of a test's Core", function () {
       failure,
       'Nothing here reads whether the close is still waiting, so the failure cannot say it is.'
     ).not.toContain('still waiting');
-    expect(Date.now() - startedAt).toBeLessThan(hungTeardownMs);
+    expect(
+      Date.now() - startedAt,
+      'The cleanup has to fail at the bound Core gives a step, or it reports a bound that regressed as one that held.'
+    ).toBeLessThan(gaveUpByMs);
+  });
+
+  it('fails naming what the transports raised', async function () {
+    const dataDir = tmpDataDir();
+    const { core: stalling, rotatingFile } = coreWithAStuckTransport(
+      dataDir,
+      'console'
+    );
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
+    // The removal is not what this reads, so the directory is left to the
+    // helper above
+    const failure = await cleanUpTmpCore(
+      stalling,
+      dataDir,
+      async () => {}
+    ).then(
+      () => 'the cleanup resolved, so nothing named the stalled step',
+      (error: unknown) => (error instanceof Error ? error.message : '')
+    );
+
+    expect(failure).toContain('gave up on: logger');
+    expect(failure).toContain(
+      'Closing the logger was waiting for: console, logger.'
+    );
+    expect(
+      failure,
+      'A rotation that failed is the clue the record Core cannot write would have carried, so the failure has to name it.'
+    ).toContain('Its transports raised: ENOSPC.');
   });
 
   it('fails in seconds naming the data directory', async function () {

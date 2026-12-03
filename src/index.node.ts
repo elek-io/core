@@ -90,6 +90,21 @@ export const logClosePartNames: Record<LogClosePart, string> = {
 };
 
 /**
+ * What `core.logger.close()` reached, for a host that closes the logger on
+ * its own.
+ *
+ * `waitingFor` is empty once winston confirmed the flush, and otherwise
+ * holds the parts whose own end never came. `errors` carries each distinct
+ * code a transport's error raised, else its name. All three are the close's
+ * first result at its deadline, which every later call reads too.
+ */
+export interface LogCloseResult {
+  isFinished: boolean;
+  waitingFor: LogClosePart[];
+  errors: string[];
+}
+
+/**
  * What `dispose()` gave up on, so a host can say so instead of guessing.
  *
  * `stalledSteps` is empty when every step finished, which is the ordinary
@@ -101,7 +116,7 @@ export const logClosePartNames: Record<LogClosePart, string> = {
  */
 export interface DisposeResult {
   stalledSteps: DisposeStep[];
-  loggerStall: { waitingFor: LogClosePart[]; errors: string[] } | null;
+  loggerStall: Omit<LogCloseResult, 'isFinished'> | null;
 }
 
 /**

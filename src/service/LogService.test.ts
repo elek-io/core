@@ -7,8 +7,8 @@ import DailyRotateFile from 'winston-daily-rotate-file';
 import { LogService } from './LogService.js';
 import type { ElekIoCoreOptions } from '../schema/index.js';
 import { createPathTo } from '../util/node.js';
-import { finishesWithin } from '../util/teardown.js';
-import { hungTeardownMs } from '../test/budgets.js';
+import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
+import { cleanupTimeoutMs, hungTeardownMs } from '../test/budgets.js';
 import { uuid } from '../util/shared.js';
 
 const options: ElekIoCoreOptions = {
@@ -20,6 +20,16 @@ const options: ElekIoCoreOptions = {
 };
 const pathTo = createPathTo(options.dataDir);
 
+/**
+ * By when a close Core gave up on has to have resolved.
+ *
+ * The bound itself plus the margin the suite's own cleanup measurement
+ * carries, because what is read here is the give-up rather than a wait for
+ * something hung. `hungTeardownMs` is three times the bound, so a bound that
+ * regressed to twice it would pass that.
+ */
+const gaveUpByMs = TEARDOWN_BOUND_MS + cleanupTimeoutMs;
+
 afterAll(async function () {
   await Fs.remove(options.dataDir);
 });
@@ -28,12 +38,15 @@ afterAll(async function () {
  * A LogService and the rotating file it writes through, which is where an
  * `fs` error on a log file arrives.
  *
- * A stuck file never emits `finish`, which is what winston waits for on
- * every transport before it emits its own. It is ended for real once the
- * test is done, so removing the data directory cannot meet a file another
- * handle still holds.
+ * A stuck transport never emits `finish`, which is what winston waits for on
+ * every transport before it emits its own. A stuck file is ended for real
+ * once the test is done, so removing the data directory cannot meet a file
+ * another handle still holds.
  */
-function logServiceWithItsFile(props?: { isFileStuck?: boolean }): {
+function logServiceWithItsFile(props?: {
+  isFileStuck?: boolean;
+  isConsoleStuck?: boolean;
+}): {
   log: LogService;
   rotatingFile: DailyRotateFile;
 } {
@@ -46,6 +59,12 @@ function logServiceWithItsFile(props?: { isFileStuck?: boolean }): {
       if (props?.isFileStuck === true) {
         vi.spyOn(transports.rotatingFile, 'end').mockImplementation(
           () => transports.rotatingFile
+        );
+      }
+      const consoleTransport = transports.transportsByPart.get('console');
+      if (props?.isConsoleStuck === true && consoleTransport !== undefined) {
+        vi.spyOn(consoleTransport, 'end').mockImplementation(
+          () => consoleTransport
         );
       }
       return transports;
@@ -72,31 +91,6 @@ function logServiceWithItsFile(props?: { isFileStuck?: boolean }): {
   }
 
   return { log, rotatingFile: built };
-}
-
-/**
- * A LogService whose console transport never emits `finish`, which is the
- * other end winston waits on before it confirms a close.
- */
-function logServiceWithAStuckConsole(): LogService {
-  const createTransports = LogService.createTransports.bind(LogService);
-  vi.spyOn(LogService, 'createTransports').mockImplementation(
-    (logOptions, logPathTo) => {
-      const transports = createTransports(logOptions, logPathTo);
-      const consoleTransport = transports.transportsByPart.get('console');
-      if (consoleTransport !== undefined) {
-        vi.spyOn(consoleTransport, 'end').mockImplementation(
-          () => consoleTransport
-        );
-      }
-      return transports;
-    }
-  );
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-
-  return new LogService(options, pathTo);
 }
 
 /**
@@ -134,6 +128,21 @@ function raise(transport: DailyRotateFile, error: Error): void {
   } catch {
     // What the logger rethrew, which is not what any of this asserts
   }
+}
+
+/**
+ * Raises a rotation error on the log file and waits for the end that error
+ * causes, so what follows reads a part that ended before the close.
+ */
+function raiseAndAwaitTheFilesEnd(
+  transport: DailyRotateFile
+): Promise<boolean> {
+  const ended = new Promise<void>((resolve) => {
+    transport.once('finish', () => resolve());
+  });
+  raise(transport, archiveFailed());
+
+  return finishesWithin(ended, hungTeardownMs);
 }
 
 /** A rotation error naming the log file it could not archive. */
@@ -234,12 +243,12 @@ describe('a close that never finishes', function () {
     });
     expect(
       Date.now() - startedAt,
-      'close() has to give up on its own, or a host waits on a handle nothing gives back.'
-    ).toBeLessThan(hungTeardownMs);
+      'close() has to give up at the bound Core states, or a host waits longer on a handle nothing gives back than Core says it will.'
+    ).toBeLessThan(gaveUpByMs);
   });
 
   it('names the console where that is the end nothing came back from', async function () {
-    const log = logServiceWithAStuckConsole();
+    const { log } = logServiceWithItsFile({ isConsoleStuck: true });
 
     expect(await log.close()).toEqual({
       isFinished: false,
@@ -280,6 +289,28 @@ describe('an error the log file raised', function () {
       closed.errors.join(' '),
       'The report carries the code rather than the message, which names the log file.'
     ).not.toContain(pathTo.logs);
+  });
+
+  it('reaches a close given up on, naming only the parts that never ended', async function () {
+    // What a report of a stall is for: a rotation that failed while Core
+    // ran, hours before the shutdown something else stalls
+    const { log, rotatingFile } = logServiceWithItsFile({
+      isConsoleStuck: true,
+    });
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
+
+    expect(await log.close()).toEqual({
+      isFinished: false,
+      // The log file had ended on the unpipe its error caused, so naming it
+      // would point at the transport that raised rather than at the end
+      // nothing came back from
+      waitingFor: ['console', 'logger'],
+      errors: ['ENOSPC'],
+    });
   });
 });
 

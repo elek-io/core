@@ -7,7 +7,7 @@ import type { Logform, Logger } from 'winston';
 import { createLogger, format, transports } from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import * as packageJson from '../../package.json' with { type: 'json' };
-import type { LogClosePart } from '../index.node.js';
+import type { LogCloseResult, LogClosePart } from '../index.node.js';
 import { type ElekIoCoreOptions } from '../schema/index.js';
 import { redactUrlCredentials } from '../util/git.js';
 import type { PathTo } from '../util/node.js';
@@ -55,6 +55,7 @@ export class LogService {
   private readonly pathTo: PathTo;
   private readonly transportsByPart: Map<LogClosePart, LogTransport>;
   private readonly transportErrors = new Set<string>();
+  private readonly finishedParts = new Set<LogClosePart>();
   private closePromise: Promise<LogCloseResult> | undefined;
 
   constructor(options: ElekIoCoreOptions, pathTo: PathTo) {
@@ -68,11 +69,14 @@ export class LogService {
 
     // What a transport raised is kept, because a close that stalls has no
     // stream left to write a record to, and this is the clue such a record
-    // would have carried
-    for (const transport of transportsByPart.values()) {
+    // would have carried. Its own end is recorded from here rather than from
+    // the close, because an error ends a transport while Core runs, and a
+    // part that ended before the close is no part the close waited for
+    for (const [part, transport] of transportsByPart) {
       transport.on('error', (error) => {
         this.transportErrors.add(LogService.errorLabelOf(error));
       });
+      transport.once('finish', () => this.finishedParts.add(part));
     }
 
     rotatingFile.on('rotate', (oldFilename, newFilename) => {
@@ -273,37 +277,34 @@ export class LogService {
   /**
    * The close `close()` keeps, so every caller reads one result.
    *
-   * A part leaves the set the moment its own `finish` arrives, so what is
-   * left when the bound wins is what the close was waiting for.
+   * Every part records its own `finish` as it arrives, the transports from
+   * the constructor and winston from here, so the parts nothing recorded one
+   * for when the bound wins are what the close was waiting for.
    */
   private async closeOnce(): Promise<LogCloseResult> {
-    // The transports first and winston last, so a report reads in the order
-    // the close works through them
-    const waitingFor = new Set<LogClosePart>([
-      ...this.transportsByPart.keys(),
-      'logger',
-    ]);
     const finished = new Promise<void>((resolve) => {
       // Remove the process handlers first, synchronously, so an ended
       // logger is never left with a live exception or rejection handler
       this.logger.exceptions.unhandle();
       this.logger.rejections.unhandle();
-      for (const [part, transport] of this.transportsByPart) {
-        transport.once('finish', () => waitingFor.delete(part));
-      }
       // Graceful flush, ends each transport before emitting 'finish'
       this.logger.once('finish', () => {
-        waitingFor.delete('logger');
+        this.finishedParts.add('logger');
         resolve();
       });
       this.logger.end();
     });
 
     const isFinished = await finishesWithin(finished, TEARDOWN_BOUND_MS);
+    // The transports first and winston last, so a report reads in the order
+    // the close works through them
+    const parts: LogClosePart[] = [...this.transportsByPart.keys(), 'logger'];
 
     return {
       isFinished,
-      waitingFor: isFinished ? [] : [...waitingFor],
+      waitingFor: isFinished
+        ? []
+        : parts.filter((part) => this.finishedParts.has(part) === false),
       errors: [...this.transportErrors],
     };
   }
@@ -813,17 +814,6 @@ export class LogService {
 
 /** One of the transports a logger writes through */
 type LogTransport = Logger['transports'][number];
-
-/**
- * What `close()` reached. `waitingFor` is empty once winston confirmed the
- * flush, and otherwise holds the parts whose own end never came. `errors`
- * carries each distinct code a transport's error raised, else its name.
- */
-interface LogCloseResult {
-  isFinished: boolean;
-  waitingFor: LogClosePart[];
-  errors: string[];
-}
 
 /** The Resource without the part that differs per record */
 type LogResourceBase = Omit<LogResource, 'service.name'>;
