@@ -248,6 +248,24 @@ One rule, applied to the verb: a command that changes a repository, a remote or 
 
 It is not hypothetical: an Astro build whose stdout pipe had closed produced 20789 records in 13 minutes, peaking at 5450 a second. The file transport cannot join that cycle, because the sink it writes to is not the one that failed. [`createTransports`](../src/service/LogService.ts) is exported so this policy can be asserted directly, and `LogService.test.ts` does.
 
+## Closing the logger
+
+`close()` answers which part of the close never ended rather than a bare false, because `dispose()`'s `logger` step is the one step no record of its own can name: the stream a record would go to is the stream that is ending. A `macos-15` and a `windows-2025` runner stalled there twice in three weeks and the runs named nothing inside the step.
+
+The parts are the two transports and winston itself, because those are the three ends a close waits on:
+
+| Part | Its end comes when |
+| --- | --- |
+| `file` | the rotating file flushed its own stream and emitted `finish` |
+| `console` | the logger's pipe to it ended, which does not wait for the other transports |
+| `logger` | winston confirmed the close, which it only does once every transport still piped to it did |
+
+Three rules hold:
+
+- **The report carries a code, never a message.** A rotation error's message names the log file, which sits under the home directory, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
+- **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
+- **A part that ended is never reported.** Each part leaves the set the moment its own `finish` arrives, and a close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
+
 ## Handing a log file over
 
 [`core.logger.tail()`](../src/service/LogService.ts) reads the last 24 hours of log files back as one gzipped blob. It is what a report attaches when a User consented to it, and equally what a "save my diagnostics to a file" button writes out with no network involved, which is why it lives on the logger and is public rather than sitting inside the reporting service.

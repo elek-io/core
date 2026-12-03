@@ -400,10 +400,8 @@ export class LogService {
    *
    * Static so the exception handling policy can be asserted directly.
    * `service/index.ts` is not re-exported from the package entries, so this
-   * stays internal to Core.
-   *
-   * Only the rotating file handles exceptions and rejections, never the
-   * console, which would loop.
+   * stays internal to Core. Only the rotating file handles exceptions and
+   * rejections, never the console, which would loop.
    *
    * @see ../../contributing/logging.md
    */
