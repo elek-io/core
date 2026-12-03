@@ -3,10 +3,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import Path from 'node:path';
 import { CoreError } from '../util/shared.js';
 import {
+  collectionFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
+  type CollectionFile,
   type ElekIoCoreOptions,
   type FileReference,
   type ObjectType,
@@ -155,6 +157,27 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
+   * Every Collection of a Project, in folder order, parsed against the full
+   * Collection schema. One that does not parse fails the read rather than
+   * being dropped, because a Contract generated from the Project and a
+   * Mapping read against it are about all of them or none.
+   */
+  protected async readCollections(projectId: Uuid): Promise<CollectionFile[]> {
+    const references = await this.listReferences(
+      objectTypeSchema.enum.collection,
+      projectId
+    );
+    return Promise.all(
+      references.map(({ id }) =>
+        this.jsonFileService.read(
+          this.pathTo.collectionFile(projectId, id),
+          collectionFileSchema
+        )
+      )
+    );
+  }
+
+  /**
    * Runs an operation and, when it throws, removes every `cleanupPaths` entry
    * and resets the working tree before re-throwing the original error.
    *
@@ -272,6 +295,18 @@ export abstract class AbstractEntityService extends AbstractService {
           throw CoreError.badRequest('Missing required parameter "projectId"');
         }
         return this.getFolderReferences(this.pathTo.components(projectId));
+
+      case objectTypeSchema.enum.contract:
+        if (!projectId) {
+          throw CoreError.badRequest('Missing required parameter "projectId"');
+        }
+        return this.getFolderReferences(this.pathTo.contracts(projectId));
+
+      case objectTypeSchema.enum.destination:
+        if (!projectId) {
+          throw CoreError.badRequest('Missing required parameter "projectId"');
+        }
+        return this.getFolderReferences(this.pathTo.destinations(projectId));
 
       case objectTypeSchema.enum.entry:
         if (!projectId) {

@@ -1,6 +1,7 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import Semver from 'semver';
+import type { ZodType } from 'zod';
 import type {
   FileReference,
   ObjectType,
@@ -10,7 +11,9 @@ import type {
 import {
   cloneProjectSchema,
   contentChannelSchema,
+  contractFileSchema,
   createProjectSchema,
+  destinationFileSchema,
   isVersionedTag,
   provisionProjectSchema,
   currentBranchProjectSchema,
@@ -72,6 +75,8 @@ import { AbstractEntityService } from './AbstractEntityService.js';
 import type { AssetService } from './AssetService.js';
 import type { CollectionService } from './CollectionService.js';
 import type { ComponentService } from './ComponentService.js';
+import type { ContractService } from './ContractService.js';
+import type { DestinationService } from './DestinationService.js';
 import type { EntryService } from './EntryService.js';
 import type { ReferenceService } from './ReferenceService.js';
 import type { GitService } from './GitService.js';
@@ -95,6 +100,8 @@ export class ProjectService
   private assetService: AssetService;
   private collectionService: CollectionService;
   private componentService: ComponentService;
+  private contractService: ContractService;
+  private destinationService: DestinationService;
   private entryService: EntryService;
   private referenceService: ReferenceService;
 
@@ -109,6 +116,8 @@ export class ProjectService
     assetService: AssetService,
     collectionService: CollectionService,
     componentService: ComponentService,
+    contractService: ContractService,
+    destinationService: DestinationService,
     entryService: EntryService,
     referenceService: ReferenceService
   ) {
@@ -126,19 +135,21 @@ export class ProjectService
     this.assetService = assetService;
     this.collectionService = collectionService;
     this.componentService = componentService;
+    this.contractService = contractService;
+    this.destinationService = destinationService;
     this.entryService = entryService;
     this.referenceService = referenceService;
   }
 
   /**
-   * Creates the Project folder with its `assets`, `collections`, `components`
-   * and `lfs` subfolders, writes `.gitignore` and `.gitattributes`, then
-   * initializes a git repository whose first commit lands on `main`.
-   * The Project is left checked out on `draft`.
+   * Creates the Project folder with its `assets`, `collections`,
+   * `components`, `contracts`, `destinations` and `lfs` subfolders, writes
+   * `.gitignore` and `.gitattributes`, then initializes a git repository
+   * whose first commit lands on `main`. It is left checked out on `draft`.
    *
-   * Throws `PreconditionFailed` in read-only mode and `Unauthorized` when no
-   * User is set. A failure at any step removes the half-created folder, which
-   * is the only rollback available while there is no `HEAD` to reset to.
+   * Throws `PreconditionFailed` in read-only mode and `Unauthorized` without
+   * a User. A failure at any step removes the half-created folder, the only
+   * rollback available while there is no `HEAD` to reset to.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -838,9 +849,10 @@ export class ProjectService
   }
 
   /**
-   * Migrates and commits every Asset, Component, Collection and Entry file on
-   * a temporary `upgrade/core-<from>-to-<to>` branch, squash-merges that into
-   * `draft` and records an `upgrade` tag. A failure leaves `draft` untouched.
+   * Migrates and commits every Asset, Component, Collection, Entry, Contract
+   * and Destination file on a temporary `upgrade/core-<from>-to-<to>` branch,
+   * squash-merges that into `draft` and records an `upgrade` tag. A failure
+   * leaves `draft` untouched.
    *
    * Throws `UpgradeFailed` when the Project was written by a newer Core or is
    * already up to date without `force`, and `PreconditionFailed` in read-only
@@ -868,6 +880,16 @@ export class ProjectService
         'collection',
         props.id
       );
+      const contractReferences = await this.referencesOfOptionalFolder(
+        'contract',
+        props.id,
+        this.pathTo.contracts(props.id)
+      );
+      const destinationReferences = await this.referencesOfOptionalFolder(
+        'destination',
+        props.id,
+        this.pathTo.destinations(props.id)
+      );
 
       this.logService.info({
         source: 'core',
@@ -886,9 +908,11 @@ export class ProjectService
           create: true,
         });
 
-        // Every file is migrated through the same public update methods a
+        // Most files are migrated through the same public update methods a
         // consumer writes through, which refuse a Project off `draft`, so
-        // the upgrade allows its own calls on its own branch while they run
+        // the upgrade allows its own calls on its own branch while they run.
+        // A Contract and a Destination are written by `writeMigratedFile`
+        // instead, which commits directly and never reaches that guard
         await AbstractEntityService.upgradingOn(
           projectPath,
           upgradeBranchName,
@@ -897,7 +921,9 @@ export class ProjectService
               props.id,
               assetReferences,
               componentReferences,
-              collectionReferences
+              collectionReferences,
+              contractReferences,
+              destinationReferences
             )
         );
 
@@ -1019,13 +1045,16 @@ export class ProjectService
    * Migrates and updates every object file referenced by the Project.
    *
    * Upgrades assets, components and collections, then walks each collection to
-   * upgrade its entries.
+   * upgrade its entries, and finally the Contracts the Project keeps and the
+   * Destinations that follow them.
    */
   private async upgradeAllObjectFiles(
     projectId: string,
     assetReferences: FileReference[],
     componentReferences: FileReference[],
-    collectionReferences: FileReference[]
+    collectionReferences: FileReference[],
+    contractReferences: FileReference[],
+    destinationReferences: FileReference[]
   ): Promise<void> {
     for (const reference of assetReferences) {
       await this.upgradeObjectFile(projectId, 'asset', reference);
@@ -1054,6 +1083,31 @@ export class ProjectService
         );
       }
     }
+
+    // After the Collections, because a Destination's Mapping reads through
+    // them, and after the Contracts it follows
+    for (const reference of contractReferences) {
+      await this.upgradeObjectFile(projectId, 'contract', reference);
+    }
+
+    for (const reference of destinationReferences) {
+      await this.upgradeObjectFile(projectId, 'destination', reference);
+    }
+  }
+
+  /**
+   * The references of a folder a Project written before it existed does not
+   * hold, which is none rather than the `NotFound` listing it would raise.
+   */
+  private async referencesOfOptionalFolder(
+    objectType: ObjectType,
+    projectId: string,
+    path: string
+  ): Promise<FileReference[]> {
+    if ((await Fs.pathExists(path)) === false) {
+      return [];
+    }
+    return this.listReferences(objectType, projectId);
   }
 
   /**
@@ -1719,6 +1773,44 @@ export class ProjectService
     }
   }
 
+  /**
+   * Writes a migrated object file and commits it, for the two kinds whose
+   * service has no `update()` taking a whole file: a Contract, which is read
+   * rather than edited, and a Destination, whose `update()` takes the name
+   * and the Mapping alone. `project.json` is written the same way.
+   */
+  private async writeMigratedFile<T extends { id: string; updated: unknown }>(
+    projectId: string,
+    objectType: ObjectType,
+    filePath: string,
+    migratedFile: T,
+    schema: ZodType<T>,
+    fromVersion: string | null
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(projectId);
+    await this.jsonFileService.update(
+      { ...migratedFile, updated: datetime() },
+      filePath,
+      schema
+    );
+    await this.gitService.add(projectPath, [filePath]);
+    await this.gitService.commit(projectPath, {
+      method: 'update',
+      reference: { objectType, id: migratedFile.id },
+    });
+    this.logService.info({
+      source: 'core',
+      message: `Upgraded ${objectType} "${filePath}"`,
+      meta: {
+        'elek.project.id': projectId,
+        'elek.object.type': objectType,
+        'file.path': filePath,
+        'elek.upgrade.from_version': fromVersion,
+        'elek.upgrade.to_version': this.coreVersion,
+      },
+    });
+  }
+
   private async upgradeObjectFile(
     projectId: string,
     objectType: ObjectType,
@@ -1845,6 +1937,44 @@ export class ProjectService
             'elek.entry.value.slugs': Object.keys(migratedEntryFile.values),
           },
         });
+        return;
+      }
+      case 'contract': {
+        const contractFilePath = this.pathTo.contractFile(
+          projectId,
+          reference.id
+        );
+        const prevContractFile =
+          await this.jsonFileService.unsafeRead(contractFilePath);
+        const migratedContractFile =
+          this.contractService.migrate(prevContractFile);
+        await this.writeMigratedFile(
+          projectId,
+          objectType,
+          contractFilePath,
+          migratedContractFile,
+          contractFileSchema,
+          this.coreVersionOf(prevContractFile)
+        );
+        return;
+      }
+      case 'destination': {
+        const destinationFilePath = this.pathTo.destinationFile(
+          projectId,
+          reference.id
+        );
+        const prevDestinationFile =
+          await this.jsonFileService.unsafeRead(destinationFilePath);
+        const migratedDestinationFile =
+          this.destinationService.migrate(prevDestinationFile);
+        await this.writeMigratedFile(
+          projectId,
+          objectType,
+          destinationFilePath,
+          migratedDestinationFile,
+          destinationFileSchema,
+          this.coreVersionOf(prevDestinationFile)
+        );
         return;
       }
       default:

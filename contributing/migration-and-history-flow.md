@@ -4,7 +4,7 @@ This document describes how Projects are upgraded to a new Core version and how 
 
 ## Migration chain
 
-Every service (Asset, Collection, Component, Entry, Project) has a `migrate()` method that transforms a potentially outdated JSON file into the current schema. The migration follows three stages:
+Every service (Asset, Collection, Component, Contract, Destination, Entry, Project) has a `migrate()` method that transforms a potentially outdated JSON file into the current schema. The migration follows three stages:
 
 1. **Loose parse** - validate with `migrateXSchema` (relaxed schema that accepts any `coreVersion`)
 2. **Apply migration chain** - walk through registered `Migration` steps from the file's `coreVersion` to the target version
@@ -43,13 +43,17 @@ Find migration where migration.from === data.coreVersion
 
 Each service has its own migration array under `src/service/migrations/`:
 
-| File                      | Service           |
-| ------------------------- | ----------------- |
-| `assetMigrations.ts`      | AssetService      |
-| `collectionMigrations.ts` | CollectionService |
-| `componentMigrations.ts`  | ComponentService  |
-| `entryMigrations.ts`      | EntryService      |
-| `projectMigrations.ts`    | ProjectService    |
+| File                       | Service            |
+| -------------------------- | ------------------ |
+| `assetMigrations.ts`       | AssetService       |
+| `collectionMigrations.ts`  | CollectionService  |
+| `componentMigrations.ts`   | ComponentService   |
+| `contractMigrations.ts`    | ContractService    |
+| `destinationMigrations.ts` | DestinationService |
+| `entryMigrations.ts`       | EntryService       |
+| `projectMigrations.ts`     | ProjectService     |
+
+A Contract's `<version>.json` copies are no object files and carry no `coreVersion`, so `contractMigrations.ts` is about `contract.json` alone. The Collections and Components a copy holds are the theme's rather than the Project's.
 
 To add a migration, append a `Migration` object to the relevant array:
 
@@ -87,7 +91,9 @@ Version checks:
   - Project coreVersion === Core version and !force? --> Error (already up to date)
   |
   v
-List all Asset, Component and Collection references
+List all Asset, Component, Collection, Contract and Destination references
+  (a Project written before the contracts and destinations folders existed has
+  neither, which lists as none)
   |
   v
 Create upgrade branch: upgrade/core-{from}-to-{to}
@@ -104,6 +110,11 @@ Create upgrade branch: upgrade/core-{from}-to-{to}
   |
   +-- Upgrade all Entries (sequential per Collection)
   |     For each: unsafeRead -> service.migrate() -> service.update()
+  |
+  +-- Upgrade all Contracts, then all Destinations (sequential)
+  |     For each: unsafeRead -> service.migrate() -> write the file and commit
+  |     Neither service takes a whole file through update(), so the migrated
+  |     file is written the way the Project file below is
   |
   v
 Migrate the Project file itself

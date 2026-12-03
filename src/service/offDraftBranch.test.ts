@@ -1,7 +1,12 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import core, { uuid, type Collection, type Entry } from '../test/setup.js';
+import core, {
+  uuid,
+  type Collection,
+  type Contract,
+  type Entry,
+} from '../test/setup.js';
 import {
   createAsset,
   createCollection,
@@ -29,6 +34,7 @@ describe('A Project off its draft branch', function () {
   let assetId = '';
   let assetExtension = '';
   let componentId = '';
+  let contract: Contract;
 
   /**
    * Awaits the promise and asserts Core refused it for the branch, naming
@@ -172,6 +178,71 @@ describe('A Project off its draft branch', function () {
           }),
       ],
       [
+        'contracts.keep',
+        () =>
+          core.contracts.keep({
+            projectId: project.id,
+            origin: { kind: 'git', url: '/srv/themes/never.git' },
+            contract,
+            commit: 'a1b2c3d',
+          }),
+      ],
+      [
+        'destinations.create',
+        () =>
+          core.destinations.create({
+            projectId: project.id,
+            kind: 'website',
+            name: 'never.example',
+            url: '/srv/themes/never.git',
+          }),
+      ],
+      [
+        'destinations.update',
+        () =>
+          core.destinations.update({
+            projectId: project.id,
+            id: uuid(),
+            name: 'never-renamed.example',
+          }),
+      ],
+      [
+        'destinations.delete',
+        () => core.destinations.delete({ projectId: project.id, id: uuid() }),
+      ],
+      [
+        'destinations.keepVersion',
+        () =>
+          core.destinations.keepVersion({ projectId: project.id, id: uuid() }),
+      ],
+      [
+        'destinations.switchVersion',
+        () =>
+          core.destinations.switchVersion({
+            projectId: project.id,
+            id: uuid(),
+          }),
+      ],
+      [
+        'destinations.createCollection',
+        () =>
+          core.destinations.createCollection({
+            projectId: project.id,
+            id: uuid(),
+            contractCollectionId: uuid(),
+          }),
+      ],
+      [
+        'destinations.createFieldDefinition',
+        () =>
+          core.destinations.createFieldDefinition({
+            projectId: project.id,
+            id: uuid(),
+            contractCollectionId: uuid(),
+            contractFieldDefinitionId: uuid(),
+          }),
+      ],
+      [
         'projects.update',
         () =>
           core.projects.update({
@@ -210,6 +281,11 @@ describe('A Project off its draft branch', function () {
     assetId = asset.id;
     assetExtension = asset.extension;
     entry = await createEntry(project.id, collection.id, asset.id);
+    contract = await core.contracts.generate({
+      projectId: project.id,
+      name: '@acme/never-site',
+      version: '1.0.0',
+    });
   });
 
   afterAll(async function () {
