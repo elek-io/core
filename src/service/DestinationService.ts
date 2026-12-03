@@ -148,9 +148,9 @@ export class DestinationService
    * tagged there or at the one given, and its Contract is kept once per
    * address.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * `Conflict` on a name in use, and whatever `ContractService.readFromTheme`
-   * throws, each before anything is written.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, `Conflict` on a name in use, and whatever
+   * `ContractService.readFromTheme` throws, each before anything is written.
    *
    * @see ../../docs/destinations.md
    */
@@ -162,6 +162,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertOnDraft('create', projectId);
 
     return this.mutating(
       'create',
@@ -294,12 +295,12 @@ export class DestinationService
    * Mapping of the version that waits, or all of them, and commits. What is
    * left out stays as it is, and no version in use changes here.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * for a `waitingMapping` while no version waits, `Conflict` on a name
-   * another Destination uses, `NotFound` for an unknown id, and `BadRequest`
-   * for a Mapping filling a Collection its Contract does not hold. Whatever
-   * a Mapping leaves unfilled is saved, so an editor maps in steps, and
-   * `checkMapping()` says what is left.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
+   * the `draft` branch and for a `waitingMapping` while no version waits,
+   * `Conflict` on a name another Destination uses, `NotFound` for an unknown
+   * id, and `BadRequest` for a Mapping filling a Collection its Contract does
+   * not hold. Whatever a Mapping leaves unfilled is saved, so an editor maps in
+   * steps, and `checkMapping()` says what is left.
    */
   public async update(props: UpdateDestinationProps): Promise<Destination> {
     this.assertNotReadOnly('update');
@@ -309,6 +310,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertOnDraft('update', projectId);
 
     return this.mutating(
       'update',
@@ -374,8 +376,8 @@ export class DestinationService
    * Removes a Destination and commits. The Contract it followed stays in the
    * Project, whether or not another Destination still uses it.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * and `NotFound` for an unknown id.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, and `NotFound` for an unknown id.
    */
   public async delete(props: DeleteDestinationProps): Promise<void> {
     this.assertNotReadOnly('delete');
@@ -385,6 +387,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('delete', projectId);
+    await this.assertOnDraft('delete', projectId);
 
     return this.mutating(
       'delete',
@@ -660,6 +663,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('keepVersion', projectId);
+    await this.assertOnDraft('keepVersion', projectId);
 
     return this.mutating(
       'keepVersion',
@@ -798,6 +802,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('switchVersion', projectId);
+    await this.assertOnDraft('switchVersion', projectId);
 
     return this.mutating(
       'switchVersion',
@@ -998,6 +1003,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('createCollection', projectId);
+    await this.assertOnDraft('createCollection', projectId);
 
     return this.mutating(
       'createCollection',
@@ -1173,6 +1179,7 @@ export class DestinationService
       props
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
+    await this.assertOnDraft('createFieldDefinition', projectId);
 
     return this.mutating(
       'createFieldDefinition',

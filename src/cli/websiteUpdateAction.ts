@@ -10,10 +10,10 @@ import { getCore } from './util.js';
  * it, or prints what the new version cannot take yet.
  *
  * The version is kept beside the one in use and the switch happens in the
- * Project of Core's data directory, on the branch it is checked out on,
- * which is `draft` for a working copy. A synchronize takes it to the
- * Project's remote. Exits non-zero while anything is left, so a pipeline
- * hears it. Throws on failure, the binary entry presents the error.
+ * Project of Core's data directory, on its `draft` branch, which a Project
+ * off that branch is refused for. A synchronize takes it to the Project's
+ * remote. Exits non-zero while anything is left, so a pipeline hears it.
+ * Throws on failure, the binary entry presents the error.
  */
 export const websiteUpdateAction = async ({
   project,

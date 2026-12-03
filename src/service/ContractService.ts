@@ -238,8 +238,8 @@ export class ContractService extends AbstractEntityService {
    * Contract. The name follows the Contract read at the origin.
    *
    * Throws `BadRequest` for an origin `readFromTheme` refuses, which is
-   * written into the Project here, and `PreconditionFailed` while read-only
-   * or on a provisioned copy.
+   * written into the Project here, and `PreconditionFailed` while read-only,
+   * on a provisioned copy or off the `draft` branch.
    */
   public async keep(props: KeepContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('keep');
@@ -249,6 +249,7 @@ export class ContractService extends AbstractEntityService {
       props
     );
     await this.assertNotProvisioned('keep', projectId);
+    await this.assertOnDraft('keep', projectId);
 
     return this.mutating(
       'keep',

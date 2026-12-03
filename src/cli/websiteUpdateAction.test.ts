@@ -281,7 +281,7 @@ describe('websiteUpdateAction', function () {
     expect(after.waiting).toBeNull();
   });
 
-  it('commits on the branch the Project is checked out on', async function () {
+  it('commits on the draft branch', async function () {
     await websiteOn('committed.example', [at('1.0.0'), at('1.1.0')]);
 
     await websiteUpdateAction({

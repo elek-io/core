@@ -84,7 +84,7 @@ The CLI does the same in one command, which also prints what the website cannot 
 elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://github.com/acme/dealer-site.git
 ```
 
-Either way it reads the theme, keeps the Contract in the Project and writes the website, on the branch the Project is checked out on, which is `draft` for a working copy. That is a commit for the Contract, where the Project does not keep it yet, and one for the website. Synchronize the Project to take it to its remote.
+Either way it reads the theme, keeps the Contract in the Project and writes the website, on the Project's `draft` branch, and a Project off it is refused like every other write, see [the branch model](./git-and-sync.md#the-branch-model). That is a commit for the Contract, where the Project does not keep it yet, and one for the website. Synchronize the Project to take it to its remote.
 
 A second website on the same address shares the Contract the Project already keeps rather than a copy of its own, and removing one leaves that Contract to the others.
 

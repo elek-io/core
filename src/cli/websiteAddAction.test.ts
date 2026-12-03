@@ -81,7 +81,7 @@ describe('websiteAddAction', function () {
     ).toEqual('1.0.0');
   });
 
-  it('commits the website on the branch the Project is checked out on', async function () {
+  it('commits the website on the draft branch', async function () {
     const theme = await themeWith(['1.0.0']);
 
     await websiteAddAction({
