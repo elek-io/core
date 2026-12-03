@@ -130,8 +130,9 @@ So every step of a cleanup is bounded, and none of the bounds is a test's or a h
 | `cleanupTimeoutMs`, 1,512ms | removing a test Core's data directory | [`src/test/budgets.ts`](../src/test/budgets.ts) |
 | `hungTeardownMs`, 15,000ms | how long a test waits for a bounded teardown before reading it as hung | [`src/test/budgets.ts`](../src/test/budgets.ts) |
 
-- Core bounds its own three steps. A stalled one is named in what `dispose()` hands back and in a `warn` record, except the logger, whose stream has ended by the time it is known.
-- `cleanUpTmpCore` in [`src/test/util.ts`](../src/test/util.ts) bounds the step left to it and throws naming every step that stalled, so a step that stops coming back says which one it is in seconds.
+- Core bounds its own three steps. A stalled one is named in what `dispose()` hands back and in a `warn` record, except the logger, whose stream has ended by the time it is known, so `loggerStall` names the parts of its close instead, see [`logging.md`](./logging.md#closing-the-logger).
+- `cleanUpTmpCore` in [`src/test/util.ts`](../src/test/util.ts) bounds the step left to it and throws naming every step that stalled, and for the logger what Core said its close was waiting for, so a step that stops coming back says which one it is in seconds.
+- The failure says only what Core measured. It used to add that what the stalled step waited for was still waiting, which nothing here reads.
 - The removal retries, through `removeTree` in [`src/test/sweep.ts`](../src/test/sweep.ts), and so does the one [`tmpDirPath`](../src/test/util.ts) registers. On `windows-2025` on 2026-11-02 one cleanup failed with `ENOTEMPTY` on the `rmdir` of its own `logs`, right after the logger closed. What held the directory that once was never recorded, which is why nothing reads the error here either.
 - The bound caps the whole step, the retries included, so retries outlasting it read as a stall and name the data directory.
 - The cleanup budget is measured like the others, 504ms times the multiple. Nothing in CI reports a cleanup duration, so that measurement is a Linux one scaled to the slowest runner rather than the windows-only set, see [`budgets.ts`](../src/test/budgets.ts).
