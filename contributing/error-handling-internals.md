@@ -170,7 +170,13 @@ Two failures fail hard by decision rather than by structure:
 
 ### A refusal carries a value, not a message to match
 
-`CoreError` carries a `reason` from the closed `CoreErrorReason` list beside its `type`, filled by the refusals [`../docs/git-and-sync.md`](../docs/git-and-sync.md#a-refused-sync-names-its-cause) lists and by the read-only and provisioned-copy guards wherever they raise.
+`CoreError` carries a `reason` from the closed `CoreErrorReason` list beside its `type`, and [`../docs/error-handling.md`](../docs/error-handling.md#the-reason-a-call-was-refused) documents every value. What fills one:
+
+- The git refusals [`../docs/git-and-sync.md`](../docs/git-and-sync.md#a-refused-sync-names-its-cause) lists, and the read-only and provisioned-copy guards wherever they raise.
+- `CloudClient.request` itself, which turns a `fetch` that threw into `cloud_unreachable`.
+- A `CloudRefusal` that names one, read before the shared mapping: `git_host_unreachable` in `CloudGitAccess`, and `code_wrong`, `code_expired` and `code_used_up` in `AccountService.codeRefusals`.
+
+A `reason` is not tied to one `type`. The code reasons ride an `Unauthorized`, because a code is a credential, where the git and Cloud ones ride a `PreconditionFailed`.
 
 It is a field of its own rather than `Error.cause`, which was the first pick and was rejected:
 
