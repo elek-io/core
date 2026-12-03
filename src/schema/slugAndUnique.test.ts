@@ -282,4 +282,6 @@ describe('uniqueness forbidden inside components', () => {
 // Ensures the FieldDefinition union now includes slug for downstream consumers.
 const _slugIsFieldDefinition: FieldDefinition =
   slugFieldDefinitionSchema.parse(makeSlugFieldDef());
+// Without this read tsc reports TS6133 for the constant above.
+// oxlint-disable-next-line typescript/no-meaningless-void-operator
 void _slugIsFieldDefinition;
