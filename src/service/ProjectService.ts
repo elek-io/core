@@ -908,9 +908,11 @@ export class ProjectService
           create: true,
         });
 
-        // Every file is migrated through the same public update methods a
+        // Most files are migrated through the same public update methods a
         // consumer writes through, which refuse a Project off `draft`, so
-        // the upgrade allows its own calls on its own branch while they run
+        // the upgrade allows its own calls on its own branch while they run.
+        // A Contract and a Destination are written by `writeMigratedFile`
+        // instead, which commits directly and never reaches that guard
         await AbstractEntityService.upgradingOn(
           projectPath,
           upgradeBranchName,

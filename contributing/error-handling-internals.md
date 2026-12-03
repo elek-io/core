@@ -41,10 +41,12 @@ The branch guard runs right after the provisioned one, so a provisioned copy, wh
 
 So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the branch, then the real validation.
 
-`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
+`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates most of them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
 
 - It allows the upgrade branch beside `draft`, which is the one state `assertOnDraft` lets past.
 - The allowance lives in an `AsyncLocalStorage`, so it reaches the upgrade's own calls and nothing else. A write a consumer starts beside a running upgrade reads no store and keeps its refusal, rather than committing onto a branch a failed upgrade deletes.
+
+`project.json`, a `contract.json` and a `destination.json` are written directly instead, because no public update method of theirs takes a whole file. Those three writes reach no guard at all, so the upgrade's own refusal off `draft` is what holds them to its branch.
 
 ### The two-stage parse
 
