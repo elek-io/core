@@ -155,7 +155,7 @@ What that costs and what it rules out:
 
 | Where | What |
 | --- | --- |
-| Typefaces | The page loads no font file. It renders in Scalar's font stack, which falls through to the system's own typefaces unless the machine has Inter and JetBrains Mono installed |
+| Typefaces | The page loads no font file. It renders in the machine's own interface and monospace typefaces, the ones a native application uses |
 | Developer Tools | The bar is off. Its Share, Register and Generate SDK buttons each work through an account on Scalar, which a local API has nothing to do with |
 | Ask AI | The agent is off. Opening it reads Scalar's registry over `api.scalar.com`, and its chat runs on Scalar's own service rather than on the machine |
 | Test Request | Scalar's proxy is off, so a request goes straight to the address it names rather than through Scalar |

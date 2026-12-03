@@ -4,10 +4,12 @@ Where the JavaScript bundle behind `GET /` comes from, why Core serves it rather
 
 ## Core serves every file the page loads
 
-`@scalar/hono-api-reference` renders a page whose script tag points at jsDelivr by default, and Scalar's typefaces are only served from `fonts.scalar.com`. Both are a problem for the same two reasons:
+`@scalar/hono-api-reference` renders a page whose script tag points at jsDelivr by default. That is a problem for two reasons:
 
 - A local API that cannot be reached from another host still asks another host before it renders. With every host but loopback blocked, the default page leaves `#app` empty and renders not one character.
 - Nothing about Core should tell a third party that somebody opened it, which the request alone does.
+
+Scalar's typefaces were a second request of the same kind, served only from `fonts.scalar.com`. From `@scalar/api-reference` 1.85.0 on the bundle names no font file and no font host at all, so the page renders in the machine's own typefaces and the `withDefaultFonts` switch that used to turn them off is gone.
 
 So the renderer's `cdn` option points at Core's own route, a set of switches turns off what would reach Scalar at runtime or on a click, and the bundle ships inside the package. [`../src/api/lib/reference.ts`](../src/api/lib/reference.ts) holds the route and finds the file, [`../src/api/index.ts`](../src/api/index.ts) holds the switches.
 
@@ -36,9 +38,9 @@ Nothing mechanical ties the two versions, because the renderer asks jsDelivr for
 ## What a change here has to keep true
 
 - The page names no absolute address, so a browser asks the host it came from and no other.
-- `withDefaultFonts`, `showDeveloperTools`, `agent`, `proxyUrl` and `hideClientButton` stay as they are, or the page loads fonts from Scalar, offers its account features, lets a request go through Scalar's proxy, or carries the address of the reader's API to `client.scalar.com` in a sidebar button.
+- `showDeveloperTools`, `agent`, `proxyUrl` and `hideClientButton` stay as they are, or the page offers Scalar's account features, lets a request go through Scalar's proxy, or carries the address of the reader's API to `client.scalar.com` in a sidebar button.
 - Every server variable in the OpenAPI document carries a string default. A number leaves the placeholder in the server URL, and a test request throws on it instead of reaching the API.
-- The license notice names the file beside it. Core ships a third-party file, so it ships what that file is licensed under.
+- The license notice names the file beside it and every license that file carries. Core ships a third-party file, so it ships what that file is licensed under, the components Scalar vendors into its bundle included.
 
 [`../src/api/api.test.ts`](../src/api/api.test.ts) asserts the first three against a started server, and [`../src/api/reference.test.ts`](../src/api/reference.test.ts) the last one.
 

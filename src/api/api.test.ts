@@ -180,7 +180,7 @@ describe('API', function () {
   it('serves a reference page that names no host of its own', async function () {
     // Every address on the page is root absolute, so a browser asks the host
     // it came from and no other. Scalar's default page pulls its bundle from
-    // jsDelivr and its typefaces from fonts.scalar.com instead
+    // jsDelivr instead
     const response = await fetch(`http://127.0.0.1:${apiPort}/`);
     const html = await response.text();
 
@@ -192,8 +192,6 @@ describe('API', function () {
     const response = await fetch(`http://127.0.0.1:${apiPort}/`);
     const configuration = referenceConfiguration(await response.text());
 
-    // Scalar's typefaces are only served from fonts.scalar.com
-    expect(configuration['withDefaultFonts']).toEqual(false);
     // Scalar's Developer Tools bar carries its own account features
     expect(configuration['showDeveloperTools']).toEqual('never');
     // Ask AI reads Scalar's registry and uploads the document with a message
