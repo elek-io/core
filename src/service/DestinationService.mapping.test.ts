@@ -1132,6 +1132,60 @@ describe('a Mapping with an editor’s options', function () {
       );
     });
 
+    it('titles the created Collection the way the theme titles its Entries', async function () {
+      const rooms = blockingContract.collections[0];
+      if (rooms === undefined) {
+        throw new Error('No Collection in the Contract');
+      }
+      // A Collection of the theme whose second field titles its Entries, so
+      // the first one is not what the created Collection could fall back on
+      const subtitle = textField('subtitle');
+      const titled = await createWebsite({
+        projectId: siteProjectId,
+        name: 'titled.test',
+        contract: {
+          ...blockingContract,
+          name: '@acme/titled-theme',
+          collections: [
+            {
+              ...rooms,
+              slug: { singular: 'titled-room', plural: 'titled-rooms' },
+              fieldDefinitions: [titlingFieldOf(rooms), subtitle],
+              entryTitleFieldDefinitionId: subtitle.id,
+            },
+          ],
+          components: [],
+        },
+      });
+
+      const website = await core.destinations.createCollection({
+        projectId: siteProjectId,
+        id: titled.website.id,
+        contractCollectionId: rooms.id,
+      });
+
+      const createdId =
+        website.mapping.collections[rooms.id]?.from.collectionId;
+      if (createdId === undefined) {
+        throw new Error(
+          'The Mapping is not filled from the created Collection'
+        );
+      }
+      const created = await core.collections.read({
+        projectId: siteProjectId,
+        id: createdId,
+      });
+      // The Project's own field definition, under the slug the theme titles
+      // its Entries by rather than the first one it holds
+      expect(
+        flattenFieldDefinitions(created.fieldDefinitions).find(
+          (fieldDefinition) => {
+            return fieldDefinition.id === created.entryTitleFieldDefinitionId;
+          }
+        )?.slug
+      ).toEqual('subtitle');
+    });
+
     it('refuses a Contract whose Components point at each other', async function () {
       const rooms = blockingContract.collections[0];
       if (rooms === undefined) {

@@ -89,6 +89,17 @@ describe('upgrading a Project that has a website', function () {
         })
       ).coreVersion
     ).toEqual(core.coreVersion);
+    // The copy of the Contract's version is no object file, so the upgrade
+    // leaves it as the theme wrote it
+    expect(
+      await Fs.readJson(
+        core.util.pathTo.contractVersionFile(
+          project.id,
+          website.contract.id,
+          website.contract.version
+        )
+      )
+    ).not.toHaveProperty('coreVersion');
     // The Mapping the older Core wrote is the one that comes back
     expect(
       (await core.destinations.read({ projectId: project.id, id: website.id }))

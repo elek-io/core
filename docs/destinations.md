@@ -113,7 +113,7 @@ const before = await core.destinations.read({
 ```
 
 - `kind` says what a Destination is, and `website` is the one kind there is. A kind Core does not know throws `BadRequest` and writes nothing.
-- `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first. A commit that only wrote the Collections and Components a create from the theme needed is not one of them, while the one that filled the Mapping with them is.
+- `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
 - `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
 - Upgrading a Project rewrites both with every other object file, see [what the upgrade does](./schema-changes.md#what-the-upgrade-does).
 - A `destination.json` says everything Core writes into it. One that leaves a field out is refused when it is read rather than read with a default, and so is a Mapping that does not say how a field is filled or which Entries it takes.

@@ -266,9 +266,7 @@ export class DestinationService
 
   /**
    * The git log scoped to the Destination's own `destination.json`, newest
-   * first and unpaginated. A commit that only wrote the Collections and
-   * Components a create from the theme needed never appears, while the one
-   * that filled the Mapping with them does.
+   * first and unpaginated, rather than the Project's own history.
    *
    * Reads git without touching the working tree.
    */

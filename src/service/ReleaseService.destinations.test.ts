@@ -1472,6 +1472,58 @@ describe('Releasing a Project that has a website', function () {
       ]);
     });
 
+    it('reads a Contract an older Core wrote, and names what changed in it', async function () {
+      // The name a site's build checks its own Contract against, changed
+      // under a version this Core is newer than
+      const projectPath = core.util.pathTo.project(project.id);
+      const contractFilePath = core.util.pathTo.contractFile(
+        project.id,
+        website.contract.id
+      );
+      await Fs.writeJson(contractFilePath, {
+        ...(await Fs.readJson(contractFilePath)),
+        coreVersion: '0.0.1',
+        name: '@acme/renamed-by-an-older-core',
+      });
+      await core.git.add(projectPath, [contractFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+
+      const prepared = await core.releases.prepare({ projectId: project.id });
+
+      expect(prepared.contractChanges).toEqual([
+        {
+          contractId: website.contract.id,
+          changeType: 'nameChanged',
+          bump: 'major',
+        },
+      ]);
+    });
+
+    it('reads a Contract a newer Core wrote by its content alone', async function () {
+      const projectPath = core.util.pathTo.project(project.id);
+      const contractFilePath = core.util.pathTo.contractFile(
+        project.id,
+        website.contract.id
+      );
+      await Fs.writeJson(contractFilePath, {
+        ...(await Fs.readJson(contractFilePath)),
+        coreVersion: '99.0.0',
+        name: '@acme/renamed-by-a-newer-core',
+      });
+      await core.git.add(projectPath, [contractFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+
+      const prepared = await core.releases.prepare({ projectId: project.id });
+
+      expect(prepared.contractChanges).toEqual([]);
+    });
+
     it('reads a website a newer Core wrote by its content alone', async function () {
       // A version this Core is older than, which every other object file at
       // a ref is read by too, so neither side's fields are compared

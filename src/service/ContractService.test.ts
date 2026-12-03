@@ -51,6 +51,29 @@ describe('ContractService', function () {
       expect(contract.components.map(({ id }) => id)).toEqual([componentId]);
     });
 
+    it('refuses while a Collection of the Project cannot be read', async function () {
+      // A Contract states what a theme needs, so one generated without a
+      // Collection the Project holds would be a Contract of another Project
+      const project = await createProject('Contract of a broken Project');
+      await createCollection(project.id);
+      const broken = uuid();
+      await Fs.outputJson(core.util.pathTo.collectionFile(project.id, broken), {
+        objectType: 'collection',
+        id: broken,
+      });
+
+      await expectCoreError(
+        core.contracts.generate({
+          projectId: project.id,
+          name: '@acme/broken-site',
+          version: '1.0.0',
+        }),
+        'Internal'
+      );
+
+      await project.destroy();
+    });
+
     it('keeps the field definition ids a Mapping binds to', async function () {
       const contract = await generated();
       const written = contract.collections[0];
