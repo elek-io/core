@@ -75,6 +75,31 @@ function logServiceWithItsFile(props?: { isFileStuck?: boolean }): {
 }
 
 /**
+ * A LogService whose console transport never emits `finish`, which is the
+ * other end winston waits on before it confirms a close.
+ */
+function logServiceWithAStuckConsole(): LogService {
+  const createTransports = LogService.createTransports.bind(LogService);
+  vi.spyOn(LogService, 'createTransports').mockImplementation(
+    (logOptions, logPathTo) => {
+      const transports = createTransports(logOptions, logPathTo);
+      const consoleTransport = transports.transportsByPart.get('console');
+      if (consoleTransport !== undefined) {
+        vi.spyOn(consoleTransport, 'end').mockImplementation(
+          () => consoleTransport
+        );
+      }
+      return transports;
+    }
+  );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  return new LogService(options, pathTo);
+}
+
+/**
  * A LogService whose logger also holds a transport that never ends and no
  * part of a close names, so both of Core's own transports finish and
  * winston's own `finish` never comes.
@@ -211,6 +236,16 @@ describe('a close that never finishes', function () {
       Date.now() - startedAt,
       'close() has to give up on its own, or a host waits on a handle nothing gives back.'
     ).toBeLessThan(hungTeardownMs);
+  });
+
+  it('names the console where that is the end nothing came back from', async function () {
+    const log = logServiceWithAStuckConsole();
+
+    expect(await log.close()).toEqual({
+      isFinished: false,
+      waitingFor: ['console', 'logger'],
+      errors: [],
+    });
   });
 
   it('names winston alone once both transports have finished', async function () {

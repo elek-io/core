@@ -66,9 +66,9 @@ export class LogService {
     } = LogService.createTransports(options, pathTo);
     this.transportsByPart = transportsByPart;
 
-    // What a transport raised is kept, because the transport that raised is
-    // the likeliest one never to confirm its end, and the record naming it
-    // cannot reach a logger winston has already ended
+    // What a transport raised is kept, because a close that stalls has no
+    // stream left to write a record to, and this is the clue such a record
+    // would have carried
     for (const transport of transportsByPart.values()) {
       transport.on('error', (error) => {
         this.transportErrors.add(LogService.errorLabelOf(error));
@@ -312,8 +312,11 @@ export class LogService {
    * What an error a transport raised is called in a report: its `code`
    * where it carries one, else its `name`.
    *
-   * Never its message. An `fs` error names the log file, which sits under
-   * the User's home directory, and a stall is reported rather than scrubbed.
+   * Never its message. A rotation error's message names the log file, a log
+   * directory sits under the home directory by default, and `dispose()`
+   * hands a stall to a host unscrubbed.
+   *
+   * @see ../../contributing/logging.md
    */
   private static errorLabelOf(error: Error): string {
     const code = 'code' in error ? error.code : undefined;

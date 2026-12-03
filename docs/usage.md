@@ -431,7 +431,7 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 `loggerStall` says what that close never got through, because no record of Core's own can name it. It is `null` when the logger closed.
 
 - `waitingFor` names the parts whose own end never came, `file` for the log file, `console` for the console and `logger` for winston confirming both. `logClosePartNames` holds the words for them.
-- `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which would name a path inside the home directory. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
+- `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which names the log file's own path. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
 - `core.logger.close()` answers the same three as `{ isFinished, waitingFor, errors }`, for a host that closes the logger on its own.
 
 ## The local API
