@@ -179,4 +179,31 @@ describe('the reference bundle', function () {
     expect(notice).toContain('MIT License');
     expect(notice).toContain('The above copyright notice and this permission');
   });
+
+  it('names every license the bundle spells out', async function () {
+    // Scalar vendors third-party code into the bundle under its own license,
+    // and a bump can add one. Whatever license the file names, the notice
+    // beside it has to name too, or Core ships a file under a license it does
+    // not declare
+    const notice = await Fs.readFile(
+      Path.join(packageRoot, 'src/api/lib/scalar-license.txt'),
+      'utf8'
+    );
+    const bundle = await Fs.readFile(pinnedBundle, 'utf8');
+
+    const named = [
+      'MIT License',
+      'Apache License',
+      'BSD 2-Clause',
+      'BSD 3-Clause',
+      'Mozilla Public License',
+      'GNU General Public License',
+      'GNU Lesser General Public License',
+    ].filter((license) => bundle.includes(license));
+
+    expect(named).toContain('Apache License');
+    for (const license of named) {
+      expect(notice).toContain(license);
+    }
+  });
 });

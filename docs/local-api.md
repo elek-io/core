@@ -163,7 +163,7 @@ What that costs and what it rules out:
 
 The "Powered by Scalar" credit at the foot of the sidebar stays, and is the page's only link to scalar.com. A reader has to click it, so nothing reaches Scalar until they do.
 
-The bundle is `@scalar/api-reference`, copied into the package when Core is built. It ships at `dist/node/reference/scalar.js`, with the notice of its MIT license next to it.
+The bundle is `@scalar/api-reference`, copied into the package when Core is built. It ships at `dist/node/reference/scalar.js`, with the notice of its licenses next to it: MIT for Scalar's own code, and the Apache License 2.0 for the parser Scalar vendors into the bundle.
 
 ### Sending a test request
 
