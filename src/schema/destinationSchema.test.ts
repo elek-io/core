@@ -149,6 +149,32 @@ describe('fieldMappingSchema', function () {
     ).toEqual(false);
   });
 
+  it('names `fill` alone when a Mapping does not say how a field is filled', function () {
+    const refused = fieldMappingSchema.safeParse({
+      fieldDefinitionId: ids.headline,
+    });
+
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((issue) => issue.path.join('.'))).toEqual([
+      'fill',
+    ]);
+    expect(refused.error?.issues[0]?.message).toContain(
+      "Expected 'field' | 'fixed' | 'combined' | 'options'"
+    );
+  });
+
+  it('names `fill` alone for a way Core does not know', function () {
+    const refused = fieldMappingSchema.safeParse({
+      fill: 'guessed',
+      fieldDefinitionId: ids.headline,
+    });
+
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((issue) => issue.path.join('.'))).toEqual([
+      'fill',
+    ]);
+  });
+
   it('refuses a language order holding no language', function () {
     expect(
       fieldMappingSchema.safeParse({

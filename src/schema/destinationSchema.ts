@@ -62,9 +62,11 @@ export type FixedValue = z.infer<typeof fixedValueSchema>;
  *
  * `fill` says which way: one field of the Project, a fixed Value, several
  * fields joined by `separator`, or one field whose options are matched onto
- * the Contract's. Every Mapping names it, a stored one included.
+ * the Contract's. Every Mapping names it, a stored one included, and it is
+ * what the union discriminates on, so one that leaves it out or carries a
+ * way Core does not know is refused for `fill` alone.
  */
-export const fieldMappingSchema = z.union([
+export const fieldMappingSchema = z.discriminatedUnion('fill', [
   z.object({
     fill: z.literal('field'),
     fieldDefinitionId: uuidSchema,
