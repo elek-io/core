@@ -269,11 +269,15 @@ describe('an error the log file raised', function () {
     raise(rotatingFile, archiveFailed());
     raise(rotatingFile, new TypeError('cb is not a function'));
 
-    const { errors } = await log.close();
+    const closed = await log.close();
 
-    expect(errors).toEqual(['ENOSPC', 'TypeError']);
+    expect(closed).toEqual({
+      isFinished: true,
+      waitingFor: [],
+      errors: ['ENOSPC', 'TypeError'],
+    });
     expect(
-      errors.join(' '),
+      closed.errors.join(' '),
       'The report carries the code rather than the message, which names the log file.'
     ).not.toContain(pathTo.logs);
   });

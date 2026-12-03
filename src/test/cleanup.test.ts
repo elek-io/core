@@ -201,6 +201,30 @@ describe('a step of dispose that never finishes', function () {
     expect(Date.now() - startedAt).toBeLessThan(TEARDOWN_BOUND_MS);
   });
 
+  it('hands on every part and every error the close reported', async function () {
+    const dataDir = tmpDataDir();
+    const stalling = new ElekIoCore({ dataDir, log });
+    // A close that gave up with an error behind it, which no perturbation of
+    // a real transport reaches: Node unpipes a transport that raised, so the
+    // close stops waiting for it and finishes
+    vi.spyOn(LogService.prototype, 'close').mockResolvedValue({
+      isFinished: false,
+      waitingFor: ['file', 'logger'],
+      errors: ['ENOSPC'],
+    });
+    onTestFinished(async () => {
+      vi.restoreAllMocks();
+      // The real logger was never closed, so its handlers and its log file
+      // are handed back here rather than left to the directory's removal
+      await stalling.logger.close();
+    });
+
+    expect(await stalling.dispose()).toEqual({
+      stalledSteps: ['logger'],
+      loggerStall: { waitingFor: ['file', 'logger'], errors: ['ENOSPC'] },
+    });
+  });
+
   it('rejects when a step fails rather than reporting a stall', async function () {
     const dataDir = tmpDataDir();
     const failing = new ElekIoCore({ dataDir, log });
