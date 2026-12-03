@@ -114,7 +114,10 @@ export type CoreErrorReason =
   | 'remote_names_no_project'
   | 'project_on_another_host'
   | 'cloud_unreachable'
-  | 'git_host_unreachable';
+  | 'git_host_unreachable'
+  | 'code_wrong'
+  | 'code_expired'
+  | 'code_used_up';
 
 /**
  * The only error a service method throws, so `error instanceof CoreError` is

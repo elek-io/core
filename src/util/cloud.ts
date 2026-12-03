@@ -20,7 +20,11 @@ export interface CloudRefusal {
    */
   code?: string;
   type: CoreErrorType;
-  /** What Core refused for, where the type is `PreconditionFailed` */
+  /**
+   * What was refused, where `CoreErrorReason` holds a value for it, whatever
+   * the type: `cloud_unreachable` rides a `PreconditionFailed` and
+   * `code_wrong` an `Unauthorized`
+   */
   reason?: CoreErrorReason;
   /** Says what was refused. The status is appended */
   message: string;
