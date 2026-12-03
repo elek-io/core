@@ -1,21 +1,32 @@
 import {
   cloudTokenSchema,
+  requestPasswordResetSchema,
+  resetPasswordSchema,
   serviceTypeSchema,
   sessionResponseSchema,
   signInResponseSchema,
   signInSchema,
   signUpResponseSchema,
   signUpSchema,
+  verifyEmailResponseSchema,
+  verifyEmailSchema,
   type CloudAccount,
   type CloudSession,
   type ElekIoCoreOptions,
+  type RequestPasswordResetProps,
+  type ResetPasswordProps,
   type SignInProps,
   type SignUpProps,
   type SignUpResult,
   type SupportedLanguage,
   type UserSettings,
+  type VerifyEmailProps,
 } from '../schema/index.js';
-import type { CloudClient, CloudTokenListener } from '../util/cloud.js';
+import type {
+  CloudClient,
+  CloudRefusal,
+  CloudTokenListener,
+} from '../util/cloud.js';
 import type { PathTo } from '../util/node.js';
 import { CoreError } from '../util/shared.js';
 import { AbstractService } from './AbstractService.js';
@@ -39,7 +50,39 @@ export class AccountService extends AbstractService {
     signIn: '/api/auth/sign-in/email',
     signOut: '/api/auth/sign-out',
     session: '/api/auth/get-session',
+    verifyEmail: '/api/auth/email-otp/verify-email',
+    requestPasswordReset: '/api/auth/email-otp/request-password-reset',
+    resetPassword: '/api/auth/email-otp/reset-password',
   } as const;
+
+  /**
+   * What elek.io Cloud answers for a code that is not the one it sent, read
+   * to say which, because a code that ran out is sent again rather than
+   * retyped. Every one of them is `Unauthorized`: the code is a credential
+   */
+  private static readonly codeRefusals = [
+    {
+      status: 400,
+      code: 'INVALID_OTP',
+      type: 'Unauthorized',
+      reason: 'code_wrong',
+      message: 'elek.io Cloud refused the code',
+    },
+    {
+      status: 400,
+      code: 'OTP_EXPIRED',
+      type: 'Unauthorized',
+      reason: 'code_expired',
+      message: 'The code is too old for elek.io Cloud to take',
+    },
+    {
+      status: 403,
+      code: 'TOO_MANY_ATTEMPTS',
+      type: 'Unauthorized',
+      reason: 'code_used_up',
+      message: 'The code was tried too often, so elek.io Cloud dropped it',
+    },
+  ] as const satisfies readonly CloudRefusal[];
 
   /** The header a session's token arrives in, sent back as it is */
   private static readonly tokenHeader = 'set-auth-token';
@@ -88,11 +131,12 @@ export class AccountService extends AbstractService {
   /**
    * Creates an elek.io account. An answer of `session` signs in as
    * `signIn()` does. An answer of `verification` carries no account, keeps
-   * no token and leaves the User as it was.
+   * no token and leaves the User as it was, and it is what an address that
+   * already has an account answers too, so nothing here says which.
    *
-   * Throws `BadRequest` for rejected props, `Conflict` for an address an
-   * account already holds, `RateLimited`, `PreconditionFailed` when Cloud is
-   * unreachable or silent for 15 seconds, and `Internal` otherwise.
+   * Throws `BadRequest` for rejected props, `RateLimited`,
+   * `PreconditionFailed` when Cloud is unreachable or silent for 15 seconds,
+   * and `Internal` otherwise.
    */
   public async signUp(props: SignUpProps): Promise<SignUpResult> {
     return this.validated('signUp', signUpSchema, props, async (signUp) => {
@@ -102,14 +146,6 @@ export class AccountService extends AbstractService {
         body: JSON.stringify(signUp),
         subject: 'the sign up',
         isAnonymous: true,
-        refusals: [
-          {
-            status: 422,
-            code: 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL',
-            type: 'Conflict',
-            message: 'An elek.io account already holds this address',
-          },
-        ],
       });
       const answer = await this.cloudClient.parse(
         response,
@@ -180,6 +216,112 @@ export class AccountService extends AbstractService {
       });
       return session;
     });
+  }
+
+  /**
+   * Confirms the address with the code elek.io Cloud mailed to it, which
+   * signs in as `signIn()` does, so nobody is asked for the password twice.
+   *
+   * Throws `Unauthorized` for a code that is wrong, too old or tried too
+   * often, each naming its `reason`, and `BadRequest`, `RateLimited`,
+   * `PreconditionFailed` or `Internal` as `signIn()` does. It sends no token
+   * and a refusal changes neither the token nor the User.
+   */
+  public async verifyEmail(props: VerifyEmailProps): Promise<CloudSession> {
+    return this.validated(
+      'verifyEmail',
+      verifyEmailSchema,
+      props,
+      async (verify) => {
+        const response = await this.cloudClient.request({
+          method: 'POST',
+          path: AccountService.paths.verifyEmail,
+          body: JSON.stringify({ email: verify.email, otp: verify.code }),
+          subject: 'the code',
+          isAnonymous: true,
+          refusals: AccountService.codeRefusals,
+        });
+        const answer = await this.cloudClient.parse(
+          response,
+          verifyEmailResponseSchema,
+          'the code'
+        );
+
+        const session = await this.begin(response, answer.user, 'the code');
+        this.logService.info({
+          source: 'core',
+          message: 'Confirmed the address and signed in to elek.io Cloud',
+        });
+        return session;
+      }
+    );
+  }
+
+  /**
+   * Asks elek.io Cloud to mail a code for setting a new password. It answers
+   * the same whether or not an account holds the address, so this resolves
+   * either way and says nothing about it.
+   *
+   * Throws `BadRequest` for a rejected address, `RateLimited`,
+   * `PreconditionFailed` or `Internal` as `signIn()` does, and sends no token.
+   */
+  public async requestPasswordReset(
+    props: RequestPasswordResetProps
+  ): Promise<void> {
+    return this.validated(
+      'requestPasswordReset',
+      requestPasswordResetSchema,
+      props,
+      async (request) => {
+        await this.cloudClient.request({
+          method: 'POST',
+          path: AccountService.paths.requestPasswordReset,
+          body: JSON.stringify(request),
+          subject: 'the request for a code',
+          isAnonymous: true,
+        });
+        this.logService.info({
+          source: 'core',
+          message: 'Asked elek.io Cloud for a code to set a new password',
+        });
+      }
+    );
+  }
+
+  /**
+   * Sets a new password with the code elek.io Cloud mailed, and starts no
+   * session, because elek.io Cloud answers none. A caller that wants one
+   * calls `signIn()` with the same address and the new password.
+   *
+   * It also ends every other session of the account. Throws what
+   * `verifyEmail()` throws, and `BadRequest` for a password elek.io Cloud
+   * refuses. It sends no token and a refusal changes neither the token nor
+   * the User.
+   */
+  public async resetPassword(props: ResetPasswordProps): Promise<void> {
+    return this.validated(
+      'resetPassword',
+      resetPasswordSchema,
+      props,
+      async (reset) => {
+        await this.cloudClient.request({
+          method: 'POST',
+          path: AccountService.paths.resetPassword,
+          body: JSON.stringify({
+            email: reset.email,
+            otp: reset.code,
+            password: reset.password,
+          }),
+          subject: 'the new password',
+          isAnonymous: true,
+          refusals: AccountService.codeRefusals,
+        });
+        this.logService.info({
+          source: 'core',
+          message: 'Set a new password for the elek.io account',
+        });
+      }
+    );
   }
 
   /**

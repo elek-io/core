@@ -43,6 +43,9 @@ const reasons = {
   project_on_another_host: true,
   cloud_unreachable: true,
   git_host_unreachable: true,
+  code_wrong: true,
+  code_expired: true,
+  code_used_up: true,
 } satisfies Record<CoreErrorReason, true>;
 
 let projectId = '';

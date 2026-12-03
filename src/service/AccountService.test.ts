@@ -24,7 +24,13 @@ const signUpRoute = 'POST /api/auth/sign-up/email';
 const signInRoute = 'POST /api/auth/sign-in/email';
 const signOutRoute = 'POST /api/auth/sign-out';
 const sessionRoute = 'GET /api/auth/get-session';
+const codeRoute = 'POST /api/auth/email-otp/verify-email';
+const askForCodeRoute = 'POST /api/auth/email-otp/request-password-reset';
+const newPasswordRoute = 'POST /api/auth/email-otp/reset-password';
 const reportRoute = 'POST /management/v1/reports';
+
+/** The code from the mail, as elek.io Cloud sends it */
+const mailedCode = '042173';
 
 const account = {
   id: uuid(),
@@ -74,6 +80,21 @@ function signedIn(token = sessionToken, user = account): Response {
 /** What signing up answers while the address still has to be verified */
 function verificationRequired(user: unknown): Response {
   return Response.json({ token: null, user }, { status: 200 });
+}
+
+/**
+ * What entering the code answers: a session, as signing in does, plus the
+ * `status` Core does not read
+ */
+function confirmed(token = sessionToken, user = account): Response {
+  return Response.json(
+    {
+      status: true,
+      token: 'body-token-not-the-bearer',
+      user: { ...user, emailVerified: true, image: null },
+    },
+    { status: 200, headers: { 'set-auth-token': token } }
+  );
 }
 
 function refused(status: number, code?: string): Response {
@@ -367,7 +388,9 @@ describe('signing up', function () {
     }
   );
 
-  it('refuses an address an account already holds as Conflict', async function () {
+  // elek.io Cloud answers the same 200 for a free address and for one an
+  // account holds, so this 422 is unreachable there and nothing reads it
+  it('reads no refusal of its own for an address an account already holds', async function () {
     const cloud = await startCloud({
       [signUpRoute]: () =>
         refused(422, 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL'),
@@ -382,7 +405,7 @@ describe('signing up', function () {
       })
     );
 
-    expect(error.type).toBe('Conflict');
+    expect(error.type).toBe('Internal');
     expect(core.cloud.account.hasToken).toBe(false);
   });
 
@@ -404,6 +427,222 @@ describe('signing up', function () {
       const call = core.cloud.account.signUp({
         name: account.name,
         email: account.email,
+        password: candidate,
+      });
+
+      if (isTaken) {
+        await call;
+        expect(cloud.received).toHaveLength(1);
+      } else {
+        expect((await caught(call)).type).toBe('BadRequest');
+        expect(cloud.received).toHaveLength(0);
+      }
+    }
+  );
+});
+
+describe('confirming an address with the code from the mail', function () {
+  it('answers the token and the account, and sets a cloud User keeping the settings', async function () {
+    const cloud = await startCloud({ [codeRoute]: () => confirmed() });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+    await core.user.set(localUser);
+
+    const session = await core.cloud.account.verifyEmail({
+      email: account.email,
+      code: mailedCode,
+    });
+    await core.cloud.reports.create(feedback);
+
+    expect(session).toEqual({ token: sessionToken, account });
+    expect(core.cloud.account.hasToken).toBe(true);
+    expect(await core.user.get()).toEqual(cloudUser);
+    // The token from the header is the one every later call carries
+    expect(bearers(cloud)).toEqual([undefined, `Bearer ${sessionToken}`]);
+  });
+
+  it('sends the code as the otp elek.io Cloud reads, with the address', async function () {
+    const cloud = await startCloud({ [codeRoute]: () => confirmed() });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+    await core.cloud.account.verifyEmail({
+      email: account.email,
+      code: mailedCode,
+    });
+
+    expect(cloud.received[0]?.path).toBe('/api/auth/email-otp/verify-email');
+    expect(cloud.received[0]?.body).toEqual({
+      email: account.email,
+      otp: mailedCode,
+    });
+  });
+
+  it.each([
+    [400, 'INVALID_OTP', 'code_wrong'],
+    [400, 'OTP_EXPIRED', 'code_expired'],
+    [403, 'TOO_MANY_ATTEMPTS', 'code_used_up'],
+  ] as const)(
+    'reads %i %s as Unauthorized naming %s, and keeps the token and the User',
+    async function (status, answered, reason) {
+      const cloud = await startCloud({
+        [codeRoute]: () => refused(status, answered),
+      });
+      const { core } = createTmpCore({
+        cloud: { url: cloud.url, token: 'held-session-token' },
+      });
+      await core.user.set(localUser);
+
+      const error = await caught(
+        core.cloud.account.verifyEmail({
+          email: account.email,
+          code: mailedCode,
+        })
+      );
+
+      expect(error.type).toBe('Unauthorized');
+      expect(error.reason).toBe(reason);
+      // A code is refused for this one call, so the session Core holds stays
+      expect(core.cloud.account.hasToken).toBe(true);
+      expect(await core.user.get()).toEqual(localUser);
+      expect(bearers(cloud)).toEqual([undefined]);
+    }
+  );
+
+  it.each([
+    ['nothing at all', '', false],
+    ['one character', '1', true],
+    ['the 6 digits elek.io Cloud sends', '042173', true],
+    ['32 characters', '0'.repeat(32), true],
+    ['33 characters', '0'.repeat(33), false],
+  ])(
+    'takes a code of %s only when it is 1 to 32 long',
+    async function (_label, candidate, isTaken) {
+      const cloud = await startCloud({ [codeRoute]: () => confirmed() });
+      const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+      const call = core.cloud.account.verifyEmail({
+        email: account.email,
+        code: candidate,
+      });
+
+      if (isTaken) {
+        await call;
+        expect(cloud.received).toHaveLength(1);
+      } else {
+        expect((await caught(call)).type).toBe('BadRequest');
+        expect(cloud.received).toHaveLength(0);
+      }
+    }
+  );
+});
+
+describe('setting a new password with the code from the mail', function () {
+  const newPassword = 'a different correct horse battery';
+
+  it('asks for the code and says nothing about whether an account holds the address', async function () {
+    const cloud = await startCloud({
+      [askForCodeRoute]: () => Response.json({ success: true }),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+    await core.user.set(localUser);
+
+    await expect(
+      core.cloud.account.requestPasswordReset({ email: account.email })
+    ).resolves.toBeUndefined();
+
+    expect(cloud.received[0]?.body).toEqual({ email: account.email });
+    expect(bearers(cloud)).toEqual([undefined]);
+    expect(core.cloud.account.hasToken).toBe(false);
+    expect(await core.user.get()).toEqual(localUser);
+  });
+
+  it('sets the password, starts no session and leaves the User alone', async function () {
+    const cloud = await startCloud({
+      [newPasswordRoute]: () => Response.json({ success: true }),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+    await core.user.set(localUser);
+
+    await expect(
+      core.cloud.account.resetPassword({
+        email: account.email,
+        code: mailedCode,
+        password: newPassword,
+      })
+    ).resolves.toBeUndefined();
+
+    expect(cloud.received[0]?.body).toEqual({
+      email: account.email,
+      otp: mailedCode,
+      password: newPassword,
+    });
+    // elek.io Cloud answers no session, so a caller signs in afterwards
+    expect(core.cloud.account.hasToken).toBe(false);
+    expect(await core.user.get()).toEqual(localUser);
+  });
+
+  it('signs in right after, with the address and the password it already holds', async function () {
+    const cloud = await startCloud({
+      [newPasswordRoute]: () => Response.json({ success: true }),
+      [signInRoute]: () => signedIn(),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+    await core.user.set(localUser);
+
+    await core.cloud.account.resetPassword({
+      email: account.email,
+      code: mailedCode,
+      password: newPassword,
+    });
+    const session = await core.cloud.account.signIn({
+      email: account.email,
+      password: newPassword,
+    });
+
+    expect(session).toEqual({ token: sessionToken, account });
+    expect(await core.user.get()).toEqual(cloudUser);
+  });
+
+  it.each([
+    [400, 'INVALID_OTP', 'code_wrong'],
+    [400, 'OTP_EXPIRED', 'code_expired'],
+    [403, 'TOO_MANY_ATTEMPTS', 'code_used_up'],
+  ] as const)(
+    'reads %i %s as Unauthorized naming %s',
+    async function (status, answered, reason) {
+      const cloud = await startCloud({
+        [newPasswordRoute]: () => refused(status, answered),
+      });
+      const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+      const error = await caught(
+        core.cloud.account.resetPassword({
+          email: account.email,
+          code: mailedCode,
+          password: newPassword,
+        })
+      );
+
+      expect(error.type).toBe('Unauthorized');
+      expect(error.reason).toBe(reason);
+    }
+  );
+
+  it.each([
+    ['11 characters', 'a'.repeat(11), false],
+    ['12 characters', 'a'.repeat(12), true],
+    ['128 characters', 'a'.repeat(128), true],
+    ['129 characters', 'a'.repeat(129), false],
+  ])(
+    'holds a new password of %s to the 12 to 128 a sign up takes',
+    async function (_label, candidate, isTaken) {
+      const cloud = await startCloud({
+        [newPasswordRoute]: () => Response.json({ success: true }),
+      });
+      const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+      const call = core.cloud.account.resetPassword({
+        email: account.email,
+        code: mailedCode,
         password: candidate,
       });
 
@@ -450,6 +689,43 @@ describe('signing in or up while Core holds a token', function () {
     });
 
     expect(bearers(cloud)).toEqual([undefined]);
+    expect(core.cloud.account.hasToken).toBe(true);
+  });
+
+  // The three code calls start a session rather than use one, so a 401 from
+  // one of them is a refused code and never the session Core holds
+  it('sends none of it on any of the three code calls', async function () {
+    const cloud = await startCloud({
+      [codeRoute]: () => refused(400, 'INVALID_OTP'),
+      [askForCodeRoute]: () => Response.json({ success: true }),
+      [newPasswordRoute]: () => refused(401, 'INVALID_OTP'),
+    });
+    const { core } = createTmpCore({
+      cloud: { url: cloud.url, token: 'held-session-token' },
+    });
+
+    await caught(
+      core.cloud.account.verifyEmail({
+        email: account.email,
+        code: mailedCode,
+      })
+    );
+    await core.cloud.account.requestPasswordReset({ email: account.email });
+    await caught(
+      core.cloud.account.resetPassword({
+        email: account.email,
+        code: mailedCode,
+        password,
+      })
+    );
+    await core.cloud.reports.create(feedback);
+
+    expect(bearers(cloud)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      'Bearer held-session-token',
+    ]);
     expect(core.cloud.account.hasToken).toBe(true);
   });
 });
@@ -863,7 +1139,8 @@ describe('what a refusal says', function () {
     [signInRoute, 500, undefined, 'Internal'],
     [signUpRoute, 400, 'PASSWORD_TOO_SHORT', 'BadRequest'],
     [signUpRoute, 400, 'PASSWORD_TOO_LONG', 'BadRequest'],
-    [signUpRoute, 422, 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL', 'Conflict'],
+    // The 422 is not read any more, so both codes take the shared mapping
+    [signUpRoute, 422, 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL', 'Internal'],
     [signUpRoute, 422, 'SOMETHING_ELSE', 'Internal'],
     [signUpRoute, 429, undefined, 'RateLimited'],
     [signUpRoute, 500, undefined, 'Internal'],
@@ -919,11 +1196,12 @@ describe('what a refusal says', function () {
 });
 
 describe('what stays on the machine', function () {
-  it('never writes the token, the password or the account into user.json or a log file', async function () {
+  it('never writes the token, the password, the code or the account into user.json or a log file', async function () {
     // Planted strings nothing else in the suite produces, through every
     // call and the failure paths, where a boundary error is logged
     const token = 'zqx-canary-token-3e9a51';
     const secret = 'zqx-canary-password-3e9a51';
+    const typedCode = '519343';
     const typed = {
       id: uuid(),
       name: 'Zqx Canary Name 3e9a51',
@@ -938,6 +1216,11 @@ describe('what stays on the machine', function () {
           : signedIn(token, typed),
       [sessionRoute]: () => liveSession(typed),
       [signOutRoute]: () => new Response(null, { status: 500 }),
+      [codeRoute]: () =>
+        isRefused ? refused(400, 'INVALID_OTP') : confirmed(token, typed),
+      [askForCodeRoute]: () => Response.json({ success: true }),
+      [newPasswordRoute]: () =>
+        isRefused ? refused(403, 'TOO_MANY_ATTEMPTS') : refused(400, 'x'),
     });
     const { core } = createTmpCore({ cloud: { url: cloud.url } });
     await core.user.set(localUser);
@@ -945,23 +1228,46 @@ describe('what stays on the machine', function () {
     await core.cloud.account.signUp({ ...typed, password: secret });
     await core.cloud.account.signIn({ email: typed.email, password: secret });
     await core.cloud.account.read();
+    await core.cloud.account.requestPasswordReset({ email: typed.email });
+    await caught(
+      core.cloud.account.resetPassword({
+        email: typed.email,
+        code: typedCode,
+        password: secret,
+      })
+    );
     isRefused = true;
     await caught(
       core.cloud.account.signIn({ email: typed.email, password: secret })
     );
+    await caught(
+      core.cloud.account.verifyEmail({ email: typed.email, code: typedCode })
+    );
+    await caught(
+      core.cloud.account.resetPassword({
+        email: typed.email,
+        code: typedCode,
+        password: secret,
+      })
+    );
     isRefused = false;
-    await core.cloud.account.signIn({ email: typed.email, password: secret });
+    await core.cloud.account.verifyEmail({
+      email: typed.email,
+      code: typedCode,
+    });
     await core.cloud.account.signOut();
 
     const userFile = await Fs.readFile(core.util.pathTo.userFile, 'utf8');
     expect(userFile).not.toContain(token);
     expect(userFile).not.toContain(secret);
+    expect(userFile).not.toContain(typedCode);
 
     const logs = await readLogsOnce(core.util.pathTo.logs, function (record) {
       return record.message === 'Signed out of elek.io Cloud';
     });
     expect(logs).not.toContain(token);
     expect(logs).not.toContain(secret);
+    expect(logs).not.toContain(typedCode);
     expect(logs).not.toContain(typed.name);
     expect(logs).not.toContain(typed.email);
   });

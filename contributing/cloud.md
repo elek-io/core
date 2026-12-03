@@ -41,11 +41,21 @@ Three options configure the calls, each overriding the environment variable next
 - **Core tells the host when the token changes.** The host persists the token, and Core is the only party that sees it die, so `onTokenChange()` is how the two stay in step. It is a method rather than a `cloud` option, because a function does not fit an option set that is validated and exposed as `core.options`. A failing listener is logged and never fails the call that changed the token.
 - **A live session read updates the User.** The User follows the account wherever Core learns it, so a name changed on the account reaches the next commit. `read()` writes only when something differs, since a host calls it at every start.
 
+## The codes
+
+elek.io Cloud mails a code to confirm an address and another to set a new password, and each is typed into the app rather than clicked as a link. `verifyEmail()`, `requestPasswordReset()` and `resetPassword()` are the three calls, and these are the decisions in them.
+
+- **`verifyEmail()` starts a session.** elek.io Cloud answers one, so nobody is asked for their password a second time, and the answer goes through the same `begin()` signing in does.
+- **`resetPassword()` starts none, because elek.io Cloud answers none.** It mirrors the one call rather than signing in afterwards, so a caller that wants a session calls `signIn()` with the address and the new password it already holds. Signing in inside the call was rejected: a failure would then have two meanings, the password is not saved or it is saved and the sign in failed.
+- **`requestPasswordReset()` resolves whether or not an account holds the address.** elek.io Cloud answers the same either way, so a call that threw for an unknown address would be an enumeration oracle Core built itself.
+- **The code is a `string`, not a number.** It has leading zeros, and `accountCodeSchema` does not hold it to the 6 digits elek.io Cloud sends, see the schema.
+
 ### Why the refusals map as they do
 
 - **An unverified address is `Conflict`, not `PreconditionFailed`.** `PreconditionFailed` is what an unreachable Cloud throws, so a sign in form switching on it would ask for the code from the mail while offline. The credentials are valid and the account's state refuses them, which is what `Conflict` means elsewhere.
-- **The `verification` outcome carries no account.** For an address that already has one, elek.io Cloud answers a made up `user`, so handing it back would hand a caller an id that belongs to nobody.
-- **The 422 for an address an account holds is mapped and nothing more.** It goes away once elek.io Cloud requires a verified address, so nothing is built on it.
+- **A code that is not the one sent is `Unauthorized` with a `reason`.** A code is a credential, so a wrong one is the same type a wrong password is, and `code_wrong`, `code_expired` and `code_used_up` are what tell an app whether to ask for the code again or to send a new one.
+- **`signUp()` reads no refusal at all.** elek.io Cloud answers `200` with `token: null` for a free address and for one an account already holds, so the `422` the old mapping read is unreachable and reading it would be code nothing can run.
+- **The `verification` outcome is the only one elek.io Cloud answers**, because it requires a confirmed address. It carries no account, because the `user` beside a taken address is made up, and handing it back would hand a caller an id that belongs to nobody. The `session` outcome stays for an elek.io Cloud that does not require one.
 
 ## The git calls
 

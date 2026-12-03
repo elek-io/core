@@ -111,10 +111,10 @@ describe('documentation', () => {
       "| `textual_conflict` | a rebase stopped on a conflict between the local changes and the remote's |";
 
     /** What the rule reports for a doc, which is the real one with one defect. */
-    const messagesOf = (content: string) =>
+    const messagesOf = (content: string, file = doc) =>
       rules
         .filter((rule) => rule.id === 'links/reason-table')
-        .flatMap((rule) => rule.check(doc, content))
+        .flatMap((rule) => rule.check(file, content))
         .map((violation) => violation.message);
 
     it('reports a reason the type does not hold', () => {
@@ -163,6 +163,25 @@ describe('documentation', () => {
       expect(() =>
         errorReasonsOf("export type CoreErrorCause =\n  | 'textual_conflict';")
       ).toThrow('CoreErrorReason is not declared as expected');
+    });
+
+    // git-and-sync.md documents the reasons a sync raises, so a reason no
+    // sync can raise is not missing from it. error-handling.md holds them all.
+    const sync = 'docs/git-and-sync.md';
+
+    it('asks the sync doc for no reason a sync cannot raise', () => {
+      expect(messagesOf(readFile(sync), sync)).toStrictEqual([]);
+    });
+
+    it('still reports a reason the type does not hold in the sync doc', () => {
+      const messages = messagesOf(
+        readFile(sync).replace('`textual_conflict`', '`textual_conflicts`'),
+        sync
+      );
+
+      expect(messages).toStrictEqual([
+        'textual_conflicts is not a CoreErrorReason, drop the row',
+      ]);
     });
   });
 
