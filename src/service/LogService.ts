@@ -7,6 +7,7 @@ import type { Logform, Logger } from 'winston';
 import { createLogger, format, transports } from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import * as packageJson from '../../package.json' with { type: 'json' };
+import type { LogClosePart } from '../index.node.js';
 import { type ElekIoCoreOptions } from '../schema/index.js';
 import { redactUrlCredentials } from '../util/git.js';
 import type { PathTo } from '../util/node.js';
@@ -52,12 +53,27 @@ import {
 export class LogService {
   private readonly logger: Logger;
   private readonly pathTo: PathTo;
-  private closePromise: Promise<boolean> | undefined;
+  private readonly transportsByPart: Map<LogClosePart, LogTransport>;
+  private readonly transportErrors = new Set<string>();
+  private closePromise: Promise<LogCloseResult> | undefined;
 
   constructor(options: ElekIoCoreOptions, pathTo: PathTo) {
     this.pathTo = pathTo;
-    const { transports: logTransports, rotatingFile } =
-      LogService.createTransports(options, pathTo);
+    const {
+      transports: logTransports,
+      rotatingFile,
+      transportsByPart,
+    } = LogService.createTransports(options, pathTo);
+    this.transportsByPart = transportsByPart;
+
+    // What a transport raised is kept, because the transport that raised is
+    // the likeliest one never to confirm its end, and the record naming it
+    // cannot reach a logger winston has already ended
+    for (const transport of transportsByPart.values()) {
+      transport.on('error', (error) => {
+        this.transportErrors.add(LogService.errorLabelOf(error));
+      });
+    }
 
     rotatingFile.on('rotate', (oldFilename, newFilename) => {
       this.info({
@@ -240,29 +256,69 @@ export class LogService {
 
   /**
    * Flushes and closes the logger, removing the process-level exception and
-   * rejection handlers it registered. Resolves true once winston flushed,
-   * and false once it gave up waiting, which is a transport that never
-   * emitted `finish`.
+   * rejection handlers it registered. `isFinished` says whether winston
+   * confirmed the flush within the bound, and a close given up on reports
+   * which parts of it never ended and what its transports raised.
    *
    * Safe to call twice and concurrently. The first call's promise is kept and
    * handed back to every later one, because winston ends the underlying
    * stream and an ended stream never emits `finish` again.
    */
-  public close(): Promise<boolean> {
-    this.closePromise ??= finishesWithin(
-      new Promise<void>((resolve) => {
-        // Remove the process handlers first, synchronously, so an ended
-        // logger is never left with a live exception or rejection handler
-        this.logger.exceptions.unhandle();
-        this.logger.rejections.unhandle();
-        // Graceful flush, ends each transport before emitting 'finish'
-        this.logger.once('finish', () => resolve());
-        this.logger.end();
-      }),
-      TEARDOWN_BOUND_MS
-    );
+  public close(): Promise<LogCloseResult> {
+    this.closePromise ??= this.closeOnce();
 
     return this.closePromise;
+  }
+
+  /**
+   * The close `close()` keeps, so every caller reads one result.
+   *
+   * A part leaves the set the moment its own `finish` arrives, so what is
+   * left when the bound wins is what the close was waiting for.
+   */
+  private async closeOnce(): Promise<LogCloseResult> {
+    // The transports first and winston last, so a report reads in the order
+    // the close works through them
+    const waitingFor = new Set<LogClosePart>([
+      ...this.transportsByPart.keys(),
+      'logger',
+    ]);
+    const finished = new Promise<void>((resolve) => {
+      // Remove the process handlers first, synchronously, so an ended
+      // logger is never left with a live exception or rejection handler
+      this.logger.exceptions.unhandle();
+      this.logger.rejections.unhandle();
+      for (const [part, transport] of this.transportsByPart) {
+        transport.once('finish', () => waitingFor.delete(part));
+      }
+      // Graceful flush, ends each transport before emitting 'finish'
+      this.logger.once('finish', () => {
+        waitingFor.delete('logger');
+        resolve();
+      });
+      this.logger.end();
+    });
+
+    const isFinished = await finishesWithin(finished, TEARDOWN_BOUND_MS);
+
+    return {
+      isFinished,
+      waitingFor: isFinished ? [] : [...waitingFor],
+      errors: [...this.transportErrors],
+    };
+  }
+
+  /**
+   * What an error a transport raised is called in a report: its `code`
+   * where it carries one, else its `name`.
+   *
+   * Never its message. An `fs` error names the log file, which sits under
+   * the User's home directory, and a stall is reported rather than scrubbed.
+   */
+  private static errorLabelOf(error: Error): string {
+    const code = 'code' in error ? error.code : undefined;
+
+    return typeof code === 'string' ? code : error.name;
   }
 
   /**
@@ -339,7 +395,8 @@ export class LogService {
   }
 
   /**
-   * Builds the transports a LogService logs through.
+   * Builds the transports a LogService logs through, each under the part a
+   * stalled close names it by.
    *
    * Static so the exception handling policy can be asserted directly.
    * `service/index.ts` is not re-exported from the package entries, so this
@@ -353,7 +410,11 @@ export class LogService {
   public static createTransports(
     options: ElekIoCoreOptions,
     pathTo: PathTo
-  ): { transports: Logger['transports']; rotatingFile: DailyRotateFile } {
+  ): {
+    transports: Logger['transports'];
+    rotatingFile: DailyRotateFile;
+    transportsByPart: Map<LogClosePart, LogTransport>;
+  } {
     const resource = LogService.createLogResource({
       coreVersion: packageJson.default.version,
       platform: process.platform,
@@ -421,7 +482,16 @@ export class LogService {
       ),
     });
 
-    return { transports: [rotatingFile, consoleTransport], rotatingFile };
+    const transportsByPart = new Map<LogClosePart, LogTransport>([
+      ['file', rotatingFile],
+      ['console', consoleTransport],
+    ]);
+
+    return {
+      transports: [...transportsByPart.values()],
+      rotatingFile,
+      transportsByPart,
+    };
   }
 
   /**
@@ -738,6 +808,20 @@ export class LogService {
       file.destroy();
     }
   }
+}
+
+/** One of the transports a logger writes through */
+type LogTransport = Logger['transports'][number];
+
+/**
+ * What `close()` reached. `waitingFor` is empty once winston confirmed the
+ * flush, and otherwise holds the parts whose own end never came. `errors`
+ * carries each distinct code a transport's error raised, else its name.
+ */
+interface LogCloseResult {
+  isFinished: boolean;
+  waitingFor: LogClosePart[];
+  errors: string[];
 }
 
 /** The Resource without the part that differs per record */

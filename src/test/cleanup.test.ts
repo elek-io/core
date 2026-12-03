@@ -163,7 +163,7 @@ describe('a step of dispose that never finishes', function () {
     expect(messages).toContain('Disposing elek.io Core');
   });
 
-  it('names the logger, which no record of its own can name', async function () {
+  it('names the logger and the part of its close that never finished', async function () {
     const dataDir = tmpDataDir();
     // Other test files share this worker process, so the counts below are
     // read as deltas rather than as absolutes
@@ -176,9 +176,18 @@ describe('a step of dispose that never finishes', function () {
       await finishesWithin(disposing, hungTeardownMs),
       'dispose() did not resolve, so nothing bounded the step'
     ).toBe(true);
-    expect((await disposing).stalledSteps).toEqual(['logger']);
-    // The same bounded promise every later caller of close() gets back
-    expect(await stalling.logger.close()).toBe(false);
+    // No record of its own can name this, so what dispose() hands back is
+    // the only place a host reads it
+    expect(await disposing).toEqual({
+      stalledSteps: ['logger'],
+      loggerStall: { waitingFor: ['file', 'logger'], errors: [] },
+    });
+    // The same bounded result every later caller of close() gets back
+    expect(await stalling.logger.close()).toEqual({
+      isFinished: false,
+      waitingFor: ['file', 'logger'],
+      errors: [],
+    });
     // close() unhandles before it ends the stream, so a flush nobody waits
     // for any more still hands the process-level handlers back
     expect([
@@ -188,7 +197,7 @@ describe('a step of dispose that never finishes', function () {
     // A host disposing on quit and again on a signal waits for nothing the
     // first call already gave up on
     const startedAt = Date.now();
-    expect(await stalling.dispose()).toEqual({ stalledSteps: ['logger'] });
+    expect((await stalling.dispose()).stalledSteps).toEqual(['logger']);
     expect(Date.now() - startedAt).toBeLessThan(TEARDOWN_BOUND_MS);
   });
 
@@ -202,7 +211,10 @@ describe('a step of dispose that never finishes', function () {
     await expect(failing.dispose()).rejects.toThrow('the port is gone');
 
     vi.restoreAllMocks();
-    expect(await failing.dispose()).toEqual({ stalledSteps: [] });
+    expect(await failing.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
   });
 });
 
@@ -288,17 +300,30 @@ describe("the cleanup of a test's Core", function () {
     expect(await Fs.pathExists(dataDir)).toBe(false);
   });
 
-  it('fails in seconds naming the logger', async function () {
+  it('fails in seconds naming the logger and what its close waited for', async function () {
     const dataDir = tmpDataDir();
     const stalling = coreWithAStuckLogFile(dataDir);
 
     const startedAt = Date.now();
-    await expect(
-      // The stuck transport still holds the log file, so the directory is
-      // left to the helper above, which ends the transport for real first
-      cleanUpTmpCore(stalling, dataDir, async () => {})
-    ).rejects.toThrow('gave up on: logger');
+    // The stuck transport still holds the log file, so the directory is
+    // left to the helper above, which ends the transport for real first
+    const failure = await cleanUpTmpCore(
+      stalling,
+      dataDir,
+      async () => {}
+    ).then(
+      () => 'the cleanup resolved, so nothing named the stalled step',
+      (error: unknown) => (error instanceof Error ? error.message : '')
+    );
 
+    expect(failure).toContain('gave up on: logger');
+    expect(failure).toContain(
+      'Closing the logger was waiting for: log file, logger.'
+    );
+    expect(
+      failure,
+      'Nothing here reads whether the close is still waiting, so the failure cannot say it is.'
+    ).not.toContain('still waiting');
     expect(Date.now() - startedAt).toBeLessThan(hungTeardownMs);
   });
 
@@ -350,7 +375,10 @@ describe("the cleanup of a test's Core", function () {
     const held = new ElekIoCore({ dataDir, log });
     // Disposed first, so what the removal meets is the contention below
     // rather than whatever the steps before it cost on a slow runner
-    expect(await held.dispose()).toEqual({ stalledSteps: [] });
+    expect(await held.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
     // A file put back into the log directory stands in for whatever held the
     // one a cleanup on Windows could not remove, which was never recorded.
     // The window is a fraction of the bound, so retries are left inside it
@@ -377,7 +405,10 @@ describe("the cleanup of a test's Core", function () {
     const dataDir = tmpDataDir();
     const finishing = new ElekIoCore({ dataDir, log });
 
-    expect(await finishing.dispose()).toEqual({ stalledSteps: [] });
+    expect(await finishing.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
     await expect(cleanUpTmpCore(finishing, dataDir)).resolves.toBeUndefined();
     expect(await Fs.pathExists(dataDir)).toBe(false);
   });

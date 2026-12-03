@@ -69,14 +69,39 @@ export const disposeStepNames: Record<DisposeStep, string> = {
 };
 
 /**
+ * One part of closing the logger, as a stall names it.
+ *
+ * `file` and `console` are the two transports Core writes through, each
+ * ended before `logger`, winston itself, confirms the close. A part is in a
+ * report because its own end never came.
+ */
+export type LogClosePart = 'file' | 'console' | 'logger';
+
+/**
+ * What Core calls each part of closing the logger where a person reads it.
+ *
+ * A part is a value to branch on, so it is one lowercase word. A host that
+ * shows what a stalled close waited for has the same words to show.
+ */
+export const logClosePartNames: Record<LogClosePart, string> = {
+  file: 'log file',
+  console: 'console',
+  logger: 'logger',
+};
+
+/**
  * What `dispose()` gave up on, so a host can say so instead of guessing.
  *
  * `stalledSteps` is empty when every step finished, which is the ordinary
  * case. A stalled step also leaves a `warn` record behind, except the
- * logger, whose own stream has ended by the time it is known.
+ * logger, whose own stream has ended by the time it is known. `loggerStall`
+ * carries what that record cannot, the parts of the close whose end never
+ * came and the error codes its transports raised, and is null when the
+ * logger closed.
  */
 export interface DisposeResult {
   stalledSteps: DisposeStep[];
+  loggerStall: { waitingFor: LogClosePart[]; errors: string[] } | null;
 }
 
 /**
@@ -454,13 +479,14 @@ export default class ElekIoCore {
    *
    * Every step is bounded, so one that never finishes costs seconds rather
    * than the whole shutdown, and `stalledSteps` names it. So does a `warn`
-   * record, except the logger, whose own stream has ended by then. Safe to
+   * record, except the logger, which answers `loggerStall` instead. Safe to
    * call twice, and a later record is dropped rather than thrown.
    *
    * @see ../docs/usage.md
    */
   public async dispose(): Promise<DisposeResult> {
     const stalledSteps: DisposeStep[] = [];
+    let loggerStall: DisposeResult['loggerStall'] = null;
     const bounded = async (step: DisposeStep, work: Promise<unknown>) => {
       if (await finishesWithin(work, TEARDOWN_BOUND_MS)) {
         return;
@@ -480,17 +506,16 @@ export default class ElekIoCore {
     await bounded('relay', this.gitCredentialRelay.close());
     // Logged before closing so the final line is flushed
     this.logService.info({ source: 'core', message: 'Disposing elek.io Core' });
-    // The logger bounds its own flush and reports it, because the record
-    // that would name it cannot reach a stream winston has ended. Bounded
-    // here too, so a logger that never resolves at all stops here as well
-    const closing = this.logService.close();
-    if (
-      (await finishesWithin(closing, TEARDOWN_BOUND_MS)) === false ||
-      (await closing) === false
-    ) {
+    // The logger bounds its own flush and says which part of it never
+    // finished, because the record that would name it cannot reach a stream
+    // winston has ended. Bounded there rather than here, so there is one
+    // bound on the step and the report comes from inside it
+    const closed = await this.logService.close();
+    if (closed.isFinished === false) {
       stalledSteps.push('logger');
+      loggerStall = { waitingFor: closed.waitingFor, errors: closed.errors };
     }
 
-    return { stalledSteps };
+    return { stalledSteps, loggerStall };
   }
 }
