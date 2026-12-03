@@ -264,7 +264,9 @@ Three rules hold:
 
 - **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
 - **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
-- **A part that ended is never reported.** Each part leaves the set the moment its own `finish` arrives, and a close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
+  - The same emit reaches the logger too, where Core registers no `error` listener, so winston's re-emit throws out of the `fs` callback it came from and the host process exits 1 before any close. With `log.hasProcessErrorHandlers` true winston's own exception handler takes it silently, with it false Node prints the unhandled `error` event.
+  - So a report carries `errors` where something survived the raise, such as the suite raising it itself, and not where the raise took the process with it.
+- **A part that ended is never reported.** Each part's own `finish` is recorded as it arrives, the transports from the moment the logger is built and winston from the close itself, so a part whose end came while Core ran is no part a stall names. A close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
 
 ## Handing a log file over
 
