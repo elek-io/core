@@ -49,7 +49,7 @@ function sha256Of(content: string): string {
 
 /**
  * Every host the given content names that a typeface could be loaded from,
- * named with a scheme or without one.
+ * named with a scheme or without one, in any case.
  *
  * `fonts.scalar.com` is the one `@scalar/api-reference` named until 1.85.0
  * moved the page to the system font stack, and the services listed are what a
@@ -61,8 +61,11 @@ function fontHostsNamedIn(content: string): string[] {
     'p.typekit.net',
     'use.fontawesome.com',
   ]);
+  // A host resolves the same whatever case it is written in, so it is lowered
+  // here rather than in each half of the filter below, which is how the
+  // prefix read every case while the lookup read only one
   const hosts = (content.match(/(?:https?:)?\/\/[a-zA-Z0-9.-]+/gi) ?? []).map(
-    (named) => named.replace(/^(?:https?:)?\/\//i, '')
+    (named) => named.replace(/^(?:https?:)?\/\//i, '').toLowerCase()
   );
 
   return [
@@ -194,14 +197,32 @@ describe('the reference bundle', function () {
     // the claim in ../../docs/local-api.md that the page loads no font file
     // is the bundle itself naming no host one could come from
 
-    // The host Scalar served its own typefaces from and the shape a host
-    // without a scheme arrives in, so an empty result below is the bundle's
-    // doing rather than a scan that finds nothing
+    // One host of every shape the scan claims to catch, so an empty result
+    // below is the bundle's doing rather than a scan that stopped reading
+    // half of them: the host Scalar served its own typefaces from, a host
+    // that arrives without a scheme, a singular `font.` over plain http, and
+    // all three of the named services, one of them in capitals. The host of
+    // the license the bundle carries is none of those, so it stays out
     expect(
       fontHostsNamedIn(
-        'src:url("https://fonts.scalar.com/inter.woff2");src:url(//fonts.gstatic.com/a.woff2)'
+        [
+          'src:url("https://fonts.scalar.com/inter.woff2")',
+          'src:url(//fonts.gstatic.com/a.woff2)',
+          'src:url("http://font.example.com/a.woff2")',
+          'src:url("https://USE.TYPEKIT.NET/abc.css")',
+          'src:url("https://p.typekit.net/abc.css")',
+          'src:url("https://use.fontawesome.com/a.woff2")',
+          'https://www.apache.org/licenses/LICENSE-2.0',
+        ].join(';')
       )
-    ).toEqual(['fonts.gstatic.com', 'fonts.scalar.com']);
+    ).toEqual([
+      'font.example.com',
+      'fonts.gstatic.com',
+      'fonts.scalar.com',
+      'p.typekit.net',
+      'use.fontawesome.com',
+      'use.typekit.net',
+    ]);
     expect(fontHostsNamedIn(pinned)).toEqual([]);
   });
 
