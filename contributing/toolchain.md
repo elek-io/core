@@ -31,7 +31,10 @@ Cost is not the question. Vite+ is MIT licensed and free. VoidZero [dropped the 
 | `vitest`          | `5.1.2`             | 5.1.2                |
 | `oxlint-tsgolint` | not a dependency    | 7.0.2009             |
 
-This release pins the newest release of each tool, so adopting it today downgrades nothing. That is a property of the release rather than of the arrangement: 1.8.0 held `oxlint` at `=1.94.0`, `oxfmt` at `=0.79.0` and `vitest` at `5.1.1` while 1.95.0, 0.80.0 and 5.1.2 were already out, and which tool a downgrade lands on moves with every release on either side. It also stopped pinning `oxlint-tsgolint`, which 1.5.1 held at `=7.0.2005`, so the type-aware half of `pnpm lint` would be Core's own install either way.
+This release pins the newest release of each tool, so adopting it today downgrades nothing. That is a property of the release rather than of the arrangement:
+
+- 1.8.0 held `oxlint` at `=1.94.0`, `oxfmt` at `=0.79.0` and `vitest` at `5.1.1` while 1.95.0, 0.80.0 and 5.1.2 were out. Which tool a downgrade lands on moves with every release on either side.
+- It stopped pinning `oxlint-tsgolint` at all, which 1.5.1 held at `=7.0.2005`, so the type-aware half of `pnpm lint` would be Core's own install either way.
 
 What stays either way is that it hands the upgrade cadence of the whole toolchain to vite-plus releases. Core pins every dependency exactly and records why each range was chosen, which is the point of [`peer-dependencies.md`](./peer-dependencies.md). Putting a wrapper between Core and those versions gives that up for nothing.
 
