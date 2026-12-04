@@ -48,6 +48,31 @@ function sha256Of(content: string): string {
 }
 
 /**
+ * Every host the given content names that a typeface could be loaded from,
+ * named with a scheme or without one.
+ *
+ * `fonts.scalar.com` is the one `@scalar/api-reference` named until 1.85.0
+ * moved the page to the system font stack, and the services listed are what a
+ * later bundle could reach for instead.
+ */
+function fontHostsNamedIn(content: string): string[] {
+  const services = new Set([
+    'use.typekit.net',
+    'p.typekit.net',
+    'use.fontawesome.com',
+  ]);
+  const hosts = (content.match(/(?:https?:)?\/\/[a-zA-Z0-9.-]+/gi) ?? []).map(
+    (named) => named.replace(/^(?:https?:)?\/\//i, '')
+  );
+
+  return [
+    ...new Set(
+      hosts.filter((host) => /^fonts?\./i.test(host) || services.has(host))
+    ),
+  ].toSorted();
+}
+
+/**
  * Every directory under `dist/` whose built entry carries the code that
  * serves the bundle, found by the route it registers. The node, astro and
  * cli entries each bundle Core's node code, so each has to reach the one
@@ -161,6 +186,23 @@ describe('the reference bundle', function () {
     expect(sha256Of(await Fs.readFile(builtBundle, 'utf8'))).toEqual(
       sha256Of(pinned)
     );
+  });
+
+  it('names no font host', function () {
+    // The deprecated `withDefaultFonts` switch Core used to pass is gone, so
+    // nothing in the page's configuration keeps a web font off. What holds
+    // the claim in ../../docs/local-api.md that the page loads no font file
+    // is the bundle itself naming no host one could come from
+
+    // The host Scalar served its own typefaces from and the shape a host
+    // without a scheme arrives in, so an empty result below is the bundle's
+    // doing rather than a scan that finds nothing
+    expect(
+      fontHostsNamedIn(
+        'src:url("https://fonts.scalar.com/inter.woff2");src:url(//fonts.gstatic.com/a.woff2)'
+      )
+    ).toEqual(['fonts.gstatic.com', 'fonts.scalar.com']);
+    expect(fontHostsNamedIn(pinned)).toEqual([]);
   });
 
   it('is published together with the notice of its license', function () {
