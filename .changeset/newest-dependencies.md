@@ -15,7 +15,7 @@ These moves add, remove or rename no export of any entry point and change no pub
 
 What differs in the declaration files is a generated import alias and the order union members are printed in, which two builds of one source differ on anyway. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
 
-**hono 4.13.23 closes the three advisories 0.29.0 was published without**, [GHSA-586x-c76g-h528](https://github.com/advisories/GHSA-586x-c76g-h528), [GHSA-656w-x92q-369m](https://github.com/advisories/GHSA-656w-x92q-369m) and [GHSA-mhwf-w6q6-q58w](https://github.com/advisories/GHSA-mhwf-w6q6-q58w). The local API took none of the three paths before the fix either:
+**hono 4.13.23 closes the three advisories 0.29.0 was published without**, [GHSA-586x-c76g-h528](https://github.com/honojs/hono/security/advisories/GHSA-586x-c76g-h528), [GHSA-656w-x92q-369m](https://github.com/honojs/hono/security/advisories/GHSA-656w-x92q-369m) and [GHSA-mhwf-w6q6-q58w](https://github.com/honojs/hono/security/advisories/GHSA-mhwf-w6q6-q58w). The local API took none of the three paths before the fix either:
 
 - The router treating `__proto__` as a method needs a request whose method is a name of your choosing, which takes HTTP/2 or `hono/method-override`. The local API listens over HTTP/1.1 and imports no method override.
 - `except()` skipping a middleware needs `hono/combine`, which the local API does not import.
@@ -24,7 +24,7 @@ What differs in the declaration files is a generated import alias and the order 
 **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.86.1 instead of 1.84.0. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
 
 - **The page asks for no font file and for no font host at all.** Scalar moved to the system font stack in 1.85.0, so `fonts.scalar.com` is gone from the bundle and the page renders in the interface and monospace typefaces of the machine it opens on, rather than falling back to them.
-- **The `withDefaultFonts: false` Core passed to keep those fonts off is gone**, because Scalar marks that switch deprecated and ignores it. That key leaving the inline configuration is the only change to the HTML the page is served as.
-- **The bundle is 4.73 MB instead of 4.68 MB**, because Scalar replaced its AsyncAPI Protobuf parser with pbkit and carries that parser's notice and Apache 2.0 license text inside the file. The notice Core ships beside the bundle names it, so the package declares both licenses it carries.
+- **The `withDefaultFonts: false` Core passed to keep those fonts off is gone**, because Scalar marks that switch deprecated and says it has no effect. That key leaving the inline configuration is the only change to the HTML the page is served as.
+- **The bundle is 4.73 MB instead of 4.68 MB.** Part of that growth is the AsyncAPI Protobuf parser Scalar replaced with pbkit, whose notice and Apache 2.0 license text now sit inside the file. The notice Core ships beside the bundle names that license, so the package declares both licenses the file carries.
 - The media type picker of a response, the server picker and the search behave differently in several places, and the OpenAPI document behind the page is unchanged.
 - The page still asks the machine Core runs on and no other host, and still lists the same content routes.
