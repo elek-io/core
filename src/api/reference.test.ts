@@ -243,7 +243,10 @@ describe('the reference bundle', function () {
       'GNU Lesser General Public License',
     ].filter((license) => bundle.includes(license));
 
-    expect(named).toContain('Apache License');
+    // A scan that found nothing would walk no license at all below. Which
+    // ones it finds is Scalar's to change, so a bump that drops the Apache
+    // 2.0 parser leaves this green
+    expect(named.length).toBeGreaterThan(0);
     for (const license of named) {
       expect(notice).toContain(license);
     }
