@@ -34,7 +34,7 @@ export type UpgradeCloudPlanProps = z.infer<typeof upgradeCloudPlanSchema>;
  * What upgrading answers: the page to open in the browser, where the person
  * pays. Only http and https, so a host never opens anything else it is handed
  *
- * @see ../../docs/cloud-projects.md
+ * @see ../../contributing/cloud-projects.md
  */
 export const cloudPlanCheckoutSchema = z.object({
   url: z.url({ protocol: /^https?$/ }),

@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**Organizations, Projects and plans on elek.io Cloud.** Three new namespaces call elek.io Cloud with the session Core holds. Every call throws `Unauthorized` without a session, before sending anything. See `docs/cloud-projects.md`.
+**Organizations, Projects and plans on elek.io Cloud.** Three new namespaces call elek.io Cloud with the session Core holds. Every call throws `Unauthorized` without a session, before sending anything. The documentation covers none of them, because elek.io Cloud is not released, so each call is described in its own JSDoc. The documentation comes back with elek.io Cloud.
 
 - `core.cloud.organizations`: `list()`, `isSlugAvailable({ slug })` and `create({ name, slug })`. A name is 1 to 200 characters after trimming, and a slug 2 to 48 lowercase letters in words joined by single hyphens. Both are checked before sending, and `cloudOrganizationNameSchema` and `cloudOrganizationSlugSchema` check the same under a form field. An organization's `plan` is `null` for a plan this version of Core does not know, and a role it does not know is left out of `roles`.
 - `core.cloud.projects`: `create({ organizationId, id, name, description? })`, `list()`, `read()`, `update({ organizationId, id, name?, description? })` and `delete()`, under the id of the local Project. `update()` changes a name, a description or both, and throws `BadRequest` for neither. A Project's `description` is `null` when it was created without one. A create for an id elek.io Cloud holds already answers the Project when the chosen organization holds it, and throws `Conflict` when another organization does. Core never makes a fresh id. Read-only mode refuses creating, updating and deleting.

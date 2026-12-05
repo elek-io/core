@@ -23,7 +23,6 @@ import type { LogService } from './LogService.js';
  * throws `Unauthorized` without one, before sending anything. No call is
  * retried.
  *
- * @see ../../docs/cloud-projects.md
  * @see ../../contributing/cloud-projects.md
  */
 export class OrganizationService extends AbstractService {
@@ -87,7 +86,7 @@ export class OrganizationService extends AbstractService {
    * of `cloudOrganizationSlugSchema` throws `BadRequest` before anything is
    * sent, and otherwise this throws as `list()` does.
    *
-   * @see ../../docs/cloud-projects.md
+   * @see ../../contributing/cloud-projects.md
    */
   public async isSlugAvailable(
     props: IsSlugAvailableCloudOrganizationProps
@@ -134,7 +133,7 @@ export class OrganizationService extends AbstractService {
    * as `list()` does. Creating again after a timeout can answer `Conflict`
    * for the organization the first call made.
    *
-   * @see ../../docs/cloud-projects.md
+   * @see ../../contributing/cloud-projects.md
    */
   public async create(
     props: CreateCloudOrganizationProps

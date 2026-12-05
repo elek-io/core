@@ -22,7 +22,7 @@ Are a container for Collections, Components, Entries, Values and Assets. Think o
 
 Each Project declares its supported languages in its settings, along with one of them as the default. Translatable content (admin metadata and Entry Values) is validated against those languages, not the full universe of supported language codes.
 
-A Project's `name` holds 1 to 200 characters and its `description` 1 to 500, both counted after trimming. Both are plain strings rather than translatable, because a Project is listed outside its own languages, on elek.io Cloud too. A Project on elek.io Cloud has the same cap on its name, so every Project can move there, see [`cloud-projects.md`](./cloud-projects.md).
+A Project's `name` holds 1 to 200 characters and its `description` 1 to 500, both counted after trimming. Both are plain strings rather than translatable, because a Project is listed outside its own languages.
 
 ## Collections
 

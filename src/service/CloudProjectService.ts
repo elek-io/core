@@ -28,7 +28,6 @@ import type { LogService } from './LogService.js';
  * Nothing here touches a local Project. Setting or removing its `origin` is
  * `core.projects`'s.
  *
- * @see ../../docs/cloud-projects.md
  * @see ../../contributing/cloud-projects.md
  */
 export class CloudProjectService extends AbstractService {
@@ -61,7 +60,7 @@ export class CloudProjectService extends AbstractService {
    * the id is on elek.io Cloud in another organization, and never makes a
    * fresh id.
    *
-   * @see ../../docs/cloud-projects.md#creating-a-project
+   * @see ../../contributing/cloud-projects.md
    */
   public async create(props: CreateCloudProjectProps): Promise<CloudProject> {
     return this.mutating(
@@ -200,7 +199,7 @@ export class CloudProjectService extends AbstractService {
    * could not reach the git host, which keeps the Project and can be sent
    * again, and `NotFound` as `read()` does.
    *
-   * @see ../../docs/cloud-projects.md#deleting-a-project
+   * @see ../../contributing/cloud-projects.md
    */
   public async delete(props: DeleteCloudProjectProps): Promise<void> {
     return this.mutating(

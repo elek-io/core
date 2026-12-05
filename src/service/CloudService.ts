@@ -13,7 +13,7 @@ import type { ReportService } from './ReportService.js';
  *
  * @see ../../contributing/naming.md
  * @see ../../contributing/cloud.md
- * @see ../../docs/cloud-projects.md
+ * @see ../../contributing/cloud-projects.md
  */
 export class CloudService {
   private readonly accountService: AccountService;

@@ -118,5 +118,4 @@ const { list: assets, total } = await core.assets.list({
 - [`git-and-sync.md`](./git-and-sync.md) - the errors git operations and synchronizing raise
 - [`schema-changes.md`](./schema-changes.md) - the `Conflict` error and the resolutions workflow
 - [`local-api.md`](./local-api.md) - how `CoreError` maps to HTTP responses
-- [`cloud-projects.md`](./cloud-projects.md) - the errors the elek.io Cloud calls throw, and waiting after `RateLimited`
 - [`concepts.md`](./concepts.md) - the objects these errors are raised about

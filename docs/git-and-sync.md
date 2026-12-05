@@ -137,8 +137,6 @@ await core.projects.removeRemoteOrigin({ id: project.id });
 - Afterwards `getChanges()` and a guarded `delete()` throw `PreconditionFailed`, as for a Project that never had a remote.
 - It throws `PreconditionFailed` in read-only mode and on a provisioned copy, like `setRemoteOriginUrl()`.
 
-Use it after deleting a Project from elek.io Cloud, see [`cloud-projects.md`](./cloud-projects.md#deleting-a-project).
-
 ## Inspecting changes against the remote
 
 `getChanges()` requires an `origin` (throws `PreconditionFailed` if none is set). It fetches, then returns the commits the local branch is `behind` and `ahead` of its remote counterpart.

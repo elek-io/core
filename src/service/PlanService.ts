@@ -16,7 +16,6 @@ import type { LogService } from './LogService.js';
  * Every call needs a session and throws `Unauthorized` without one, before
  * sending anything. No call is retried.
  *
- * @see ../../docs/cloud-projects.md#changing-the-plan
  * @see ../../contributing/cloud-projects.md
  */
 export class PlanService extends AbstractService {
@@ -45,7 +44,7 @@ export class PlanService extends AbstractService {
    * room for fewer Projects than the organization holds, and otherwise as
    * the other `core.cloud` calls do.
    *
-   * @see ../../docs/cloud-projects.md#changing-the-plan
+   * @see ../../contributing/cloud-projects.md
    */
   public async upgrade(
     props: UpgradeCloudPlanProps

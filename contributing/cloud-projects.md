@@ -1,6 +1,8 @@
 # Organizations, Projects and plans on elek.io Cloud
 
-The decisions behind `core.cloud.organizations`, `core.cloud.projects`, `core.cloud.plans` and `core.projects.removeRemoteOrigin()`, and behind the two additions to `CoreError` they brought, `QuotaExceeded` and `retryAt`. The repository owner decided each choice marked as theirs. For what a consumer sees, read [`../docs/cloud-projects.md`](../docs/cloud-projects.md).
+The decisions behind `core.cloud.organizations`, `core.cloud.projects`, `core.cloud.plans` and `core.projects.removeRemoteOrigin()`, and behind the two additions to `CoreError` they brought, `QuotaExceeded` and `retryAt`. The repository owner decided each choice marked as theirs.
+
+`docs/` covers none of these calls, because elek.io Cloud is not released, so each one is described in its own JSDoc until the consumer page returns.
 
 Read it before changing one of these calls, the caps on a Project's name or description or on an organization's name, what Core makes of a plan or role it does not know, or how a Cloud refusal maps onto a `CoreError`.
 
@@ -128,7 +130,6 @@ An organization's name holds 1 to 200 after trimming, elek.io Cloud's rule, whic
 
 ## See also
 
-- [`../docs/cloud-projects.md`](../docs/cloud-projects.md) - the calls as a consumer sees them
 - [`cloud.md`](./cloud.md) - the seam every call goes through, and the shared mapping
 - [`naming.md`](./naming.md#organizations-projects-and-plans) - why the calls carry the names they do
 - [`logging.md`](./logging.md) - why names and slugs never reach a log file
