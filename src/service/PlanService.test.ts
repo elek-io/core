@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { upgradeCloudPlanSchema } from '../schema/cloudPlanSchema.js';
 import { refused, startFakeCloud, type Respond } from '../test/cloud.js';
-import { caughtCoreError, createTmpCore } from '../test/util.js';
+import { caughtCoreError, createTmpCore, readLogsUntil } from '../test/util.js';
 import { uuid } from '../util/shared.js';
 
 /**
- * Changing an organization's plan, against a real HTTP server standing in
- * for elek.io Cloud. The test box runs placeholder payment keys, so this
- * suite is the only place a successful upgrade is seen.
+ * Changing an organization's plan, opening its billing page and keeping the
+ * plan it holds, against a real HTTP server standing in for elek.io Cloud.
+ * The test box runs placeholder payment keys, so this suite is the only
+ * place a successful call is seen.
  */
 
 const upgradeRoute = 'POST /api/auth/subscription/upgrade';
 const billingPageRoute = 'POST /api/auth/subscription/billing-portal';
+const keepRoute = 'POST /api/auth/subscription/restore';
 const token = 'session-token';
 const organizationId = uuid();
 const checkoutUrl = 'https://checkout.example.test/c/pay/cs_test_a1';
@@ -32,6 +34,12 @@ async function signedIn(respond: Respond) {
 
 async function signedInForBillingPage(respond: Respond) {
   const cloud = await startFakeCloud({ [billingPageRoute]: respond });
+  const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
+  return { cloud, core };
+}
+
+async function signedInForKeep(respond: Respond) {
+  const cloud = await startFakeCloud({ [keepRoute]: respond });
   const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
   return { cloud, core };
 }
@@ -217,6 +225,82 @@ describe('the billing page', function () {
 
     const error = await caughtCoreError(
       core.cloud.plans.billingPage({ organizationId })
+    );
+
+    expect(error.type).toBe('Unauthorized');
+    expect(cloud.received).toHaveLength(0);
+  });
+});
+
+describe('keeping the plan an organization holds', function () {
+  it('sends the organization as the payer, answering nothing', async function () {
+    const { cloud, core } = await signedInForKeep(() =>
+      Response.json({ id: 'sub_a1', status: 'active' })
+    );
+
+    expect(await core.cloud.plans.keep({ organizationId })).toBeUndefined();
+    expect(cloud.received[0]?.body).toEqual({
+      referenceId: organizationId,
+      customerType: 'organization',
+    });
+    expect(cloud.received[0]?.headers['authorization']).toBe(`Bearer ${token}`);
+  });
+
+  it('refuses an organization id that is not a uuid before anything is sent', async function () {
+    const { cloud, core } = await signedInForKeep(() => Response.json({}));
+
+    const error = await caughtCoreError(
+      core.cloud.plans.keep({ organizationId: 'acme' })
+    );
+
+    expect(error.type).toBe('BadRequest');
+    expect(cloud.received).toHaveLength(0);
+  });
+
+  it.each([
+    [403, 'YOU_ARE_NOT_ALLOWED_TO_MANAGE_THE_PLAN', 'Unauthorized', 'owner'],
+    [403, 'USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION', 'Unauthorized', 'member'],
+    [400, 'SUBSCRIPTION_NOT_PENDING_CHANGE', 'Conflict', 'waits for the end'],
+    [400, 'SUBSCRIPTION_NOT_FOUND', 'Conflict', 'holds no plan'],
+    [400, 'SUBSCRIPTION_NOT_ACTIVE', 'Conflict', 'is not live'],
+  ])(
+    'turns a %i %s into %s, keeping the session',
+    async function (status, code, type, text) {
+      const { core } = await signedInForKeep(() => refused(status, code));
+
+      const error = await caughtCoreError(
+        core.cloud.plans.keep({ organizationId })
+      );
+
+      expect(error.type).toBe(type);
+      expect(error.message).toContain(text);
+      expect(error.message).not.toContain(code);
+      expect(core.cloud.account.hasToken).toBe(true);
+    }
+  );
+
+  it('logs the organization id', async function () {
+    const { core } = await signedInForKeep(() =>
+      Response.json({ id: 'sub_a1' })
+    );
+
+    await core.cloud.plans.keep({ organizationId });
+    const log = await readLogsUntil(
+      core.util.pathTo.logs,
+      'Kept the plan an organization holds on elek.io Cloud'
+    );
+
+    expect(log).toContain(organizationId);
+  });
+
+  it('throws Unauthorized without a session, sending nothing', async function () {
+    const cloud = await startFakeCloud({
+      [keepRoute]: () => Response.json({ id: 'sub_a1' }),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+    const error = await caughtCoreError(
+      core.cloud.plans.keep({ organizationId })
     );
 
     expect(error.type).toBe('Unauthorized');

@@ -37,6 +37,11 @@ export type BillingPageCloudPlanProps = z.infer<
   typeof billingPageCloudPlanSchema
 >;
 
+export const keepCloudPlanSchema = z.object({
+  organizationId: uuidSchema,
+});
+export type KeepCloudPlanProps = z.infer<typeof keepCloudPlanSchema>;
+
 /**
  * A page of elek.io Cloud's to open in the browser, where the person pays or
  * manages the organization's billing. Only https, so a host never opens

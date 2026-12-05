@@ -29,6 +29,7 @@ Every refusal not listed takes the shared mapping in [`cloud.md`](./cloud.md).
 | `400 ORGANIZATION_ALREADY_EXISTS` on create | `Conflict` | Valid input the state refuses, as a slug clash is elsewhere |
 | `409 PLAN_BELOW_CURRENT_USAGE` | `Conflict` | The same |
 | `404 CUSTOMER_NOT_FOUND` on the billing page | `NotFound` | elek.io Cloud bills the organization for nothing yet, so there is no page |
+| the three `400` codes of keeping the plan | `Conflict` | Valid input the state refuses: no change waits, no plan is held, or the plan is not live |
 | the plan's two `403` codes | `Unauthorized` | elek.io Cloud answers them with `403` rather than the Stripe plugin's `401`, the owner's choice, so a `401` still means the session ended |
 
 Core never explains a refusal in terms of how elek.io Cloud places a Project, because that is Cloud's inside and changes without Core.

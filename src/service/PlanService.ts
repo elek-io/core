@@ -1,11 +1,13 @@
 import {
   billingPageCloudPlanSchema,
   cloudPlanPageSchema,
+  keepCloudPlanSchema,
   serviceTypeSchema,
   upgradeCloudPlanSchema,
   type BillingPageCloudPlanProps,
   type CloudPlanPage,
   type ElekIoCoreOptions,
+  type KeepCloudPlanProps,
   type UpgradeCloudPlanProps,
 } from '../schema/index.js';
 import type { CloudClient, CloudRefusal } from '../util/cloud.js';
@@ -25,6 +27,7 @@ export class PlanService extends AbstractService {
   private static readonly paths = {
     upgrade: '/api/auth/subscription/upgrade',
     billingPage: '/api/auth/subscription/billing-portal',
+    keep: '/api/auth/subscription/restore',
   } as const;
 
   private readonly cloudClient: CloudClient;
@@ -137,6 +140,58 @@ export class PlanService extends AbstractService {
         return this.cloudClient.parse(response, cloudPlanPageSchema, subject);
       }
     );
+  }
+
+  /**
+   * Keeps the plan the organization holds, by dropping the plan change
+   * waiting for the end of the paid period, a move down or a switch between
+   * the month and the year. Only an `owner` may.
+   *
+   * Throws `Unauthorized` for any other role, `Conflict` when no change
+   * waits and when the organization holds no live plan to keep, and
+   * otherwise as `upgrade()` does.
+   *
+   * @see ../../contributing/cloud-projects.md
+   */
+  public async keep(props: KeepCloudPlanProps): Promise<void> {
+    return this.validated('keep', keepCloudPlanSchema, props, async (asked) => {
+      await this.cloudClient.request({
+        method: 'POST',
+        path: PlanService.paths.keep,
+        body: JSON.stringify({
+          referenceId: asked.organizationId,
+          customerType: 'organization',
+        }),
+        subject: 'keeping the plan',
+        isSessionRequired: true,
+        refusals: [
+          ...PlanService.roleRefusals(asked.organizationId),
+          {
+            status: 400,
+            code: 'SUBSCRIPTION_NOT_PENDING_CHANGE',
+            type: 'Conflict',
+            message: `No plan change of organization "${asked.organizationId}" waits for the end of the paid period`,
+          },
+          {
+            status: 400,
+            code: 'SUBSCRIPTION_NOT_FOUND',
+            type: 'Conflict',
+            message: `Organization "${asked.organizationId}" holds no plan on elek.io Cloud`,
+          },
+          {
+            status: 400,
+            code: 'SUBSCRIPTION_NOT_ACTIVE',
+            type: 'Conflict',
+            message: `The plan of organization "${asked.organizationId}" is not live, so there is none to keep`,
+          },
+        ],
+      });
+      this.logService.info({
+        source: 'core',
+        message: 'Kept the plan an organization holds on elek.io Cloud',
+        meta: { 'elek.organization.id': asked.organizationId },
+      });
+    });
   }
 
   /**
