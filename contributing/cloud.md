@@ -24,7 +24,8 @@ Three options configure the calls, each overriding the environment variable next
 
 ## Invariants
 
-- **An answer's body never reaches a message.** A body can echo what was sent, and a `CoreError` message is written to a log file at the service boundary. A refusal's `code` is read only to pick a type, through a `CloudRefusal`.
+- **An answer's body never reaches a message.** A body can echo what was sent, and a `CoreError` message is written to a log file at the service boundary. A refusal's `code` reaches no message either, and it is read to pick a type or to hand the refusal back as an answer.
+- **A refusal a call names under `answers` keeps its body.** `request()` matches its `code` off a `response.clone()` and returns the `Response`, so the service still has the body to parse, see [`cloud-projects.md`](./cloud-projects.md#a-refusal-that-is-an-answer).
 - **The token lives in memory and nowhere else.** It arrives through `cloud.token`, `ELEK_IO_CLOUD_TOKEN` or a sign in. It is not part of `core.options`, which a host may log or hand around, and which could not forget it.
 - **A 401 forgets the token it was sent with.** Whatever the call that sent it, a 401 means the session is gone, so the calls after it carry none instead of being refused again. A 403 keeps the token, because it refuses one call rather than the session.
 - **A token is validated before it is kept.** `fetch` throws on a header value it cannot carry and quotes that value in its error, so `cloudTokenSchema` stops one at the door.

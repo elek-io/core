@@ -70,7 +70,7 @@ The counts are read off the answer's `details`. `codeOf` consumes the body to ma
 
 Core reads a refusal's code from `code` on every route, which is Better Auth's key. The owner decided elek.io Cloud answers `{ code, message, detail? }` under `/management/v1` too. Better Auth's own routes carry their context under `details`, which is where the refused move down's counts sit.
 
-Reading `error` beside `code` was rejected, because two keys for one meaning would hold on both sides for good. The code is read only to pick a type and never reaches a message, see [`cloud.md`](./cloud.md#invariants).
+Reading `error` beside `code` was rejected, because two keys for one meaning would hold on both sides for good. The code is read to pick a type or to match an answer, it reaches no message either way, see [`cloud.md`](./cloud.md#invariants).
 
 ## When to call again
 
