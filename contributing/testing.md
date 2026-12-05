@@ -4,16 +4,20 @@ Run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm 
 
 The suite is integration heavy. Most service tests create real Projects, which means real git repositories. A full run spawns several thousand git subprocesses and writes tens of thousands of small files.
 
-Each test file writes to its own fresh data directory, `~/elek.io-test/worker-<poolId>-<uuid>` by default, see the parallel test files section below. This profile dominates how fast the suite runs on a given machine and explains the CI choices below.
+Each test file writes to its own fresh data directory, `~/elek.io-test/worker-<poolId>-<runId>-<fileId>` by default, see the parallel test files section below. This profile dominates how fast the suite runs on a given machine and explains the CI choices below.
 
 ## Coverage under-reports two areas
 
-`pnpm coverage` measures what runs inside the vitest worker. Two parts of Core do not, so their numbers are far lower than what the suite actually exercises:
+`pnpm coverage` measures what runs inside the vitest worker. Two parts of Core run outside it, so their numbers understate what the suite exercises:
 
-- **The Astro loaders.** The Astro suites write a content config that imports [`src/index.astro.ts`](../src/index.astro.ts) by absolute path, and `sync()` loads it through Astro's own vite pipeline. v8 attributes nothing back to the source file, so [`src/astro/loaders.ts`](../src/astro/loaders.ts) reads around 12% while six suites drive it end to end.
+- **The Astro loaders.** The Astro suites write a content config that imports [`src/index.astro.ts`](../src/index.astro.ts) by absolute path, and `sync()` loads it through Astro's own vite pipeline. v8 attributes nothing back to the source file, so everything seven suites drive end to end counts for nothing in what [`src/astro/loaders.ts`](../src/astro/loaders.ts) reports.
 - **The CLI.** [`src/index.cli.test.ts`](../src/index.cli.test.ts) spawns the built binary, which is the point: it is the only thing that proves a consumer install starts. A spawned process is not instrumented either, so the action modules look thinner than they are.
 
 Do not close those gaps by unit-testing the same behavior in process. A test that reaches for the loader's internals to make a number move proves less than the sync-based test next to it. Add a test there when the behavior is worth proving, and accept the reported number.
+
+The exception is behavior a sync cannot show:
+
+- Which logger a line takes, and at which level. A build writes Core's logger and Astro's to the same console, so only a test that hands the loader its own `LoaderContext` can tell the two apart. The logger tests of [`src/astro/loaders.test.ts`](../src/astro/loaders.test.ts) run in process for that reason, not to move a number.
 
 What a loader test can reach differs from what it cannot. `sync()` calls `load()` once, with no watcher, so anything on the dev reload path is out of reach from a test, see the hand-verified list below.
 
@@ -57,12 +61,97 @@ Tests should reproduce the environment users actually have, and an artificial fi
 
 ## Timeouts
 
-The vitest `testTimeout` is raised to 15s in [`vitest.config.ts`](../vitest.config.ts) because git-heavy tests that finish in ~3s on the fast runners need 7s or more on Windows and Intel macOS. Parallel test files add CPU contention between workers on the 3 to 4 core CI runners, which is another reason the value stays generous.
+Every budget is a measured duration times one multiple. [`vitest.config.ts`](../vitest.config.ts) reads both of its budgets from [`src/test/budgets.ts`](../src/test/budgets.ts), which holds the measurements they come from.
 
-Overrides for heavier work:
+| Budget | Bounds | Measured | Times 3 |
+| --- | --- | --- | --- |
+| `testTimeout` | every test | 55,872ms, the slowest single test | 167,616ms |
+| `hookTimeout` | every hook | 78,796ms, the slowest fixture hook | 236,388ms |
+| `timeout-minutes` in [`ci.yml`](../.github/workflows/ci.yml) and [`cd.yml`](../.github/workflows/cd.yml) | a whole job running the suite | 889s, the slowest job | 45 minutes |
 
-- Individual tests known to be heavier (full Project lifecycles) override it with 30s or more.
-- Hooks are not covered by `testTimeout`. They run under vitest's own 10s `hookTimeout`, so a `beforeAll` that clones a remote passes its own timeout, 60s like the provisioning suites, or it times out on Windows first.
+All three come from one measured set, the five `windows-2025` jobs of 2026-10-23, whose suite durations ran from 529s to 710s. The set is windows-only.
+
+- The slowest test is the one in `ReleaseService.remote.test.ts` that refuses a Release whose draft is behind the remote draft.
+- The slowest hook is read as the whole duration of `logSweep.test.ts`, which holds one `beforeAll` and no other hook. Each of its 19 tests stayed below the 300ms the reporter prints a duration for, so the hook is all but the whole file.
+- The multiple is 3, the smallest whole number above the run to run spread of a single test on that runner. Of the 306 tests those jobs timed at least twice, the slowest run of one test was 1.5x its own fastest at the median and 2.2x at the 90th percentile, with one test at 9.3x.
+
+### Which runner is slowest varies, and the budgets only go up
+
+No platform is reliably the slowest. The verification runs of the same day put `macos-15-intel` at 937s against `windows-2025`'s 474s on one commit, so the windows-only set is a floor rather than a worst case. The 900s cap in force before would have killed that 937s job.
+
+Three things follow, and the last is a rule to follow rather than an observation:
+
+- A budget rises as the suite gains tests, because every measurement is of a suite that had fewer of them than the next one will.
+- 45 minutes clears the 937s job at 2.88x rather than the stated 3x. That is the margin the current constants buy, not a smaller multiple.
+- **A slower run does not move a constant on the spot.** It supersedes it at the next re-measurement, when the whole set is taken again from a green run. Moving one number per red run chases noise and leaves the four budgets measured on four different days.
+
+### The hook budget is paid once per test
+
+A hook budget is per call and a `beforeEach` runs once per test, so the job cap no longer bounds the suite's worst single failure. One stuck hook can exhaust it instead of failing on a named test.
+
+Measured on the widest `beforeEach` in `src/`, the git-doing one at `uniqueFieldEnforcement.test.ts:101`, over the 11 tests of its describe:
+
+- 11 times 236,388ms, plus the 99s of steps before vitest starts, is 2,699,268ms against the 2,700,000ms cap.
+- So the margin is 732ms. The same stuck hook cost 1m50s before the budgets were raised.
+
+### No test and no hook carries a budget of its own
+
+Each global bounds the slowest thing of its kind, so nothing in `src/` needs a budget of its own and the 176 that existed were dropped. [`timeout-budgets.test.ts`](../src/timeout-budgets.test.ts) fails on a new one, and also keeps the config and the job caps on the measured numbers. What it rejects:
+
+- A budget under the global for its kind, in either form vitest takes it, a trailing argument or a `{ timeout }` option.
+- A budget no check can read, such as `30 * 1000` or a named constant, since a sweep cannot compare it against the global.
+- A `testTimeout` or `hookTimeout` in [`vitest.config.ts`](../vitest.config.ts) that is not the measured one, which would otherwise leave the sweep comparing against a default the suite does not run on.
+- A `timeout-minutes` other than the derived one on either job that runs the suite, read from that job's own block rather than the first cap in the file.
+
+A per-call budget below the global caps the heaviest work in a file tighter than the suite caps everything around it, which is what took single tests and hooks down on the slow runners:
+
+- The 10s cap on the heaviest test of `index.cli.test.ts` failed on `macos-15-intel` seven times, against the 15s the suite gave every other test.
+- The LFS clone in `Lfs.test.ts` passed at 9.8s on the 15s default and was killed at 15.0s on the next run, while its annotated sibling at 18.6s passed.
+- Eleven budgets died over the five jobs of 2026-10-23, five of them hooks on vitest's own 10s default, which the config never raised.
+
+When a measurement shows a test or a hook needs more, raise the global rather than that one call. Take the slowest of the four runners, put the number in [`src/test/budgets.ts`](../src/test/budgets.ts), and state it in the table above with its date.
+
+`pnpm pack --dry-run` spawns the package manager in the `beforeAll` of every test that needs the list of files a publish ships:
+
+- [`published-docs.test.ts`](../src/published-docs.test.ts), for the pages an installed package resolves.
+- [`reference.test.ts`](../src/api/reference.test.ts), for the bundle the reference page runs on and the notice of its license.
+
+Packing runs `prepack` and `prepare`, so adding either turns both hooks into a full build on all four platforms, and whatever it writes to stdout lands in the JSON those tests parse.
+
+### How a cleanup step is bounded
+
+A cleanup step that never finishes used to cost the whole hook budget and name nothing. A test's Core stopped inside its cleanup on Windows, and 236,388ms later the failure pointed at the `onTestFinished` of `createTmpCore` rather than at the step inside it. Which step it was could not be read off anything the run left behind.
+
+So every step of a cleanup is bounded, and none of the bounds is a test's or a hook's own:
+
+| Bound | Bounds | Where |
+| --- | --- | --- |
+| `TEARDOWN_BOUND_MS`, 5,000ms | one step of `dispose()`, and the logger's own flush | [`src/util/teardown.ts`](../src/util/teardown.ts) |
+| `cleanupTimeoutMs`, 1,512ms | removing a test Core's data directory | [`src/test/budgets.ts`](../src/test/budgets.ts) |
+| `hungTeardownMs`, 15,000ms | how long a test waits for a bounded teardown before reading it as hung | [`src/test/budgets.ts`](../src/test/budgets.ts) |
+
+- Core bounds its own three steps. A stalled one is named in what `dispose()` hands back and in a `warn` record, except the logger, whose stream has ended by the time it is known.
+- `cleanUpTmpCore` in [`src/test/util.ts`](../src/test/util.ts) bounds the step left to it and throws naming every step that stalled, so a step that stops coming back says which one it is in seconds.
+- The removal retries, through `removeTree` in [`src/test/sweep.ts`](../src/test/sweep.ts), and so does the one [`tmpDirPath`](../src/test/util.ts) registers. On `windows-2025` on 2026-11-02 one cleanup failed with `ENOTEMPTY` on the `rmdir` of its own `logs`, right after the logger closed. What held the directory that once was never recorded, which is why nothing reads the error here either.
+- The bound caps the whole step, the retries included, so retries outlasting it read as a stall and name the data directory.
+- The cleanup budget is measured like the others, 504ms times the multiple. Nothing in CI reports a cleanup duration, so that measurement is a Linux one scaled to the slowest runner rather than the windows-only set, see [`budgets.ts`](../src/test/budgets.ts).
+- [`timeout-budgets.test.ts`](../src/timeout-budgets.test.ts) holds what cannot drift: the whole cleanup stays inside the hook budget, a test waits longer than Core does, and this doc states every number.
+- A cleanup that is only slow fails nothing, and neither does one whose directory is held. [`cleanup.test.ts`](../src/test/cleanup.test.ts) drives each step into never finishing, a step into taking a third of its bound, and two writers putting a log file back for a sixth of it. Each is a fraction rather than a hair under the bound, so no jitter on a slow runner reads slow as stalled.
+
+### A wait inside a test carries a measured bound too
+
+`vi.waitFor` defaults to 1,000ms, which is neither global and under both, so a call taking the default bounds what it waits for by a number nobody here measured. A call passes its own bound instead.
+
+| Bound | Bounds | Where |
+| --- | --- | --- |
+| `slowestLogDrainMs`, 399ms | one log record reaching the file a test reads it from | [`src/test/budgets.ts`](../src/test/budgets.ts) |
+| `logDrainTimeoutMs`, 1,197ms | the wait for that drain in [`logHostVersion.test.ts`](../src/service/logHostVersion.test.ts) | [`src/test/budgets.ts`](../src/test/budgets.ts) |
+
+- The drain is measured like the cleanup, on Linux and scaled to the slowest runner, because nothing in CI reports it either. Four runs of 25 rounds on 2026-11-24 put it at 18.8ms at its slowest and at 4ms or less at each run's median.
+- [`cleanup.test.ts`](../src/test/cleanup.test.ts) waits `hungTeardownMs` for the record of a stalled teardown, and [`loaders.test.ts`](../src/astro/loaders.test.ts) 10,000ms for an Astro loader to reload.
+- [`timeout-budgets.test.ts`](../src/timeout-budgets.test.ts) reads a `vi.waitFor` as `vi` and leaves its bound alone, because the bound is neither a test's nor a hook's, so no check compares it against a global.
+
+### A timed out test leaks into its own file only
 
 When a test times out, vitest cannot abort its still-running async work, so leftover Projects can leak into later tests. Since every test file has its own data directory, that leak is confined to the file that timed out and cannot break other files. Generous timeouts still protect against the within-file cascade.
 
@@ -75,20 +164,108 @@ The shared test Core in [`src/test/setup.ts`](../src/test/setup.ts) logs at `deb
 - The Astro suites write Astro's own output past vitest's console capture, so it still prints.
 - Run by an AI agent, vitest picks its `agent` reporter, which hides passing files whatever the config says. Unset `AI_AGENT` and `CLAUDECODE` to see what CI prints.
 
+## Git run from a test
+
+A test that runs git itself, rather than through Core, passes `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS` wherever that git can ask for a credential, the way every invocation of Core's own carries both, see [`git-credentials.md`](./git-credentials.md#no-prompt-and-no-askpass). That is `git credential` and anything reaching a remote that authenticates.
+
+- Prompts off alone does not bound such a call, because an askpass reached through `SSH_ASKPASS` or `core.askPass` still runs and may answer nothing for as long as it likes. [`workerSetup.ts`](../src/test/workerSetup.ts) clears no environment variable, so a developer's `SSH_ASKPASS` reaches every test.
+- A test that needs an askpass of its own, such as the control call below, leaves `GIT_ASKPASS` unset instead, and then that askpass has to exit by itself.
+- git skips its credential machinery for a local path, so the bare remotes the rest of the suite runs against never prompt.
+- Committing with git directly needs an identity of its own too, see [parallel test files](#parallel-test-files) below.
+
+Without prompts off, git falls back to a terminal prompt whenever an askpass answers nothing, and it reads that prompt from the terminal rather than from the stdin the test wrote. Measured with `git credential fill` and an askpass that exits without answering, on Linux on 2026-10-27:
+
+| The call | git |
+| --- | --- |
+| prompts on, under a pty | printed `Username for ...` and was still waiting when the probe killed it 8 seconds later |
+| prompts on, no terminal attached | failed in 26ms to 28ms with `could not read Username ...: No such device or address` |
+| prompts off | failed in 26ms to 31ms with `could not read Username ...: terminal prompts disabled`, after running the askpass |
+
+An askpass that never answers is not bounded by prompts off at all. Measured the same way on Linux on 2026-10-28, with an askpass that sleeps:
+
+| The call | git |
+| --- | --- |
+| prompts off, the askpass in `SSH_ASKPASS` or `core.askPass` | was still waiting when the probe killed it 8 seconds later, with or without `DISPLAY` and `SSH_ASKPASS_REQUIRE` |
+| prompts off and an empty `GIT_ASKPASS` | failed in 3ms to 5ms with `could not read Username ...: terminal prompts disabled`, running neither askpass |
+
+So a prompt only hangs a test where the runner attaches a terminal, which fits the one timeout such a call has had: on `windows-2025` on 2026-10-21, where the other three platforms passed the same head. What it waited for that once was never recorded, and the timeout took the cleanup with it, the directory git ran in stayed busy and its removal failed with `EBUSY: resource busy or locked, rmdir`.
+
+[`gitCredentialRelay.test.ts`](../src/util/gitCredentialRelay.test.ts) makes that call without Core's environment, as the control for an askpass running at all, and asserts it with an askpass that answers and with one that fails:
+
+- An askpass that answers still runs, which is what the control is there for.
+- One that fails ends the call with git's reason, inside the slowest test printed beside it on that runner, 3,061ms, times the margin in [`budgets.ts`](../src/test/budgets.ts). That ceiling is no per-call budget, which [`timeout-budgets.test.ts`](../src/timeout-budgets.test.ts) keeps on the measured globals, but the line between a call that ran and one that waited.
+- A failing control call puts git's own stderr into the assertion's message, so the next one says what git was waiting for.
+
+## A time Core read from the clock
+
+A test never compares a time Core took from the clock against a reading of its own within a tolerance. The gap between the two is whatever the machine gives, and a tolerance is sized on the machine that wrote it.
+
+A duration a test measures between two readings of its own and holds against a budget, as [`cleanup.test.ts`](../src/test/cleanup.test.ts) and [`gitCredentialRelay.test.ts`](../src/util/gitCredentialRelay.test.ts) do, reads no time Core took, so this rule leaves it alone.
+
+Two shapes, both in [`util.ts`](../src/test/util.ts):
+
+| Shape | Asserts | How |
+| --- | --- | --- |
+| `expectTimestampBetween` | a timestamp Core wrote, such as a `created` or an `updated` | read the clock before and after the call, and assert the timestamp lies in that window |
+| `freezeClock` | a number Core builds from two readings of its own, such as the seconds a 429's `Retry-After` leaves | pin `Date.now()` from the call to the end of the test, so both readings are one moment. `new Date()`, and so `datetime()`, does not read it, which is why a `created` or an `updated` takes `expectTimestampBetween` |
+
+Neither shape waits, so a slow runner costs nothing:
+
+- A window widens with the call it brackets, so a timestamp written inside it is in range however long the git work around it took.
+- A frozen clock takes the machine out of the arithmetic. `refusalOf` in [`cloud.ts`](../src/util/cloud.ts) reads the clock once for the deadline and once for the message, so the message says 119 seconds when a second passes between the two lines, and 121 when the wall clock steps back.
+
+What the tolerances before them took to fail:
+
+| The assertion | Failed on |
+| --- | --- |
+| a `created` against a reading taken at assertion time, within 5 seconds | 7 seconds between the two, on `windows-2025` on 2026-10-21, in a job whose suite took over 10 minutes. A 6 second stall after the call reproduces it anywhere |
+| the 429 message saying 120 seconds | 1.2 seconds between the two clock reads of `refusalOf`, which makes it say 119 |
+
 ## Parallel test files
 
 Test files run in parallel, one file per vitest worker. This works because no state is shared between files:
 
-- [`src/test/workerSetup.ts`](../src/test/workerSetup.ts) is a vitest setup file. It runs in the worker process before each test file and its imports, and points `ELEK_IO_DATA_DIR` at a fresh directory, `~/elek.io-test/worker-<poolId>-<uuid>`.
+- [`src/test/workerSetup.ts`](../src/test/workerSetup.ts) is a vitest setup file. It runs in the worker process before each test file and its imports, and points `ELEK_IO_DATA_DIR` at a fresh directory, `~/elek.io-test/worker-<poolId>-<runId>-<fileId>`.
   - Every Core the file constructs without an explicit `dataDir` resolves it, including CLI subprocesses (they inherit the worker's env) and the Astro loader (it runs in-process).
   - A developer-set `ELEK_IO_DATA_DIR` is respected as the base the worker directories nest beneath, so the whole suite can still be redirected.
 - Because the directory is unique per file, counts start at zero and tests may assert absolute totals. No reset step is needed between files.
 - The directories live under the home directory on purpose. Using the OS temp dir would put them on tmpfs on Linux, an artificial speedup of the git-bound workload that the Dev Drive decision above already rejected. Side effect of the layout: the suite no longer touches a real `~/elek.io` at all.
-- [`src/test/globalSetup.ts`](../src/test/globalSetup.ts) runs once in the main process and sweeps `worker-*` directories left by previous runs. It removes only that prefix, so a developer-pointed `ELEK_IO_DATA_DIR` keeps its unrelated contents.
+- [`src/test/globalSetup.ts`](../src/test/globalSetup.ts) runs once in the main process, names the run, and sweeps the `worker-*` directories of runs that are gone, and their `.elek.io-*` directories in the repository root. In the base it removes only that prefix, so a developer-pointed `ELEK_IO_DATA_DIR` keeps its unrelated contents.
   - Directories of the current run are left in place for debugging and swept at the next start. Long watch sessions accumulate them across reruns, they are mostly empty because test files destroy their Projects.
-- Tests that bind the local API use `testApiPort` from [`src/test/setup.ts`](../src/test/setup.ts), which is `31310 + poolId`, so concurrent workers never contend for a port. 31310 stays the documented product default.
-- `workerSetup.ts` also points `GIT_CONFIG_GLOBAL` at an empty file, so git ignores the developer's global config. CI runners carry no global identity, and one on a developer's machine once let a raw `git commit` in a test pass locally that would have failed in CI. A test that commits with git directly passes its own identity through `-c user.name=` and `-c user.email=`.
+- Tests that bind the local API take a port from `freePort()` in [`src/test/worker.ts`](../src/test/worker.ts) rather than deriving one from the worker slot. 31310 stays the documented product default and nothing in the suite binds it.
+- `workerSetup.ts` also points `GIT_CONFIG_GLOBAL` at an empty file inside the worker's own data directory, so git ignores the developer's global config. CI runners carry no global identity, and one on a developer's machine once let a raw `git commit` in a test pass locally that would have failed in CI.
+  - A test that commits with git directly passes its own identity through `-c user.name=` and `-c user.email=`.
 - All of this relies on the vitest `forks` pool (the default), where each test file gets its own process and env. Switching to the `threads` pool would break the per-file env derivation and the `vi.stubEnv` based tests.
+
+### Two runs in one checkout
+
+Two runs may overlap, so every path either of them writes carries the run that wrote it, except a path under the OS temp directory, which is unique per call instead. [`globalSetup.ts`](../src/test/globalSetup.ts) names the run and puts the name in `ELEK_IO_TEST_RUN_ID`, which the workers and everything they spawn inherit. It is the suite's own variable, not one Core reads.
+
+| What | Where | Named |
+| --- | --- | --- |
+| A test file's data directory | `<base>/worker-<poolId>-<runId>-<fileId>` | Per run and per file |
+| The CLI tests' output | `.elek.io-<runId>` in the repository root | Per run |
+| The Node entry test's relative data directory | `.elek.io-node-test-<runId>` in the repository root | Per run |
+| The empty git config | Inside the test file's own data directory | Per run and per file |
+| A path under the OS temp directory | `uuid()` in the name, or `mkdtemp` | Per call |
+
+- A run id is `r<pid>-<12 hex>`. The pid says whether the run still exists, and the random part makes a recycled pid a different run, so a leftover naming this run's own pid is swept rather than adopted.
+- The two directories in the repository root cannot move under the base. The generated client imports `@elek-io/core`, which resolves only by Node self-reference from inside the checkout.
+- Both `.gitignore` and the `ignorePatterns` of [`.oxlintrc.json`](../.oxlintrc.json) carry `.elek.io-*`, so a leftover of a crashed run breaks neither `git status` nor a check. [`ignoreLists.test.ts`](../src/test/ignoreLists.test.ts) plants a file in both directories and fails when either list stops covering them.
+- A fixed path under the OS temp directory would be shared by every run on the machine. [`tmpPaths.test.ts`](../src/test/tmpPaths.test.ts) reads the test sources and fails on a new one.
+- [`concurrentRuns.test.ts`](../src/test/concurrentRuns.test.ts) starts two real runs of [`collisions.test.ts`](../src/test/collisions.test.ts) at once, over all four shared resources, and plants the leftovers whose fate the run starts have to get right.
+
+### What a run start may remove
+
+The sweep in [`src/test/sweep.ts`](../src/test/sweep.ts) exists for the run that crashed before its cleanup, so it has to tell a crashed run from one that is still working:
+
+- A directory of this run stays, and so does one whose pid is still there.
+- Only `ESRCH` means gone. `EPERM` means the process exists and belongs to somebody else, so a filter reading every throw as dead would sweep a live run.
+- A test that means a run that is gone takes its pid from `gonePid()`, which probes until `ESRCH` answers for one. A number written into a test is an attainable pid on a machine that has been up a while, and the leftover then reads as a live run's.
+- A directory whose pid reads as alive but which has not been written to for the job cap times the budget multiple is removed anyway, so a recycled pid cannot make the base grow without bound.
+- A removal is retried, through `fs.rm`'s own `maxRetries` because `Fs.remove` takes no options. Which error a held file raises differs per platform, so nothing reads it.
+- Another run's directory that resists removal is reported in one line and left behind, within half a second, so the worst case is one leaked directory rather than a run that stalls before its first test. A failure on this run's own directories stays fatal.
+- That line carries the directory and what the removal said went wrong, the deadline included, because a permission problem and a process holding the directory send a maintainer to different places.
 
 ### One Astro suite per test file
 
@@ -100,6 +277,7 @@ Every `sync()` builds a full Astro pipeline inside the worker process, and the m
 - [`.config`](../src/index.astro.config.test.ts)
 - [`.collections`](../src/index.astro.collections.test.ts)
 - [`.assets`](../src/index.astro.assets.test.ts)
+- [`.components`](../src/index.astro.components.test.ts)
 
 Add a new file rather than a sixth sync to an existing one. The `.integration` file sits at four syncs and is the one that hit the wall, a fifth sync in it exhausts the heap again.
 
@@ -129,8 +307,9 @@ The suite's usual remotes are bare repositories on the local filesystem, and git
 - [`src/test/gitHost.ts`](../src/test/gitHost.ts) is a git host over plain HTTP. It serves git's smart HTTP protocol and the Git LFS batch API behind basic auth. git and git-lfs reach it as a forward proxy through `http_proxy`, so any host name works without DNS or TLS.
   - It runs `upload-pack` and `receive-pack` with `--stateless-rpc` itself rather than `git http-backend`, which MinGit, dugite's git on Windows, does not ship. Through `http-backend` every request on Windows answered 500.
 - [`src/test/cloudGit.ts`](../src/test/cloudGit.ts) models elek.io Cloud's two git endpoints. The fake Cloud answers from it, and the git host asks it which token reaches which repository.
-- [`src/test/credentialRecorder.ts`](../src/test/credentialRecorder.ts) stands in for the person's keychain and askpass, and records whether git asked them.
+- [`src/test/credentialRecorder.ts`](../src/test/credentialRecorder.ts) stands in for the person's keychain and askpass, and records whether git asked them. It writes two askpass programs, one that answers and one that fails, so a test can run the same call both ways.
   - Its global config starts with an empty helper. MinGit's system config sets Git Credential Manager, which would otherwise be asked ahead of the stand-in and refuses a plain HTTP host whose name holds `github`.
+  - Its config for a run without the keychain carries that empty helper and nothing else, rather than being an empty file, because git takes the empty value as a reset of every helper a config read before it added. So a call meant to reach the askpass alone cannot be answered by a helper the platform set.
 
 Real Projects are pushed and cloned on two host names, LFS objects included. [`gitCredentialRelay.test.ts`](../src/util/gitCredentialRelay.test.ts) drives the same helper through dugite's own `git credential fill`, which needs no HTTP at all.
 
@@ -156,13 +335,13 @@ Two more paths are left uncovered on purpose. Each is listed so the next person 
 
 Measurements below show the suite saturates early (4 workers are within 10% of 11), so raising the count buys nothing and lowering it only slows local runs. Do not add `maxWorkers` to `vitest.config.ts`, it would pin every machine to one value, and the `VITEST_MAX_WORKERS` env var overrides the config anyway.
 
-The one case for intervening: if CI data from the slow runners shows git-heavy tests nearing the 15s timeout under contention, first raise `testTimeout` (consistent with the generous-timeouts decision above), and only then cap workers via a `VITEST_MAX_WORKERS` env line in `ci.yml`, so the measure stays CI-specific.
+The one case for intervening: if CI data from the slow runners shows git-heavy tests nearing their measured budget under contention, first re-measure and raise the global budgets (consistent with the generous-timeouts decision above), and only then cap workers via a `VITEST_MAX_WORKERS` env line in `ci.yml`, so the measure stays CI-specific.
 
 ### Measurements
 
 Measured locally (Linux, 12 cores, 3 runs each): parallel 17.5s to 18.3s, serial via `--no-file-parallelism` 65.7s to 66.6s, a 3.7x speedup. Capped to `VITEST_MAX_WORKERS=4` the suite still finishes in 19.2s and at 2 workers in 34.4s, so the suite saturates early. Contention roughly doubled the slowest individual test durations (1.5s to 2.7s worst case).
 
-The CI gains are in the runner performance table above. The timeout held up on the slow runners: on Windows, the most contended platform, the summed per-test time rose 36% under parallelism and no test came near the 15s limit.
+The CI gains are in the runner performance table above. The timeout of the day held up on the slow runners: on Windows, the most contended platform, the summed per-test time rose 36% under parallelism and no test came near the 15s limit that was in force then.
 
 ## See also
 

@@ -50,7 +50,7 @@ Three things to know before writing a renderer:
 
 - **Astro's `render()` does not apply to an elek.io Entry.** It hands back the rendered HTML an entry carries with it, and the loaders store none, because a finished HTML string cannot keep the `entryReference` and `assetReference` nodes a page needs the UUIDs from.
   - Calling it anyway is not an error and produces nothing: `<Content />` renders empty, `headings` is `[]` and `remarkPluginFrontmatter` is `{}`, with no warning anywhere. Body content arrives on `entry.data` as a tree instead, and `mdastRender` is what turns it into markup.
-- **Three node types require an explicit override**, `html`, `assetReference` and `entryReference`. The other 21 have semantic HTML defaults you can keep or override.
+- **Three node types require an explicit override**, `html`, `assetReference` and `entryReference`. The other 21 have semantic HTML defaults that render every field their node carries, except the three in [what a default leaves to you](#what-a-default-leaves-to-you).
   - The type system surfaces the required keys because content editors can flip `features.rawHtml`, `features.assetReferences` and `features.entryReferences`, or extend `ofCollections`, on any field at any time.
   - Forcing a documented decision per key stops the renderer from silently no-opping when a new node type appears. Choosing `() => null` is a valid decision and documents "render nothing if this ever appears."
 - **JSX belongs in the template, not in the frontmatter.** That is a property of Astro rather than of `mdastRender`. The `---` fence of an `.astro` file is TypeScript, not TSX, so a handler written as `(node) => <em>{node.alt}</em>` up there is a parse error.
@@ -126,7 +126,9 @@ The three required handlers are ~20 lines for the typical case. Without the help
 
 ### Defaults and what you'll commonly override
 
-The defaults emit plain semantic HTML - no class names, no `rel`/`target`, no slug anchors, no syntax highlighting. The shape is `(node, children) => ...` for parents and `(node) => ...` for leaves. Each snippet below goes into the renderers object at the `mdastRender` call in the template, next to the three required handlers. Common override patterns:
+The defaults emit plain semantic HTML - no class names, no `rel`/`target`, no slug anchors, no syntax highlighting.
+
+A handler's shape is `(node, children, context) => ...` for a parent and `(node, context) => ...` for a leaf, and one that does not need the [context](#where-a-node-sits) leaves the parameter out. Each snippet below goes into the renderers object at the `mdastRender` call in the template, next to the three required handlers. Common override patterns:
 
 **Slug-id anchors on headings (table of contents).** `extractText` is exported from `@elek-io/core` and returns the concatenated plain text of an mdast node.
 
@@ -203,11 +205,154 @@ const footnotes: astroHTML.JSX.Element[] = [];
 )}
 ```
 
+An override replaces the default whole, so the way back to the reference is yours to re-add here, as is the `fn-` id if you want another scheme. No paragraph places a way back once `footnoteDefinition` is yours, so the collected section carries exactly the one you write.
+
 **Custom top-level wrap via `root`.** The default wraps the rendered blocks in a Fragment so `<article>{rendered}</article>` works at the call site. You can override `root` to do the wrapping at the renderer level instead - useful when the renderer is responsible for the whole article shell:
 
 ```typescript
 root: (_, children) => <article class="prose">{children}</article>,
 ```
+
+### What a default leaves to you
+
+Every default renders every field of its node except these three. Nothing else of a node is dropped, so an ordered list keeps the number it counts from and a task item keeps its checked state without you writing a handler.
+
+| Field | What the default does with it | Override to get |
+| --- | --- | --- |
+| `code.lang` | nothing, `<pre><code>` carries no class | the class name your highlighter reads, see `code` above |
+| `code.meta` | nothing, it is the option string of a highlighter Core does not ship | whatever your highlighter makes of it |
+| `footnoteDefinition.label` | nothing, the authored spelling of the identifier shows on the reference instead | it on the note as well |
+
+### Three placements the paragraph makes
+
+A parent's handler is given its children already rendered, so three placements are out of its reach. The `paragraph` default makes all three, because its [context](#where-a-node-sits) names the list item or the note it sits in:
+
+| What | Where it lands |
+| --- | --- |
+| The text of an item of a tight list | `<li>text</li>`, without the `<p>` a loose item keeps |
+| A task item's checkbox | inside a `<label>` that opens the item's text, on one line with it |
+| A footnote's way back | at the end of the note's last paragraph |
+
+```text
+<ul><li><label><input type="checkbox" checked disabled> Pay the rent</label></li></ul>
+<div id="fn-1"><p>The note. <a href="#fnref-1" aria-label="Back to content">↩</a></p></div>
+```
+
+- **A list is tight or loose as a whole**, which is what mdast records in `list.spread` and `listItem.spread`. The list is loose when its own `spread` is true, when any item's is, or when an item that carries none holds more than one block. Every item of a loose list keeps its `<p>`.
+- **Only a paragraph directly inside the item loses its `<p>`.** A quote in a tight item keeps the one around its own text.
+- **The `<label>` names the checkbox** with the item's text, which a screen reader reads once where that text is plain. A link, an image or a footnote marker in it keeps its own name inside the box's name, so a screen reader reaches that part a second time there. A nested list stays outside the label, and an item whose text is an image is named by that image's alt text.
+- **Three helpers answer the placements from a context**, so an override does not walk the tree: `isInTightListItem`, `taskItemChecked` and `footnoteWayBackIdentifier`, all exported from `@elek-io/core`.
+- **A `paragraph` override here needs `isInTightListItem` alone**, because the item takes the box back and the note the way back the moment `paragraph` is yours. The other two are for a binding of your own, see the [fallback recipe](#fallback-recipe-for-frameworks-without-an-official-wrapper).
+
+```typescript
+paragraph: (_, children, context) =>
+  isInTightListItem(context) ? <>{children}</> : <p>{children}</p>,
+```
+
+Where a paragraph cannot take one of them, the item and the note place it themselves:
+
+- An item whose first block is not a paragraph, or which holds no block at all, carries its checkbox before its first block. Its name goes on an `aria-label` there, which a screen reader reads beside the item's text, and an item with no text at all gets no name.
+- A note whose last block is a list or a code block lets the way back follow its blocks. A paragraph nested in that block never takes it.
+
+An override moves whatever it takes over, so none of the three ever lands twice or nowhere:
+
+- **An override of `paragraph` hands both back**, so the item places every checkbox and the note every way back, and your own paragraph loses neither. Core cannot see that your paragraph placed one, so a box or a way back of your own in there is a second one.
+- **An override of `listItem` keeps the checkbox of every item whose first block is a paragraph**, because the box sits inside that paragraph's text rather than in the `<li>` your handler writes. For an item whose first block is no paragraph, or which holds none, the item itself places the box, so your handler replaces the one that placed it and that box is yours to re-add.
+- **An override of `footnoteDefinition` takes the way back over whole**, its wording included, and no paragraph places one. That is how a site in another language replaces "Back to content" without touching `paragraph`:
+
+```typescript
+footnoteDefinition: (node, children) => (
+  <div id={`fn-${node.identifier}`}>
+    {children}
+    <a href={`#fnref-${node.identifier}`} aria-label="Zurück zum Text">
+      ↩
+    </a>
+  </div>
+),
+```
+
+### Where a default cannot reach
+
+One `astroDefaults` object serves every render, so footnote ids are built from the identifier alone. A default cannot take a prefix, because that would mean state in a shared object.
+
+- Two trees on one page claim the same `fn-` and `fnref-` ids, and an anchor then lands on whichever rendered first.
+- A note referenced twice repeats its reference id, so its way back lands on the first reference.
+
+Give both handlers one of your own:
+
+```typescript
+footnoteReference: (node) => (
+  <sup id={`${prefix}fnref-${node.identifier}`}>
+    <a href={`#${prefix}fn-${node.identifier}`}>
+      {node.label ?? node.identifier}
+    </a>
+  </sup>
+),
+footnoteDefinition: (node, children) => (
+  <div id={`${prefix}fn-${node.identifier}`}>
+    {children}
+    <a href={`#${prefix}fnref-${node.identifier}`} aria-label="Back to content">
+      ↩
+    </a>
+  </div>
+),
+```
+
+A `footnoteDefinition` of your own owns the way back, so the prefixed version above is the only one the page shows.
+
+### Where a node sits
+
+An mdast node does not carry its own position, and some of what a handler has to decide is only knowable from it. A table cell is the clear case: nothing on the cell says whether it heads a column, and the alignment of its column sits on the table.
+
+So every handler receives an `MdastNodeContext` as its last argument, exported from `@elek-io/core`:
+
+| Field | Holds |
+| --- | --- |
+| `index` | the node's position among its parent's children, 0 for the root |
+| `ancestors` | every ancestor, the root first and the direct parent last, so `ancestors.at(-1)` is the parent |
+
+Two things follow from that shape:
+
+- There is no `parent` field, because `ancestors.at(-1)` already is one.
+- The `ancestors` array is shared by a node's siblings. Read it, never write to it.
+
+A handler that does not need it declares fewer parameters, which is why every renderers object written before the context existed still compiles.
+
+### Tables
+
+A table's header is its first row, which is all mdast records. The defaults turn that into the markup a screen reader needs:
+
+```text
+<table>
+  <thead><tr><th scope="col">Field</th><th scope="col">Type</th></tr></thead>
+  <tbody><tr><td>slug</td><td>string</td></tr></tbody>
+</table>
+```
+
+- The first row's cells are `<th scope="col">`, every row below holds `<td>`, and an empty header cell stays a header cell.
+- `<thead>` and `<tbody>` wrap those rows, and neither is emitted empty. A table of one row is a header with no body.
+- A column's alignment arrives as `style="text-align:left|center|right"` on every cell of that column, header and body alike.
+- A column the markdown left unaligned gets no style at all, instead of a hard-coded left, so its body cells keep the start edge of the reading direction. Its header cell is centered, because that is what a user agent does with a `<th>` of its own accord, and only your CSS can change that.
+
+`table.align` sits on the table and the cell is what renders it, so two helpers exported from `@elek-io/core` answer a cell's two questions from its context. Both are what the defaults use:
+
+```typescript
+import { isTableHeaderCell, tableCellAlign } from '@elek-io/core';
+
+tableCell: (_, children, context) => {
+  const align = tableCellAlign(context); // 'left' | 'center' | 'right' | null
+  const style = align ? { textAlign: align } : undefined;
+  return isTableHeaderCell(context) ? (
+    <th scope="col" style={style}>{children}</th>
+  ) : (
+    <td style={style}>{children}</td>
+  );
+},
+```
+
+Both answer from a cell's context, so `isTableHeaderCell` is false for a row. A `tableRow` override that asks whether it is the header row reads `context.index === 0`.
+
+**A table has no caption**, because mdast has no caption node, so there is nothing for Core to render one from. That matters when you put a wide table in a horizontally scrolling box: the box is a scrollable region, and a region needs a name and keyboard reach of its own. Name it from whatever your page knows, the heading above the table for example, rather than expecting one in the tree.
 
 ### Reusable per-site renderer
 
@@ -248,36 +393,134 @@ Core does not ship this component itself - it would be a thin one-file wrapper, 
 
 If you're targeting a framework Core doesn't ship a wrapper for yet (React, Vue, Solid, SvelteKit and so on), use the framework-agnostic primitive directly. `mdastRender` and `MdastRenderersBase<T>` are exported from `@elek-io/core`.
 
-The primitive is the same typed fold the Astro binding wraps. `T` is your framework's element type, and you supply one handler per node type. Parents receive their already-rendered `children`, leaves receive just the node.
+The primitive is the same typed fold the Astro binding wraps. `T` is your framework's element type, and you supply one handler per node type. Parents receive their already-rendered `children`, leaves receive just the node, and both receive the [context](#where-a-node-sits) last.
 
 The example below uses React (`T = ReactNode`). For Vue bind `T = VNode`, for Solid `T = JSX.Element`. Only the element factory changes, the structure stays identical.
 
 ```tsx
-import { mdastRender, type MdastRenderersBase } from '@elek-io/core';
+import {
+  extractText,
+  footnoteWayBackIdentifier,
+  isInTightListItem,
+  isTableHeaderCell,
+  mdastRender,
+  tableCellAlign,
+  taskItemChecked,
+  type MdAstListItem,
+  type MdastRenderersBase,
+} from '@elek-io/core';
 import type { ReactNode } from 'react';
+
+// A task item's name where the item itself carries the box, which is where
+// no paragraph of it can: the text of its own blocks, a list directly inside
+// the item left out, whether its items are tasks naming a checkbox of their
+// own or plain items. Trimmed, so an item whose text is only whitespace gets
+// no name rather than a name of spaces.
+function taskItemName(node: MdAstListItem): string | undefined {
+  const ownBlocks = {
+    ...node,
+    children: node.children.filter((child) => child.type !== 'list'),
+  };
+  return extractText(ownBlocks).trim() || undefined;
+}
+
+// The way back from a footnote to the reference that names it
+function wayBack(identifier: string): ReactNode {
+  return (
+    <a href={`#fnref-${identifier}`} aria-label="Back to content">
+      ↩
+    </a>
+  );
+}
 
 const renderers: MdastRenderersBase<ReactNode> = {
   root: (_, children) => <>{children}</>,
-  paragraph: (_, children) => <p>{children}</p>,
+  // The three placements a parent cannot reach, each answered by the
+  // paragraph's context: a tight item's text, a task item's checkbox and the
+  // way back that ends a note's last paragraph
+  paragraph: (_, children, context) => {
+    const checked = taskItemChecked(context);
+    const identifier = footnoteWayBackIdentifier(context);
+    const content =
+      checked === null ? (
+        <>{children}</>
+      ) : (
+        <label>
+          <input type="checkbox" checked={checked} disabled readOnly />{' '}
+          {children}
+        </label>
+      );
+    const inner = (
+      <>
+        {content}
+        {identifier !== null && <> {wayBack(identifier)}</>}
+      </>
+    );
+    return isInTightListItem(context) ? inner : <p>{inner}</p>;
+  },
   heading: (node, children) => {
     const Tag = `h${node.depth}` as const;
     return <Tag>{children}</Tag>;
   },
   blockquote: (_, children) => <blockquote>{children}</blockquote>,
   list: (node, children) =>
-    node.ordered ? <ol>{children}</ol> : <ul>{children}</ul>,
-  listItem: (_, children) => <li>{children}</li>,
+    node.ordered ? (
+      // A start of 1 is what an <ol> counts from anyway
+      <ol start={node.start === 1 ? undefined : (node.start ?? undefined)}>
+        {children}
+      </ol>
+    ) : (
+      <ul>{children}</ul>
+    ),
+  listItem: (node, children) =>
+    // A checked of null is an ordinary item, true and false are a task. The
+    // item places the box only where its first block is no paragraph, since
+    // the paragraph above takes it inside the item's text otherwise
+    node.checked === null || node.children[0]?.type === 'paragraph' ? (
+      <li>{children}</li>
+    ) : (
+      <li>
+        <input
+          type="checkbox"
+          aria-label={taskItemName(node)}
+          checked={node.checked}
+          disabled
+          readOnly
+        />
+        {children}
+      </li>
+    ),
   code: (node) => (
     <pre>
       <code>{node.value}</code>
     </pre>
   ),
   thematicBreak: () => <hr />,
-  table: (_, children) => <table>{children}</table>,
+  table: (_, children) => (
+    <table>
+      {children.length > 0 && <thead>{children[0]}</thead>}
+      {children.length > 1 && <tbody>{children.slice(1)}</tbody>}
+    </table>
+  ),
   tableRow: (_, children) => <tr>{children}</tr>,
-  tableCell: (_, children) => <td>{children}</td>,
+  tableCell: (_, children, context) => {
+    const align = tableCellAlign(context);
+    const style = align ? { textAlign: align } : undefined;
+    return isTableHeaderCell(context) ? (
+      <th scope="col" style={style}>
+        {children}
+      </th>
+    ) : (
+      <td style={style}>{children}</td>
+    );
+  },
+  // The way back follows the blocks only where the note's last one is no
+  // paragraph, a list or a code block for one
   footnoteDefinition: (node, children) => (
-    <div id={`fn-${node.identifier}`}>{children}</div>
+    <div id={`fn-${node.identifier}`}>
+      {children}
+      {node.children.at(-1)?.type !== 'paragraph' && wayBack(node.identifier)}
+    </div>
   ),
   text: (node) => node.value,
   inlineCode: (node) => <code>{node.value}</code>,
@@ -294,7 +537,7 @@ const renderers: MdastRenderersBase<ReactNode> = {
   ),
   break: () => <br />,
   footnoteReference: (node) => (
-    <sup>
+    <sup id={`fnref-${node.identifier}`}>
       <a href={`#fn-${node.identifier}`}>{node.label ?? node.identifier}</a>
     </sup>
   ),
@@ -321,6 +564,7 @@ If you're building a reusable binding (what `@elek-io/core/astro` is) rather tha
 - Build a `Pick<MdastRenderersBase<T>, DefaultedRendererKey>` of safe defaults.
 - Expose `FrameworkRenderers<T>` as the consumer-facing override shape.
 - Merge `{ ...defaults, ...overrides }` before calling `mdastRender`.
+- Hand the two placements on where a consumer's own handler takes them over, which is what the Astro binding does while merging: a `paragraph` of theirs leaves the checkbox to `listItem` and the way back to `footnoteDefinition`, and a `footnoteDefinition` of theirs owns the way back alone.
 
 `REQUIRED_RENDERER_KEYS` names the three keys (`html`, `assetReference`, `entryReference`) that stay required because no default is safe for them. All four are exported from `@elek-io/core`.
 

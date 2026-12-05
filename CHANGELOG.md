@@ -1,5 +1,441 @@
 # @elek-io/core
 
+## 0.29.0
+
+### Minor Changes
+
+- 4cde53e: **Every Collection names the field definition whose Value titles its Entries**, in the new required `entryTitleFieldDefinitionId`. Until now every app guessed, usually by taking the first field that held text, so two apps could name the same Entry differently, and reordering a Collection's fields could rename every Entry in it.
+  
+  ```typescript
+  const nameFieldDefinitionId = uuid();
+  
+  await core.collections.create({
+    projectId: project.id,
+    icon: 'package',
+    name: {
+      singular: { en: 'Product' },
+      plural: { en: 'Products' },
+    },
+    slug: { singular: 'product', plural: 'products' },
+    description: { en: 'The products we offer' },
+    entryTitleFieldDefinitionId: nameFieldDefinitionId,
+    fieldDefinitions: [
+      { id: nameFieldDefinitionId, slug: 'name', fieldType: 'text' /* ... */ },
+    ],
+  });
+  ```
+  
+  What it accepts:
+  
+  - One of that Collection's own field definitions, at the top level or inside a group. A group's own id is not one, and neither is a field definition of a Component, which is shared between Collections.
+  - A one-line field type only: `text`, `email`, `url`, `ipv4`, `date`, `time`, `datetime`, `telephone`, `slug`, `select`. `entryTitleFieldTypeSchema` parses that list and `EntryTitleFieldType` is its type, so an app offers exactly those. `textarea` is not one of them.
+  - `create` and `update` both require it, so a Collection needs at least one one-line field definition. Either call throws `BadRequest` and writes nothing when the id is missing or names something that cannot title an Entry.
+  - An update that removes the named field definition, or changes it to a type that cannot title an Entry, is refused unless the same call names another one.
+  
+  **An older Project has to add the key to every `collection.json` by hand.** There is no migration, and nothing is loud until a Collection is read. `projects.read()` still opens the Project, `collections.count()` still counts the Collection, and `collections.list()` answers it in `total` while leaving it out of `list`, so it drops out of a list with no error. Its Entries still list and read. `collections.read()` throws `Internal`, as it does for any `collection.json` Core cannot parse, and `projects.upgrade()` refuses the whole Project with `BadRequest`. Pick a one-line field definition of that Collection and add its `id`:
+  
+  ```diff
+     "icon": "home",
+  +  "entryTitleFieldDefinitionId": "<the id of one of its one-line field definitions>",
+     "fieldDefinitions": [
+  ```
+  
+  A Collection with no one-line field definition at all, such as one holding only `markdown` and `asset` fields, has nothing to pick. Add a one-line field definition to its `fieldDefinitions` too and name that one. Its Entries hold no Value for it until each is updated, so there is nothing to read as their title yet.
+  
+  A read at a `commitHash` an older Core wrote keeps failing after the edit, because the Project's history still holds the file without the key.
+  
+  See `docs/fields.md`.
+- 30ab591: **Three of Core's own dependencies moved:**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/node-server`          | 2.1.6   | 2.1.11  |
+  | `@scalar/hono-api-reference` | 0.12.18 | 0.12.25 |
+  | `hono`                       | 4.13.17 | 4.13.22 |
+  
+  Six packages they bring moved with them: `@scalar/client-side-rendering` 0.4.17 to 0.4.24, `@scalar/helpers` 0.17.0 to 0.20.0, `@scalar/schemas` 0.16.1 to 0.20.1, `@scalar/types` 0.27.0 to 0.32.1, `@scalar/validation` 0.6.7 to 0.6.9 and `nanoid` 5.1.16 to 6.0.2.
+  
+  These moves add, remove or rename no export of any entry point and change no public type. Apart from the order members are printed in, which two builds of one source differ on anyway, they leave the declarations of all four entries as they were. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+  
+  **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.84.0 instead of 1.77.0. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
+  
+  - The moves leave the HTML Core serves and the OpenAPI document behind it byte for byte as they were, and the page still lists the same 15 content routes.
+  - The bundle is 4.68 MB instead of 4.93 MB, because Scalar highlights a code block in a description with its own highlighter rather than bundling highlight.js for it.
+  - The version of the API description is shown as it is written, so Core's `0.1.0` reads `0.1.0` where it read `v0.1.0`.
+  - Scalar redesigned the cards the request example and the example responses sit in, so the page's markup moved. Nothing else it displays did.
+  
+  **The fixes in the five hono and five node-server releases are in paths the local API does not take.** Its 15 content routes are all `GET`. Fourteen of them validate a path parameter or a query string, and the fifteenth takes no input at all. None of them reads a JSON or form body, the API calls neither `mount()` nor `serveStatic()`, and it asks for no WebSocket upgrade.
+  
+  One of them does reach it. From `@hono/node-server` 2.1.8 on, a response whose reader has disconnected is canceled rather than read to the end.
+  
+  The git Core develops and tests against moved too, to the one dugite 3.3.3 bundles, which is git 2.56.1 and Git LFS 3.8.1. The `dugite` peer range is unchanged, so the version a consumer installs still decides which git runs.
+- 06994d0: **Core refuses every write and every synchronization while a Project is off its `draft` branch.** `draft` is where every change is committed, and a Project that sits on `main` used to take edits and commit them there. The next `synchronize()` then pushed those unreleased edits to the remote's `main`, the released branch, and the next Release was refused because `draft` lacked them. Only raw git got such a Project back.
+  
+  Off `draft`, each of these throws `PreconditionFailed` before anything is written, with the branch in its message:
+  
+  - Every content `create()`, `update()` and `delete()` of Collections, Components, Entries and Assets, and `projects.update()`.
+  - `projects.synchronize()`, so no unreleased edit reaches the remote.
+  - `projects.upgrade()`, which refuses at its start and then migrates every file on an `upgrade/core-*` branch of its own, as before. Only the upgrade's own writes reach that branch, so a write started beside a running upgrade is refused as well.
+  - `releases.prepare()`, `releases.create()` and `releases.createPreview()`, which already refused there.
+  
+  **One new `CoreErrorReason`, `not_on_draft`**, carried by every one of those refusals, so an app maps that state to a sentence of its own rather than reading a message. Code that maps `CoreErrorReason` exhaustively has one more value to answer. A detached `HEAD`, which has no branch to name, says so instead.
+  
+  `projects.branches.switch()` is deliberately not guarded, because it is what gets a Project back to `draft`, and neither is `projects.delete()` or `setRemoteOriginUrl()`. `projects.create()` and `clone()` leave a Project on `draft` as they did, and a Project on `draft` edits, synchronizes, upgrades and releases exactly as before.
+  
+  See `docs/git-and-sync.md`.
+
+## 0.28.0
+
+### Minor Changes
+
+- 9a30587: **Every listed Release says who made it and what it moved in the version.** Each item of `core.releases.list()` carries an `author` of `{ name, email }`, read from the commit its tag points at, and a `bump` of `major`, `minor` or `patch`, read off its version against the full Release before it. A preview carries the bump of the Release it targets, so `1.1.0-preview.3` after `1.0.0` is `minor`, and a Project's first Release is read against the version `core.projects.create()` writes. The `bump` is `null` instead only where a Release targets the version it is read against, after a full Release of the same version or for a first Release or preview at `0.0.1`, and Core makes neither. Every field the call answered before stays as it was, and it still reads the Project's git tags and nothing else, so listing costs the same whatever the Releases changed.
+  
+  **`core.releases.changes()` says what one Release changed**, in the `ReleaseDiff` shape `core.releases.prepare()` returns, so one piece of code renders a past Release and the next one. A Release compares against the full Release it built on, a Project's first Release against the commit `core.projects.create()` made, and a preview against the last full Release before it. `currentVersion` is that side's version, `nextVersion` the Release's own, and only the Release asked for is worked out. It reads local tags and local commits, so it holds on a clone and once a synchronization brought another computer's Release in. It throws `NotFound` for a tag that is no Release of the Project, and `PreconditionFailed` when the side it compares against is not in this copy, as a Release with no full Release before it is on a copy whose history is truncated.
+  
+  **A Release an older Core made reports what it really changed.** Every object file read at a Release is migrated in memory first, as any read from history is, and an object the Release's tree holds is reported as present even where its file fails this Core's schema. So none is read as added or deleted because its file's shape moved since, and a Release that only rewrote an Entry's shape is a patch rather than a major one. An Entry's change is then read from its file's content, while a Collection, a Component or an Asset reports its presence without which part of it changed.
+  
+  See `docs/releases.md`.
+- d20668c: **Five of Core's own dependencies moved:**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/node-server`          | 2.1.5   | 2.1.6   |
+  | `@scalar/hono-api-reference` | 0.12.16 | 0.12.18 |
+  | `@sindresorhus/slugify`      | 3.0.1   | 4.0.1   |
+  | `hono`                       | 4.13.14 | 4.13.17 |
+  | `semver`                     | 7.8.5   | 7.8.6   |
+  
+  They add, remove or rename no export of any entry point and change no public type. Two of them change behavior you can see.
+  
+  **An uppercase umlaut or ligature no longer splits the word it sits in.** `slug()` is the helper Core runs over an Asset's `name` on write, over the slug you give a Collection or a Component, and over a `slug` field's Value to check it is already canonical. A Project's name never goes through it. Transliterating `Ä` to `ae` used to read as a camel case boundary to the `decamelize` step, so a name in capitals broke apart where the umlaut was:
+  
+  | Name       | Before        | Now         |
+  | ---------- | ------------- | ----------- |
+  | `ÄPFEL`    | `ae-pfel`     | `aepfel`    |
+  | `MÜNCHEN`  | `m-ue-nchen`  | `muenchen`  |
+  | `ÜBER UNS` | `ue-ber-uns`  | `ueber-uns` |
+  | `ÅNGSTRÖM` | `angstr-oe-m` | `angstroem` |
+  | `Æon`      | `a-eon`       | `aeon`      |
+  | `Þór`      | `t-hor`       | `thor`      |
+  
+  An umlaut followed by a lowercase letter was never affected, so `Über` and `Ärger im Büro` are unchanged, and a `slug` field with `decamelize` off never saw the split at all.
+  
+  **Three character classes that used to be dropped now transliterate.** A ligature, a titlecase digraph and a fullwidth letter: `ﬁsh` gave `sh` and gives `fish`, `ǅungla` gave `ungla` and gives `dzungla`, and a name written in fullwidth letters gave nothing at all, which a `slug` field rejects as empty.
+  
+  **Nothing stored stops validating.** A `slug` field accepts a value only when it equals its own slugified form, and every slug the old version produced is still canonical under the new one, measured on both versions over the characters this fix touches. An Asset's `name` is slugified on write, and re-slugifying a stored one gives the same value for the same reason. What changes is the slug a _new_ name gets, so a slug you generated from such a name before and one you generate now differ. Where a permalink has to stay as it is, keep the stored value rather than regenerating it.
+  
+  **The local API answers `400` to a request whose path holds a raw backslash.** `@hono/node-server` used to hand the path to the WHATWG URL parser, which reads `\` as `/`, so `GET /content\v1/projects` reached the router as `/content/v1/projects` and answered `200`. Such a request is now refused before routing, with an empty body, so that one status carries no JSON. A percent-encoded `%5C` and a backslash in the query string are read as before.
+  
+  **hono 4.13.16 carries five security fixes**, and none of them changes what the local API does. Four cover `mount()`, `validator('form')`, the `css` helper and `csrf()`, none of which Core uses. The fifth is the router skipping wildcard middleware for three kinds of path. Two of them need a route pattern Core declares nowhere, and on the third, a path carrying an encoded line terminator, the request id, the trailing slash trim, CORS and the request logger Core installs already ran before the fix.
+  
+  `@scalar/hono-api-reference` only moves its renderer. The page `elek api:start` serves at `/` comes out of this bump byte for byte unchanged, and so does the OpenAPI document behind it. `semver`'s release is a range parsing speedup.
+  
+  **The published declarations no longer end in a `sourceMappingURL` comment** for a map the package never shipped. That comes from the declaration generator in Core's build, and a tool that followed the comment stopped at a missing file before.
+- c926e43: **An Entry's history names the Release that first included each change.** Every commit `core.entries.history()` returns carries a `release` of `{ tagId, version, datetime }`, or `null` while no Release holds that change, so an app can say which changes are published and in which Release. `tagId` and `version` address the same Release `core.releases.list()` returns, so the two join.
+  
+  **The Release is found by git's ancestry**, which is the oldest Release whose commit descends from the change. A Release commits `project.json` alone and tags that commit, so no commit of an Entry ever carries a Release tag, and a date cannot answer it: a change another working copy committed before a Release reaches this one only after it, and still belongs to the next Release. Core reads local tags and local history, so a Release made elsewhere counts once something fetched, such as `synchronize()`.
+  
+  A preview Release tags a snapshot of `draft` rather than released content, so it names no change. A Collection update that rewrote the Entry is one of its changes and names its Release like any other. Every commit keeps the fields it carried before, so nothing read from `history()` today changes, and the two git reads this adds run once per history rather than per change or per Release, though both grow with the Project.
+  
+  **`GitTag` carries the `commitHash` of the commit it points at**, which `core.git.tags.list()`, `core.git.tags.read()` and a commit's own `tag` answer as well.
+  
+  See `docs/releases.md`.
+- 351818d: **A resolution for a Component field definition change lands in the Component item it answers for.** `core.components.update()` wrote it at the Entry's top level instead, reported success and committed. The item stayed without the Value it needed, so `core.projects.upgrade()` refused the Project from then on, and where the Component field shared its slug with one of the Entry's own fields, the Value somebody had written there was replaced with no error at all.
+  
+  **The `resolutions` of `core.components.update()` take the Component item's id as a key of its own**, between the Entry's id and the field's slug. Every issue such an update raises carries a `componentItemId`, which is the key to read it from:
+  
+  ```typescript
+  // Before
+  resolutions[issue.entryId][issue.fieldSlug] = correctedValue;
+  
+  // Now
+  resolutions[issue.entryId][issue.componentItemId][issue.fieldSlug] =
+    correctedValue;
+  ```
+  
+  What that buys you:
+  
+  - Two items of the same Component in one Entry each take their own corrected Value, and an item you leave out keeps the update refused with its own issue.
+  - An item nested inside another item's `dynamic` field is reached at any depth.
+  - Every other Value of the Entry stays as it is, its own fields included.
+  - An Entry id the Project does not hold, an item id the Entry does not hold, an item belonging to another Component and a field slug the new definitions do not declare each throw `BadRequest` before anything is written, naming ids and slugs only. Every key is checked, even when the Entry it names raised no issue of its own.
+  
+  **There is no compatibility path and no migration.** The former shape throws `BadRequest`, because its middle key is read as an item id now. Nothing repairs a Project an earlier version already wrote a top-level key into.
+  
+  `core.collections.update()` is unchanged and keeps its two keys, the Entry's id and the field's slug, because no Collection issue belongs to a Component item. See `docs/schema-changes.md`.
+- 3d020ea: The local API's reference page at `GET /` loads nothing from another host and sends nothing to one, so it renders with every other host unreachable and talks only to the machine Core runs on.
+  
+  **Core serves the Scalar bundle itself**, from the new `GET /reference/scalar.js`. The page used to pull it from jsDelivr, which left it blank offline and told a CDN that somebody had opened it. The bundle comes from an exactly pinned `@scalar/api-reference` that the build copies into `dist/node/reference/`, with the notice of its MIT license beside it. Installing Core brings no package it did not bring before, and the package grows by those two files, about 4.9 MB, and nothing else.
+  
+  **The page requests no font from Scalar**, because Scalar's typefaces are only served from `fonts.scalar.com`. With them switched off it renders in Scalar's font stack, which falls through to the system's own typefaces unless the machine has Inter and JetBrains Mono installed.
+  
+  **Scalar's Developer Tools bar and its Ask AI agent are gone.** Opening Ask AI read Scalar's registry over `api.scalar.com` before a reader had typed anything, and the agent's chat runs on Scalar's own service rather than on the machine. The bar's own Share, Register and Generate SDK buttons each work through an account on Scalar, which a local API has nothing to do with. Scalar's request proxy is off too, so a test request is sent straight to the address it names rather than through Scalar.
+  
+  **The sidebar's Open API Client button is gone as well.** It opened `client.scalar.com` with the address of the reader's API in the query string, so clicking it told Scalar where a reader's API runs. The "Powered by Scalar" credit at the foot of the sidebar stays, and is the page's only link to scalar.com, which a reader has to click for anything to reach Scalar at all.
+  
+  **A test request reaches the API again.** The OpenAPI document's `port` server variable carried a number, which OpenAPI does not allow, so the reference left `{port}` in the server URL and Test Request threw `Failed to construct 'URL': Invalid URL` instead of sending. It is a string now. The request goes to `http://localhost:31310`, the port `elek api:start` defaults to, so open the reference at that address and on that port.
+- 82b19ee: **A Collection's icon is the name of a Lucide icon**, rather than one of the two names Core listed. `core.collections.create()` and `core.collections.update()` take any name in Lucide's spelling of lowercase words joined by single dashes, at most 64 characters, so `newspaper`, `car` and `settings` all pass. A name that is empty, carries an uppercase letter, a space, an underscore, a leading, trailing or doubled dash, or passes the cap is refused with `BadRequest`, and nothing is written. Every Collection stored with `home` or `plus` reads back as it was, with no migration.
+  
+  **`SupportedIcon` is `string`** where it was `'home' | 'plus'`, and `supportedIconSchema` is a string schema rather than a `z.enum`. So a caller that read `supportedIconSchema.options` to offer a list of icons reads Lucide's own catalog instead: Core holds no list of Lucide's names and depends on no icon library. Core checks the spelling and the length rather than the name itself, so a name Lucide does not ship passes too. Draw a fallback icon for a name your app cannot resolve.
+  
+  See `docs/usage.md`.
+- 870a326: **No message and no log line Core writes repeats the user or the password of an address.** A remote address can carry both, which git accepts and elek.io does not use as a way to authenticate, and so can the elek.io Cloud address a staging setup points at. Every place that named one now redacts it: cloning a Project that is already on the computer, provisioning a Project the remote does not hold, a Git LFS upload a remote would not take, a remote pointing at another git host than the one it belongs to, an elek.io Cloud that could not be reached, an `ELEK_IO_CLOUD_URL` or `ELEK_IO_CLOUD_GIT_URL` that is no http or https address, and the line the Astro integration writes before every provision. A `CoreError` message is what an error screen shows and what somebody pastes into a report, and the ones a service method throws reach Core's log file as well. The Astro line reaches a hosted build's log instead.
+  
+  - Where a message names an address it writes `https://[redacted]@host/org/repo.git`. The host and the path stay, so the line still says which remote it was about.
+  - `clone()` leaves the address out instead. Its `Conflict` reads `Cannot clone Project "<id>": it already exists locally. Delete it before cloning it again.`, which no longer hands you back the URL you just passed in.
+  - An address with a `scheme://` counts as carrying a credential with a user alone, with a token alone and percent encoded. A password holding an `@` goes whole, where it used to keep everything after the first one: `https://nils:p@ssw0rd@host/repo.git` was written as `https://[redacted]@ssw0rd@host/repo.git`. The SSH shorthand `git@host:org/repo` keeps its user, which is part of the address there rather than a credential.
+  
+  **`core.logger.mask()` masks a text with the rules a log tail runs over its records**, so an application that shows text Core wrote keeps no copy of them. It is the call for an error screen, a copied stack or a dialog. It needs no Project and no User, it reads the home directory of the running process, and it throws on no string.
+  
+  ```typescript
+  core.logger.mask('Cloning https://nils:ghp_x@github.com/org/repo.git failed');
+  // 'Cloning https://[redacted]@github.com/org/repo.git failed'
+  ```
+  
+  - The home directory becomes `~`. On Windows in either case and either separator spelling, and everywhere percent encoded as a `file://` address spells it, which is the spelling a renderer loaded from a file puts in its own stack frames.
+  - The user and the password of an address become `[redacted]`, an email address becomes `[email]` and a git signature on a command line becomes `[redacted]`.
+  - Call it where Core runs, which in a desktop application is the main process rather than a renderer.
+  
+  **A log tail masks two more shapes**, both of them text git wrote rather than records Core authored: an email address a colon directly follows, as in `mara@autohaus-ebersfelde.de: Permission denied`, and the home directory percent encoded. The SSH shorthand stays, there the colon carries a path.
+  
+  What none of this masks is a shape it cannot see: a token on its own, a name somebody typed, or the content of an Entry. Those are kept out where a record is written, which has not changed. See `docs/usage.md`.
+- eaa1775: **A refused synchronization names its cause.** `CoreError` carries a `reason` beside its `type`, from the closed `CoreErrorReason` list Core exports, so an app can tell its user the one thing to fix without reading git's output. A refused `core.projects.synchronize()` names `uncommitted_changes`, `remote_holds_something_else`, `remote_main_without_draft`, `remote_without_atomic_push`, `git_lfs_endpoint_unusable`, `textual_conflict`, `remote_advanced`, `read_only_mode`, `provisioned_copy`, `git_library_missing`, `cloud_unreachable`, `git_host_unreachable`, `remote_names_no_project` or `project_on_another_host`. Each value names the state Core refused for rather than the call, so read-only mode, a provisioned copy, a loader that failed and a refusal from elek.io Cloud or its git host name theirs wherever they are met, not only in a sync.
+  
+  **The reason holds no git output, no address and no credential**, so it crosses a process boundary as it is, which `cause` cannot: that one keeps git's own stdout and stderr, where a remote URL can carry a password. A sync that stops on dangling references raises `Conflict` and carries them instead, and a refusal elsewhere in Core that has no value leaves `reason` absent, so branch on the `type` as well.
+  
+  Every type, message and status code stays as it was, so nothing a consumer reads from a `CoreError` today changes. Core itself stopped telling its own refusals apart by their message's text. `synchronize()` reads `remote_advanced` to decide whether to push again.
+  
+  See `docs/error-handling.md` and `docs/git-and-sync.md`.
+
+### Patch Changes
+
+- d20668c: **`docs/api-clients.md` names the deprecation warning TypeScript 7.0 now prints.** `elek generate:types js` and `elek generate:client js` compile through the tsdown you install inside the `^0.23.0` peer range, and from tsdown 0.23.5 on that compiler says "The `tsgo` generator on TypeScript 7.0 is deprecated and will be removed in the next minor. Upgrade to TypeScript 7.1 or later."
+  
+  - Both commands still do their work, and the rest of the TypeScript 7 behavior the doc describes is unchanged, re-measured on tsdown 0.23.7.
+  - The warning is tsdown's rather than Core's, so a newer TypeScript 7 is what answers it. Core's `typescript` peer range takes a released 7.1 and no prerelease of it, and every 7.1 published so far is a prerelease, so npm can refuse `typescript@7.1.0-beta` beside Core with `ERESOLVE`. TypeScript 7.0 and 6 both stay supported, so stay on either until 7.1 is released.
+  - A project with `isolatedDeclarations` on sees no warning, because declarations are generated by Oxc there.
+
+## 0.27.0
+
+### Minor Changes
+
+- aeb502b: **A tight list, a checklist and a footnote land where the markdown puts them.** Three placements were out of reach of the handler that was given them, because a parent in `@elek-io/core/astro` is handed its children already rendered. A tight item kept the `<p>` around its text, a task item's checkbox sat before that text instead of opening it, and a footnote's way back followed the note instead of ending its last paragraph. The `paragraph` default makes all three now, because its context names the list item or the note it sits in.
+  
+  **The markup changes for every site that uses the defaults**, which is the point of the fix:
+  
+  - An item of a tight list renders `<li>text</li>` rather than `<li><p>text</p></li>`. A list is loose when its own `spread` is true, when any item's is, or when an item that carries none holds more than one block, which is how `mdast-util-to-hast` decides it. Every item of a loose list keeps its `<p>`, and a quote in a tight item keeps the one around its own text.
+  - A task item renders `<li><label><input type="checkbox" checked disabled> text</label></li>`. The box opens the item's text in a tight list and its first `<p>` in a loose one, and the `<label>` around box and text names it, so plain text is read once instead of once as the box's name and once as the text. A link, an image or a footnote marker in that text keeps its own name inside the box's name, so a screen reader reaches that part there as well.
+  - A footnote's way back ends the note's last paragraph, as `<p>The note. <a href="#fnref-1" aria-label="Back to content">↩</a></p>`.
+  
+  There is no migration step, because what changed is the markup. Four things to check in your own site:
+  
+  - CSS that reached a list item's text through `li > p` selects the `li` itself for a tight list now. The box and its text share a line in both a tight and a loose item, so `li > p { display: inline }`, which the docs named for that, is no longer what puts them there.
+  - An override of `listItem` keeps the checkbox of every item whose first block is a paragraph, where it used to drop every one. The box sits inside that paragraph's text rather than in the `<li>` your handler writes. For an item whose first block is no paragraph, or which holds none, the item itself still places the box, so your handler replaces the one that placed it and that box is yours to re-add.
+  - An override of `paragraph` keeps every checkbox and every way back. The item and the note place them around their blocks then, which is where the defaults put them before, and Core cannot see a box or a link your own paragraph places, so one in there is a second one.
+  - An override of `footnoteDefinition` owns the way back alone, so its wording is yours and no paragraph adds a second link. That is how a site in another language replaces "Back to content".
+  
+  Where no paragraph can take one of the three, the item and the note still place it. An item whose first block is not a paragraph carries its box before that block, named through `aria-label`, and a note whose last block is a list or a code block lets the way back follow its blocks.
+  
+  **New exports** `isInTightListItem`, `taskItemChecked` and `footnoteWayBackIdentifier`, which answer the three from a node's context the way `isTableHeaderCell` and `tableCellAlign` answer a table cell's two questions, so an override does not have to walk the tree.
+  
+  `list.spread` and `listItem.spread` leave the fields a default drops, which are three now: `code.lang`, `code.meta` and `footnoteDefinition.label`. See `docs/markdown-content.md`.
+- 896b8c6: `dispose()` resolves within seconds even when one of its steps never finishes, and says which step that was.
+  
+  **Every step is bounded.** Stopping the local API, closing the credential relay's loopback listener and closing the logger each get 5,000ms. A step that has not finished by then is given up on, the remaining steps still run, and `dispose()` resolves. Before, a step that stopped coming back took the whole shutdown with it, and a host that awaits `dispose()` on quit or after a failed start waited forever.
+  
+  **The stalled step is named.** `dispose()` now answers `{ stalledSteps }`, which lists what it gave up on as `api`, `relay` or `logger`, and is empty when every step finished. The new `disposeStepNames` holds the words Core itself uses for each, so what you show a person reads like Core's own log record. Each stalled step also leaves a `warn` record naming it in the log file, except the logger, whose own stream has ended by the time Core knows. A stalled step is given up on rather than undone. `api` and `relay` stop accepting, which releases their port, and then wait for the connections still open. `api` first waits for a start still in progress, so one given up on there closes its listener only once that start finishes. A stalled `logger` means winston never confirmed its flush, so a record still in a transport's buffer never reaches the log file. Read a named step as something to report rather than to retry.
+  
+  **`core.logger.close()` answers whether it flushed**, `true` once winston's `finish` arrived and `false` once Core gave up waiting for it. It used to wait for that event without a bound, so a shutdown could stop there.
+- 0eca7f1: **Three dependencies npm installs alongside Core moved:**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@scalar/hono-api-reference` | 0.12.13 | 0.12.16 |
+  | `hono`                       | 4.13.13 | 4.13.14 |
+  | `mime`                       | 4.1.1   | 4.1.2   |
+  
+  These moves add, remove or rename no export of any entry point and change no public type. The reference page `elek api:start` serves at `/` is byte-identical to the previous release's, and it lists the same 15 content routes. `mime`'s fix is to `getAllExtensions`, which Core never calls, and the `getType` and `getExtension` it does call answer identically.
+  
+  **`docs/api-clients.md` is more precise about compiling on TypeScript 7.** Adding Core's default output directory to your `tsconfig.json` takes the explicit glob `".elek.io/**/*"`, because TypeScript's directory globs skip names beginning with a dot, and a bare `".elek.io"` therefore leaves the generated file out. The doc also now names `isolatedDeclarations` as the one option that takes `generate:client js` away on TypeScript 7, whatever directory you write into.
+- c18c4ca: **Zod `^4.6.7` is required.** The peer range rises from `^4.6.6`. `@scalar/types` 0.25.2 depends on `zod ^4.6.7`. Core reaches it through `@scalar/hono-api-reference`, which serves the local API's reference page, and Core's floor is the highest Zod floor in the tree. A floor below that lets `@scalar/types` resolve its own newer Zod next to yours.
+  
+  Two copies break the Astro integration at runtime and every schema Core hands you at type-check time, because Zod v4 brands a schema with its exact version. Installing Core with `zod@4.6.6` now stops at an `ERESOLVE` error naming the `^4.6.7` peer, and forcing it through gives exactly the two copies the peer exists to prevent.
+  
+  Raise your own Zod to 4.6.7 or later when you take this Core, then run your package manager's dedupe. `pnpm why zod`, `npm ls zod` or `yarn why zod` has to report exactly one version.
+
+## 0.26.0
+
+### Minor Changes
+
+- 6938f41: **Component items in Astro name their Component.** A `dynamic` field arrived on `entry.data` as `{ id, componentId, values }`, so `componentId` was the only thing a page could dispatch on. That is a UUID: nothing you want in a template, and a different one after the content is re-created. Every item now carries `componentSlug`, the slug you named the Component, beside the id it already had:
+  
+  ```astro
+  ---
+  function unhandled(section: never): never {
+    throw new Error(`Unhandled Component "${String(section)}"`);
+  }
+  ---
+  {
+    sections.map((section) => {
+      switch (section.componentSlug) {
+        case 'hero':
+          return <Hero values={section.values} />;
+        case 'quote':
+          return <Quote values={section.values} />;
+        default:
+          return unhandled(section);
+      }
+    })
+  }
+  ```
+  
+  The item type is a union discriminated on `componentSlug`, so `values` narrows to the Component of its branch. With that `default` branch, `astro check` then reports a Component the field allows that the dispatch does not handle, and a Component it handles that was renamed. `astro build` writes the types without reading them, so run both. `@elek-io/core/docs/usage.md` shows the dispatch, one component per Component, and what an open `ofComponents` needs instead of an exhaustive one.
+  
+  `componentId` stays on every item and on every member of the union, so nothing that reads it has to change and it still addresses the Component through Core's own methods, the local API and `elek generate:types`.
+  
+  Nothing is migrated. The loaders derive what they store from the Project on every sync, so the key appears after the upgrade. Astro builds a collection's schema and types once, when it loads the content config, so restart a running dev server to pick them up.
+  
+  **Two slugs that derive one name fail the build**, naming both sides and the name they share. Two Components carrying one slug name the `dynamic` field with them, because that is what it discriminates its items on. One of the two was Zod's `Duplicate discriminator value` while an Entry was validated, the other was two declarations of one type name in the file you compile, and `hero-1` and `hero1` are enough to reach it. A `dynamic` field with an empty `ofComponents` in a Project that has no Components also emits a well formed item type now, `never`, where it emitted a type alias with no right hand side. A `dynamic` field that lists one Component twice allows it once now, so it derives one union member for that Component rather than two, in the Astro types and in `elek generate:types` alike.
+  
+  **The loaders raise `CoreError`** while they load content, the way the rest of Core does, rather than a plain `Error`. An item whose Component the Project cannot resolve names the Entry, the field and the Component, and nothing an editor typed.
+- 043e54c: **Git against elek.io Cloud's git hosts with a session.** Core answers git's credential requests for elek.io Cloud's git hosts itself. The first time a session meets a Project, it asks `POST /management/v1/projects/{id}/git-token` when it holds no token for that git host, and `PUT /management/v1/projects/{id}/git-access` when it does. It keeps one token per host in memory. The person's credential store is never asked about a Cloud host, and every other host keeps the person's own helpers.
+  
+  - **New option `cloud.gitUrl`** and environment variable `ELEK_IO_CLOUD_GIT_URL`, with the same precedence as `cloud.url`. They name the git hosts' URL pattern. Unset, it is derived from `cloud.url`: `https://api.<zone>` gives `https://*.git.<zone>`. `core.options.cloud.gitUrl` holds the pattern in use, or `null` when `cloud.url` carries no `api.` label, and Core then installs no helper and logs a warning.
+  - **A refused git token is asked for again once.** Core drops it and runs the command once more. A second refusal throws `Unauthorized`.
+  - **Signed out**, a git command against a Cloud host throws `Unauthorized`, unless `ELEK_IO_REMOTE_ACCESS_TOKEN` is set, which then reaches Cloud's hosts too.
+  - **A failed call to elek.io Cloud is the git command's error**: `NotFound` for a Project the session cannot see, `RateLimited` until `Retry-After` passes, and `PreconditionFailed` when elek.io Cloud or the git host is unreachable, so `provision()` keeps its offline fallback.
+  - **One session per process.** Each `git-token` replaces the session's older tokens on that host, so two processes or two Cores sharing a session revoke each other's.
+  - **Inside Electron**, Core's helper runs the app's binary with `ELECTRON_RUN_AS_NODE=1`, so keep Electron's `RunAsNode` fuse on.
+  - Core listens on a random loopback port for its helper, opened by the first git command and closed by `dispose()`.
+  
+  **`ELEK_IO_REMOTE_ACCESS_TOKEN` goes through the same helper instead of askpass.** A refused token now fails a Git LFS transfer with `Unauthorized` instead of retrying it forever. The token no longer reaches git's environment, and it works inside Electron.
+  
+  **git never runs an askpass program.** Core sets `GIT_ASKPASS` empty for every git command, so a desktop's `SSH_ASKPASS` or a configured `core.askPass` no longer opens a dialog for a remote without a credential. The command throws `Unauthorized` instead.
+  
+  **New exports** `cloudGitTokenResponseSchema` and `cloudGitAccessResponseSchema`, the two answers above.
+- 3f8f942: **A model change that would delete stored content is refused.** `collections.update()` and `components.update()` used to apply three changes that permanently drop content, without asking and without reporting it: removing a field definition, narrowing a `dynamic` field's `ofComponents` and narrowing an `entry` field's `ofCollections`. The values were dropped from every Entry and the change was committed. Both methods now throw `Conflict` before anything is written, and the Project is left byte for byte as it was. See `docs/schema-changes.md`.
+  
+  **If your script relied on the silent apply, it has to accept the loss.** Catch the `Conflict`, read the `content_loss` issues off `error.cause`, and send the same update again with `acceptedContentLoss`, a list of field definition ids:
+  
+  ```typescript
+  import { CoreError, type EntryIssue } from '@elek-io/core';
+  
+  try {
+    await core.collections.update({ ...collection, projectId, fieldDefinitions });
+  } catch (error) {
+    if (error instanceof CoreError && error.type === 'Conflict') {
+      const issues = error.cause as EntryIssue[];
+      await core.collections.update({
+        ...collection,
+        projectId,
+        fieldDefinitions,
+        acceptedContentLoss: issues
+          .filter((issue) => issue.issue === 'content_loss')
+          .map((issue) => issue.fieldDefinitionId),
+      });
+    }
+  }
+  ```
+  
+  - **An id you do not name still refuses**, so an acceptance written for one edit never carries a second one through. There is no default, no constructor option and no Project setting that turns the guard off, and sending the same update again unchanged refuses again.
+  - **An update that drops no stored value is never refused.** A removed field no Entry holds a value for, a Collection with no Entries, a Component no Collection references, an empty allowlist, a widened or reordered one, a renamed slug and an added field all apply as before.
+  - **New issue type `content_loss`**, reported in the same list and the same error as the issues you already resolve, so one call reports everything about one update. Each one carries the Collection, the Entry, the field definition's id and slug, the Component item where there is one, the language where the drop is per language, and a `currentValue` holding exactly what would go.
+  - **New exported types** `EntryIssue`, `EntryIssueType`, `EntryIssueLocation`, `EntryTransformIssue`, `UniqueCollisionIssue`, `ContentLossIssue`, `ContentLossReason`, `ValueLoss`, `FieldRemovedLoss`, `ComponentsNarrowedLoss` and `CollectionsNarrowedLoss`. `EntryIssue` is a discriminated union now, so `issue.currentValue` needs a `switch` on `issue` first and a type added later stops an exhaustive consumer from compiling.
+  - **Narrowing a Component's own `dynamic` or `entry` field** answered with a `constraint_violation` asking for a corrected Value, which no Value could satisfy. It answers with the same refusal as a Collection's now, and applies once accepted.
+  - **`projects.upgrade()` accepts the content a migration Core ships deletes**, and nothing else, so a Project whose migration drops a field definition still upgrades. Each accepted loss is written to the log as ids and a count.
+- 2b93c56: **Every dependency is up to date.** The dependencies Core ships inside its bundles moved like this:
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/node-server`          | 2.0.12  | 2.1.5   |
+  | `@hono/zod-openapi`          | 1.5.1   | 1.6.3   |
+  | `@scalar/hono-api-reference` | 0.11.11 | 0.12.13 |
+  | `@sindresorhus/slugify`      | 3.0.0   | 3.0.1   |
+  | `fs-extra`                   | 11.4.0  | 11.4.1  |
+  | `hono`                       | 4.12.32 | 4.13.13 |
+  | `mime`                       | 4.1.0   | 4.1.1   |
+  | `p-queue`                    | 9.3.3   | 10.0.0  |
+  | `uuid`                       | 14.0.1  | 14.0.3  |
+  
+  `semver`, `winston` and `winston-daily-rotate-file` stayed where they were. No export of any entry point was added, removed or renamed. The published declarations do carry `z.ZodTypeAny` where they used to carry `z.ZodType`. Zod 4.4.3 exported `ZodTypeAny` as a second name for `ZodType`, and Zod 4.6 declares it as a deprecated alias of its own, so the name Core's source already wrote now shows in the declarations. It resolves to your copy of Zod either way.
+  
+  **One behavior changed, in slugs.** slugify 3.0.1 fixed a contraction or a possessive followed by punctuation, so `Ada's, blog` now gives `adas-blog` where it used to give `ada-s-blog`. A slug already stored keeps its value, and only a slug derived after the update differs.
+  
+  **tsdown's peer range is `^0.23.0`**, up from `^0.22.3`, and it stays inside the minor the suite proves. It is the optional peer `elek generate:client` and `elek generate:types` need with `js` as the language, so install tsdown 0.23 or later alongside Core if you use either. `typescript` is unchanged at `^5.0.0 || ^6.0.0 || ^7.0.0`, which is what tsdown 0.23 declares.
+  
+  **Generating JavaScript prints no deprecation warning.** Core passed the compiler an option it had deprecated, which printed a warning a consumer could only read as something they had done.
+- 2ac5e2e: **The documentation inside the package resolves by name.** `exports` maps `./docs/*`, so you reach the reference of the exact Core version you install without knowing where the package keeps its files. The subpath answered with `ERR_PACKAGE_PATH_NOT_EXPORTED` before.
+  
+  ```typescript
+  const indexUrl = import.meta.resolve('@elek-io/core/docs/index.md');
+  ```
+  
+  This is an addition to `exports` and nothing more. It adds no file to the package, and no other entry point changes.
+- 1857d0d: **The documentation no longer covers elek.io Cloud.** The pages `docs/cloud-account.md`, `docs/cloud-git.md` and `docs/reporting.md` are gone from the package, and so is what the pages that stay said about the `cloud` options, the `ELEK_IO_CLOUD_*` variables and elek.io Cloud's git hosts. They described calls you cannot make, because elek.io Cloud is not released. The documentation comes back with elek.io Cloud.
+  
+  The same release makes every page of `docs/` resolvable by name, and these three are not among them. `@elek-io/core/docs/cloud-account.md`, `@elek-io/core/docs/cloud-git.md` and `@elek-io/core/docs/reporting.md` do not resolve. `core.logger.tail()` keeps its documentation: what `docs/reporting.md` said about it is in `docs/usage.md` from this release.
+  
+  Nothing is removed from the code. `core.cloud.account`, `core.cloud.reports`, the `cloud` options and the `ELEK_IO_CLOUD_*` variables are all still there and every type stays exported. Until the pages are back, Core's repository describes the options in `contributing/cloud.md` and the git side in `contributing/git-credentials.md`.
+- b4e6c48: **dugite `^3.2.3` is required.** The peer range rises from `^3.0.0`. dugite 3.2.3 is the first release whose embedded Linux git links `libcurl.so.4`. Earlier releases link `libcurl-gnutls.so.4`, which Fedora, RHEL, openSUSE and NixOS do not ship, so every fetch, push and clone against an HTTP(S) remote failed there. Update dugite alongside Core.
+  
+  **A git that cannot load a shared library throws `PreconditionFailed`** naming the library, rather than `Internal` with the loader's message only in `error.cause`. This covers a missing library and a `libcurl.so.4` built for another TLS backend.
+- 2613bda: **A rename that breaks a build releases as a major.** A Project that changes a Component's slug or a Collection's plural slug now gets a major Release where it got a patch before. A Project at 0.2.0 that changes a Component's slug now releases 1.0.0 where it released 0.2.1 before. `prepare()` reports each of these as a change of its own, and `create()` takes the bump from it:
+  
+  - **A Component's slug changed.** Its generated type names are built from the slug, the slug addresses it in the API, and in Astro every item of the Component carries it as `componentSlug`, which a page's dispatch switches on. `componentChanges` carries `slugChanged`.
+  - **A Collection's plural slug changed.** Its generated type names, its generated client key and its Astro collection name are built from the plural slug, and the plural slug addresses it in the API. `collectionChanges` carries `slugChanged`. A changed singular slug stays a patch, because no generated name, key or path is built from it.
+  - **A `dynamic` field's `ofComponents` changed.** The generated types restate the list, so narrowing it, widening it and replacing an empty list with an explicit one all change them. Narrowing also strips the Component items it no longer allows, and an update that would strip one is refused until you accept the loss. `fieldChanges` and `componentFieldChanges` carry `ofComponentsChanged`.
+  
+  Nothing else changes its bump, and no Project is migrated: one released before this version keeps the version it got.
+  
+  **Three new values.** `CollectionChangeType` and `ComponentChangeType` gain `slugChanged`, `FieldChangeType` gains `ofComponentsChanged`. An exhaustive `switch` or a map keyed by one of them stops compiling until it handles them.
+  
+  `@elek-io/core/docs/releases.md` now lists every change a diff can carry with the bump it contributes, and says what a major Release asks of a consumer. The `release` channel follows the newest Release whatever its bump, so pin an exact version to decide yourself when to move.
+- 2b93c56: **Every string length Core bounds is counted in Unicode code points.** Zod counts that way from 4.5.0 on, and Core follows it instead of keeping a count of its own. A smiling face emoji counts as one where it used to count as two, and a flag counts as two where it used to count as four.
+  
+  What that lets through, and what it now refuses:
+  
+  - A report `message`, capped at 5000, takes 5000 emoji where it used to take 2500.
+  - An account password of 12 to 128 now needs 12 emoji. Six used to be enough and are refused with `BadRequest`.
+  - A User's `name`, capped at 256, takes the same way more astral characters.
+  - A string Field's `min` and `max` and the `defaultValue` checked against them agree again, so a definition whose default is two emoji inside `min: 2, max: 2` is accepted where it used to be refused.
+  
+  Nothing stored changes, and no limit moved. A counter in your own interface has to count the same way, for example with `[...value].length`, or it disagrees with what Core accepts. elek.io Cloud holds limits of its own, so a value Core accepts can still be refused there.
+- 917fea2: **A rendered table has column headers.** Core's renderers emitted every cell of a table as `<td>` in one flat `<table>`, so a screen reader announced no column headers and the table failed WCAG 1.3.1 Info and relationships at level A. Nothing could be done about it from the outside either: `table.align` reached the `table` handler, and the cell that had to apply it was given only its own node and its rendered children.
+  
+  **The output changes for every consumer who never touched a renderer**, which is the point of the fix. The defaults of `@elek-io/core/astro` now emit:
+  
+  - The first row's cells as `<th scope="col">` inside `<thead>`, and every row below as `<td>` inside `<tbody>`. Neither wrapper is emitted empty, so a table of one row is a header with no body and a table of no rows is an empty `<table>`.
+  - A column's alignment as `style="text-align:left|center|right"` on every cell of that column, header and body alike. A column the markdown left unaligned gets no style at all, so its body cells keep the start edge of the reading direction. Its header cell is centered, because that is what a user agent does with a `<th>` of its own accord, and only your own CSS can change that.
+  
+  There is no migration step, because what changed is the markup. CSS that reached a table's header cells through `tr td` selects `thead th` now.
+  
+  **Every renderer is handed an `MdastNodeContext` as its last argument**, holding `index` and `ancestors` with the root first and the direct parent last. It is what a handler cannot read off its own node. A handler that does not need it declares fewer parameters, so every renderers object that compiles today keeps compiling.
+  
+  **New exports** `MdastNodeContext`, and `isTableHeaderCell` and `tableCellAlign`, which answer a table cell's two questions from its context so an override of `tableCell` does not have to reimplement the default. `MdAstTableAlign` and `mdAstTableAlignSchema` name a column's alignment, and `ParentHandler` and `LeafHandler` name the two handler shapes `MdastRenderersBase<T>` is built from.
+  
+  A table still has no `<caption>`, because mdast has no caption node for Core to render one from. A page that puts a wide table into a horizontally scrolling box has to name that region itself. See `docs/markdown-content.md`.
+- 2b93c56: **Zod `^4.6.6` is required.** The peer range rises from `^4.3.6`. Astro raised its own Zod dependency to `^4.6.6` in 7.4.0, and Core's floor is the highest Zod floor in the tree, so anything below it lets another package pull a second physical Zod.
+  
+  Two copies break the Astro integration at runtime and every schema Core hands you at type-check time, because Zod v4 brands a schema with its exact version. The floor is the same for everyone, even though Astro itself is an optional peer.
+  
+  Raise your own Zod to 4.6.6 or later when you take this Core, then run your package manager's dedupe. `pnpm why zod`, `npm ls zod` or `yarn why zod` has to report exactly one version.
+
+### Patch Changes
+
+- 47ed119: **Astro's default renderers render every field their node carries.** Four defaults in `@elek-io/core/astro` dropped part of the node they were given, so a consumer who supplied only the three required handlers got markup the markdown does not say. Their output changes with no change to your code, so look at your CSS where you style these:
+  
+  - **`list`** writes `<ol start="5">` for a list authored as "5.". Nothing is written for a list that starts at 1 or carries no start, and a list starting at 0 keeps `start="0"`.
+  - **`listItem`** renders `<input type="checkbox" disabled>` ahead of a task item's text, with `checked` on it only where the item is checked. The box is named through `aria-label` with the text of the item's own blocks, a list directly inside the item left out, so a screen reader meets more than a checked state and that list's items keep their names to themselves. An item carrying no text, or only whitespace, gets no name. An item whose `checked` is null renders as before. No class name is added, so such an item keeps its list marker beside the box, and `li > p { display: inline }` is the CSS that puts box and text on one line.
+  - **`footnoteReference`** carries `id="fnref-<identifier>"`, which is what the way back below points at.
+  - **`footnoteDefinition`** ends with `<a href="#fnref-<identifier>" aria-label="Back to content">↩</a>`.
+  
+  `docs/markdown-content.md` gained two sections: the five fields a default still drops and what to override for each, and where a default cannot reach, which names the placements the defaults leave as they are and what an override or CSS does about them.
+- aa5180f: **`ELEK_IO_LOG_LEVEL` sets the level of Core's own logger and nothing else.** `docs/usage.md` said that setting it to `error` keeps Core out of an Astro build's output.
+  
+  The setting reaches `core.logger` alone. At `error` a build loses Core's own lines, and that list is open: the line each Core writes when it starts, the one the integration's writes when it is disposed, the line per slug index rebuild, every git command that changes the copy `elek()` fetches, and every warning Core raises. Core's log file then holds nothing about the build but what failed. The `[elek]`, `[elek-assets]` and `[elek-entries]` lines stay, because the integration and the loaders report through Astro's logger.
+  
+  The docs now say that, and point at `astro build --silent` for the lines the setting does not cover. That flag silences everything Astro's own logger writes, the loader lines included, and it does not reach Core's logger, so a build that prints nothing needs `--silent` and `ELEK_IO_LOG_LEVEL=error` together. Either way a failing build still prints the error that stopped it and still exits non-zero. No behavior changed.
+
 ## 0.25.1
 
 ### Patch Changes

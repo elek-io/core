@@ -7,21 +7,25 @@ import Os from 'node:os';
 import Path from 'node:path';
 import ts from 'typescript';
 import type { RunnerTestCase } from 'vitest';
-import { expect, onTestFinished } from 'vitest';
-import ElekIoCore from '../index.node.js';
+import { expect, onTestFinished, vi } from 'vitest';
+import ElekIoCore, { disposeStepNames } from '../index.node.js';
 import { CoreError } from '../util/shared.js';
+import { finishesWithin } from '../util/teardown.js';
+import { cleanupTimeoutMs } from './budgets.js';
 import type {
   Collection,
   Component,
   ConstructorElekIoCoreProps,
   EntryFieldDefinition,
   MarkdownFeatures,
+  Value,
 } from './setup.js';
 import core, {
   flattenFieldDefinitions,
   uuid,
   type ProjectSettings,
 } from './setup.js';
+import { removeTree } from './sweep.js';
 
 function uniqueTmpPath(): string {
   return Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
@@ -31,11 +35,14 @@ function uniqueTmpPath(): string {
  * Returns a unique directory path under the OS temp dir and registers its
  * removal with vitest, so a failing test cannot leak it. These directories
  * live outside the data directory that globalSetup cleans up.
+ *
+ * The removal retries, because a Core or a git process that wrote here may
+ * still hold a file in it, see `removeTree`.
  */
 export function tmpDirPath(): string {
   const dir = uniqueTmpPath();
   onTestFinished(async () => {
-    await Fs.remove(dir);
+    await removeTree(dir);
   });
   return dir;
 }
@@ -44,17 +51,55 @@ export function tmpDirPath(): string {
  * Creates a Core instance on its own temporary data directory.
  * Disposal and directory removal are registered with vitest, so a failing
  * assertion cannot leak the directory or the logger's process handlers.
+ *
+ * A cleanup step that never finishes fails the test by name in seconds
+ * rather than after the hook budget, see `cleanUpTmpCore`.
  */
 export function createTmpCore(
   props?: Omit<NonNullable<ConstructorElekIoCoreProps>, 'dataDir'>
 ): { core: ElekIoCore; dataDir: string } {
   const dataDir = uniqueTmpPath();
   const tmpCore = new ElekIoCore({ ...props, dataDir });
-  onTestFinished(async () => {
-    await tmpCore.dispose();
-    await Fs.remove(dataDir);
-  });
+  onTestFinished(() => cleanUpTmpCore(tmpCore, dataDir));
   return { core: tmpCore, dataDir };
+}
+
+/**
+ * Disposes a test's Core, removes its data directory and throws naming every
+ * step that never finished.
+ *
+ * `dispose()` bounds its own steps and names them, and the removal gets the
+ * measured cleanup budget and `removeTree`'s retries, because something can
+ * still hold a file in the directory the moment the logger closed. Exported,
+ * and taking the removal, so a stalled step can be driven without failing
+ * the test that drives it.
+ *
+ * @see ../../contributing/testing.md
+ */
+export async function cleanUpTmpCore(
+  tmpCore: ElekIoCore,
+  dataDir: string,
+  remove: (path: string) => Promise<void> = removeTree
+): Promise<void> {
+  const { stalledSteps } = await tmpCore.dispose();
+  // Spelled out, because this message is read rather than branched on
+  const stalled = stalledSteps.map((step) => disposeStepNames[step]);
+  if ((await finishesWithin(remove(dataDir), cleanupTimeoutMs)) === false) {
+    stalled.push('data directory');
+  }
+  if (stalled.length > 0) {
+    // No attributes, so the vocabulary in logSchema.ts stays the one Core
+    // itself writes. The steps are in the message already
+    core.logger.error({
+      source: 'core',
+      message: `The cleanup of a test's Core gave up on: ${stalled.join(', ')}`,
+    });
+    throw new Error(
+      `The cleanup of a test's Core gave up on: ${stalled.join(
+        ', '
+      )}. A step that never finishes costs seconds here rather than the hook budget, and what it waited for is still waiting, see contributing/testing.md.`
+    );
+  }
 }
 
 /**
@@ -94,6 +139,50 @@ const slugs = {
   assetReferenceFieldDefinition: 'header-image',
   entryReferenceFieldDefinition: 'related-products',
 };
+
+/** The slug of the one-line text field `titleFieldDefinition` declares. */
+export const titleFieldSlug = 'title';
+
+/**
+ * A text field definition that can title an Entry, for a Collection whose
+ * other fields cannot. Pass its id as `entryTitleFieldDefinitionId`, and the
+ * label of a Project that supports other languages than English and German.
+ */
+export function titleFieldDefinition(
+  id: string,
+  label: Record<string, string> = { en: 'Title', de: 'Titel' }
+) {
+  return {
+    id,
+    slug: titleFieldSlug,
+    valueType: 'string' as const,
+    fieldType: 'text' as const,
+    label,
+    description: null,
+    isRequired: false,
+    isDisabled: false,
+    isUnique: false,
+    inputWidth: '12' as const,
+    min: null,
+    max: null,
+    defaultValue: null,
+  };
+}
+
+/**
+ * The `title` Value an Entry carries where its Collection holds a
+ * `titleFieldDefinition`. Spread it into the Entry's `values`, because Core
+ * demands a Value for every field definition of its Collection.
+ */
+export function titleValue(content = 'Title'): Record<string, Value> {
+  return {
+    [titleFieldSlug]: {
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: content, de: content },
+    },
+  };
+}
 
 export async function ensureCleanGitStatus(
   task: Readonly<RunnerTestCase>,
@@ -203,21 +292,65 @@ export async function caughtCoreError(
 
 /**
  * Awaits the promise and asserts it rejects with a `CoreError` of the given
- * type whose message contains the given text. Runs the call once, so it
- * suits calls that change state before they fail.
+ * type whose message contains the given text, and which names the given
+ * reason where one is passed. Runs the call once, so it suits calls that
+ * change state before they fail.
  */
 export async function expectCoreError(
   promise: Promise<unknown>,
   type: CoreError['type'],
-  text = ''
+  text = '',
+  reason?: CoreError['reason']
 ): Promise<void> {
   const error = await promise.then(
     () => null,
-    (reason: unknown) => reason
+    (caught: unknown) => caught
   );
   expect(error).toBeInstanceOf(CoreError);
   expect(error instanceof CoreError && error.type).toEqual(type);
   expect(error instanceof CoreError && error.message).toContain(text);
+  if (reason !== undefined) {
+    expect(error instanceof CoreError && error.reason).toEqual(reason);
+  }
+}
+
+/**
+ * Asserts a timestamp Core took from the clock lies between two readings of
+ * the same clock, taken around the call that wrote it. The window holds
+ * however long the machine stalls, which a tolerance in seconds does not.
+ *
+ * @see ../../contributing/testing.md
+ */
+export function expectTimestampBetween(
+  timestamp: string,
+  readings: { before: number; after: number },
+  what: string
+): void {
+  const at = Date.parse(timestamp);
+  expect(at, `${what} ("${timestamp}") to be a date`).not.toBeNaN();
+  expect(
+    at,
+    `${what} to be at or after the reading before the call`
+  ).toBeGreaterThanOrEqual(readings.before);
+  expect(
+    at,
+    `${what} to be at or before the reading after the call`
+  ).toBeLessThanOrEqual(readings.after);
+}
+
+/**
+ * Pins `Date.now()` at the moment of the call for the rest of the test and
+ * restores it afterwards, so a number Core builds from two readings of the
+ * clock is the same however long the machine stalls between them.
+ *
+ * @see ../../contributing/testing.md
+ */
+export function freezeClock(): void {
+  const at = Date.now();
+  const frozen = vi.spyOn(Date, 'now').mockReturnValue(at);
+  onTestFinished(function () {
+    frozen.mockRestore();
+  });
 }
 
 /**
@@ -352,6 +485,7 @@ export async function createCollection(projectId: string) {
       en: 'A Collection that contains our Products',
       de: 'A Collection that contains our Products',
     },
+    entryTitleFieldDefinitionId: ids.textFieldDefinition,
     fieldDefinitions: [
       {
         id: ids.textFieldDefinition,
@@ -522,11 +656,16 @@ export const offMarkdownFeatures: MarkdownFeatures = {
   hardLineBreaks: false,
 };
 
-/** Collection with optional flat `image` (asset) and `related` (entry) refs. */
+/**
+ * Collection with optional flat `image` (asset) and `related` (entry) refs,
+ * titled by a `title` text field, since neither reference field can title an
+ * Entry.
+ */
 export async function createRefCollection(
   projectId: string
 ): Promise<Collection> {
   const suffix = uuid();
+  const titleFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'home',
@@ -536,7 +675,9 @@ export async function createRefCollection(
     },
     slug: { singular: `ref-${suffix}`, plural: `refs-${suffix}` },
     description: { en: 'Refs', de: 'Refs' },
+    entryTitleFieldDefinitionId: titleFieldDefinitionId,
     fieldDefinitions: [
+      titleFieldDefinition(titleFieldDefinitionId),
       {
         id: uuid(),
         slug: 'image',
@@ -571,11 +712,16 @@ export async function createRefCollection(
   });
 }
 
-/** Collection with an optional markdown `body` allowing asset + entry refs. */
+/**
+ * Collection with an optional markdown `body` allowing asset + entry refs,
+ * titled by a `title` text field, since a markdown field cannot title an
+ * Entry.
+ */
 export async function createMarkdownCollection(
   projectId: string
 ): Promise<Collection> {
   const suffix = uuid();
+  const titleFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'home',
@@ -585,7 +731,9 @@ export async function createMarkdownCollection(
     },
     slug: { singular: `article-${suffix}`, plural: `articles-${suffix}` },
     description: { en: 'Articles', de: 'Articles' },
+    entryTitleFieldDefinitionId: titleFieldDefinitionId,
     fieldDefinitions: [
+      titleFieldDefinition(titleFieldDefinitionId),
       {
         id: uuid(),
         slug: 'body',
@@ -656,12 +804,17 @@ export async function createMediaComponent(
   });
 }
 
-/** Collection with a `blocks` dynamic field composing the given component. */
+/**
+ * Collection with a `blocks` dynamic field composing the given component,
+ * titled by a `title` text field, since a dynamic field cannot title an
+ * Entry.
+ */
 export async function createPagesCollection(
   projectId: string,
   componentId: string
 ): Promise<Collection> {
   const suffix = uuid();
+  const titleFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'home',
@@ -671,7 +824,9 @@ export async function createPagesCollection(
     },
     slug: { singular: `page-${suffix}`, plural: `pages-${suffix}` },
     description: { en: 'Pages', de: 'Pages' },
+    entryTitleFieldDefinitionId: titleFieldDefinitionId,
     fieldDefinitions: [
+      titleFieldDefinition(titleFieldDefinitionId),
       {
         id: uuid(),
         slug: 'blocks',

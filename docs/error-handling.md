@@ -1,6 +1,6 @@
 # Error handling
 
-All services throw `CoreError` on failure. `CoreError` extends `Error` with `type` and `statusCode` fields. The `ElekIoCore` constructor throws a `CoreError` of type `BadRequest` for invalid options too.
+All services throw `CoreError` on failure. `CoreError` extends `Error` with a `type`, a `statusCode` and, where Core has a value for what it refused, a `reason`. The `ElekIoCore` constructor throws a `CoreError` of type `BadRequest` for invalid options too.
 
 ## CoreError
 
@@ -10,13 +10,13 @@ A class extending `Error` with 10 typed variants (`src/util/shared.ts`):
 | --- | --- | --- |
 | `NotFound` | 404 | Entity doesn't exist, whether addressed by id or by slug |
 | `BadRequest` | 400 | Invalid input, bad UUID, unsupported file type |
-| `Unauthorized` | 401 | No user configured, or elek.io Cloud refused the address, the password, the session or the account's role |
-| `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, an elek.io address that is not verified yet or that an account already holds, an elek.io Cloud organization slug or Project id held elsewhere |
-| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, elek.io Cloud unreachable |
+| `Unauthorized` | 401 | No user configured, or the remote refused the credentials |
+| `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content |
+| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
 | `VersionSkew` | 422 | Content written by a newer Core than installed |
 | `QuotaExceeded` | 402 | An elek.io Cloud organization's plan has no room left, such as for another Project |
-| `RateLimited` | 429 | elek.io Cloud refused because this client passed its rate limit |
+| `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
 | `Internal` | 500 | Git errors, FS errors, unexpected failures |
 
 Static factory methods:
@@ -28,18 +28,47 @@ throw CoreError.internal('Git command failed', originalError);
 throw CoreError.fromUnknown(caughtException); // wraps any unknown into Internal
 ```
 
-A `RateLimited` from elek.io Cloud also carries `retryAt`, when to call again in epoch milliseconds, or `null` when elek.io Cloud did not say. Every other error carries `null`, see [`cloud-projects.md`](./cloud-projects.md#waiting-to-call-again).
+A `RateLimited` from elek.io Cloud also carries `retryAt`, when to call again in epoch milliseconds, or `null` when elek.io Cloud did not say. Every other error carries `null`.
 
-## The message and the cause
+## The message, the reason and the cause
 
-`error.message` is written to be shown to a person and to be written into a log file, so it never repeats a string the caller sent and never carries text Core did not author.
+Three fields say what happened, and each is read differently:
 
-`error.cause` is where that text lives instead:
+| Field | Holds | What to do with it |
+| --- | --- | --- |
+| `message` | one sentence for a person, never a string the caller sent and never text Core did not author | show it, and write it into a log file |
+| `reason` | one value of `CoreErrorReason` where Core has one for what it refused, absent otherwise | branch on it, and pass it anywhere |
+| `cause` | whatever was originally thrown, which is where the text the message leaves out lives | read it while debugging, and keep it out of what you pass on |
 
-- a failed git command puts git's own stdout and stderr there, and the message keeps the redacted command line and the exit code
-- a file that will not parse puts `JSON.parse`'s own failure there, and the message names the file
+`error.cause` carries git's own stdout and stderr for a failed git command, while the message keeps the redacted command line and the exit code. A file that will not parse puts `JSON.parse`'s own failure there, and the message names the file.
 
-Show the `message`. Read the `cause` while debugging, and keep it out of anything you send elsewhere: git echoes its arguments back, so it can hold a User's name and email, and a parse failure quotes part of the file.
+Keep a `cause` out of anything you send elsewhere: git echoes its arguments back, so it can hold a User's name and email, and a parse failure quotes part of the file. The local API is the one exception, and answers with the cause's stack on purpose, because it is a developer tool that never leaves the computer, see [`local-api.md`](./local-api.md#responses-and-errors).
+
+## The reason a call was refused
+
+`error.reason` is a value to branch on rather than text to show, so an app maps each one to a sentence of its own. It is a plain lowercase token holding no git output, no address and no credential, which is what lets it cross a process boundary as it is.
+
+| Reason | Core refused because |
+| --- | --- |
+| `uncommitted_changes` | the working tree holds changes that are not committed |
+| `remote_holds_something_else` | the Git repository holds something other than this Project |
+| `remote_main_without_draft` | the remote holds a `main` without `draft` that the local `main` does not contain |
+| `remote_without_atomic_push` | the remote takes no atomic push, which the first push and a Release need |
+| `git_lfs_endpoint_unusable` | the remote will not take the Assets over Git LFS |
+| `textual_conflict` | a rebase stopped on a conflict between the local changes and the remote's |
+| `remote_advanced` | the remote moved on, so the push was rejected as non-fast-forward |
+| `read_only_mode` | Core runs read-only |
+| `provisioned_copy` | the Project is a provisioned copy, which the next provision run overwrites |
+| `not_on_draft` | the Project's working tree sits off `draft`, the branch every change is committed to |
+| `git_library_missing` | git could not load a shared library it needs |
+| `remote_names_no_project` | the remote on elek.io Cloud's git host names no Project |
+| `project_on_another_host` | elek.io Cloud keeps the Project on another git host than the remote names |
+| `cloud_unreachable` | elek.io Cloud could not be reached, or did not answer in time |
+| `git_host_unreachable` | elek.io Cloud could not reach its git host |
+
+Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
+
+Each value names the state rather than the call, so a read-only Core, a provisioned copy, a loader that fails and a Cloud or git host that refuses name theirs wherever they are met. A refusal Core has no value for leaves `reason` absent, so branch on the `type` as well.
 
 ## Consumer patterns
 

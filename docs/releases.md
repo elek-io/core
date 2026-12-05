@@ -6,7 +6,7 @@ With a remote, a Release publishes `main`, `draft` and its tag together, so the 
 
 For the branch model these build on, see [`git-and-sync.md`](./git-and-sync.md).
 
-## The three operations
+## The three operations that make a Release
 
 | Method | What it does | Touches `main`? |
 | --- | --- | --- |
@@ -15,6 +15,8 @@ For the branch model these build on, see [`git-and-sync.md`](./git-and-sync.md).
 | `createPreview()` | Fetches `origin` if set, tags a pre-release snapshot on `draft` (for example `1.1.0-preview.3`) without promoting, pushes `draft` and the tag in one atomic push. | No |
 
 All three take `{ projectId }`. `prepare()` returns a `ReleaseDiff`. `create()` and `createPreview()` return a `ReleaseResult` (`{ version, diff }`).
+
+Two more read what was released: [`list()`](#reading-releases) and [`changes()`](#what-one-release-changed).
 
 ## What a Release compares against
 
@@ -43,9 +45,9 @@ A Project's first Release compares against the commit `core.projects.create()` m
 
 ## prepare(): the diff and the bump
 
-`prepare()` must be run while the Project is on the `draft` branch (otherwise it throws `PreconditionFailed`). It is read-only: it changes nothing, it just reports what a release would do.
+`prepare()` must be run while the Project is on the `draft` branch (otherwise it throws `PreconditionFailed` with the reason `not_on_draft`, as `create()` and `createPreview()` do). It is read-only: it changes nothing, it just reports what a release would do.
 
-It diffs `draft` against the released `main` across six object kinds - the Project file, Collections, their field definitions, Components and their field definitions, Assets, and Entries - and returns a `ReleaseDiff`:
+It diffs `draft` against the released `main` across the Project file, Collections and Components with their field definitions, Assets and Entries, and returns a `ReleaseDiff`:
 
 ```typescript
 const diff = await core.releases.prepare({ projectId: project.id });
@@ -65,11 +67,72 @@ Each change is classified as `major`, `minor` or `patch`, and the highest classi
 
 | Bump | Meaning | Examples |
 | --- | --- | --- |
-| **major** | Breaks an existing consumer's assumptions | Collection / Component / Entry / Asset deleted. Field deleted. A field's `valueType`, `fieldType` or `slug` changed. `min`/`max` tightened. `isRequired` turned off. `isUnique` turned off. `ofCollections` changed. A slug field's `separator`, `lowercase` or `decamelize` changed, which re-canonicalises every value it holds. Default language changed, or a supported language removed. |
-| **minor** | Adds something without breaking | Collection / Component / Entry / Asset added. Field added. `isRequired` turned on. `isUnique` turned on. A supported language added. |
-| **patch** | Cosmetic or content-only | `label`, `description`, `inputWidth`, `isDisabled` or `defaultValue` changed. `min`/`max` loosened. A slug field's `ofFieldDefinitions` changed, a generation hint that never rewrites a stored value. Project `name` / `description` changed. An Asset's binary or metadata changed. An Entry's values modified. |
+| **major** | Breaks an existing consumer's assumptions | A Collection, Component, Entry or Asset deleted. A field definition deleted or renamed. A Collection's plural slug or a Component's slug renamed. A field's `valueType` or `fieldType` changed. The default language changed. |
+| **minor** | Adds something without breaking | A Collection, Component, Entry or Asset added. A field definition added. A supported language added. |
+| **patch** | Cosmetic or content-only | A field's `label`, `description` or `defaultValue` changed. An Entry's values modified. The Project's name changed. |
 
-If `draft` has commits ahead of `main` but the diff finds no classified change, the bump defaults to `patch`. If there are no changes at all, `bump` and `nextVersion` are `null`. The exhaustive list of change types lives in `src/schema/releaseSchema.ts`.
+If `draft` has commits ahead of `main` but the diff finds no classified change, the bump defaults to `patch`. If there are no changes at all, `bump` and `nextVersion` are `null`. [Every change a diff can carry](#every-change-a-diff-can-carry) lists the rest.
+
+### Every change a diff can carry
+
+Every change `prepare()` can report is below, with the bump it contributes. The names are the `*ChangeTypeSchema` enums of `src/schema/releaseSchema.ts`.
+
+| Array | `changeType` | Bump | What changed |
+| --- | --- | --- | --- |
+| `projectChanges` | `defaultLanguageChanged` | major | The Project's default language |
+| `projectChanges` | `supportedLanguageRemoved` | major | The Project supports one language less, so the generated `ProjectLanguage` drops it and with it every key of a translatable value |
+| `projectChanges` | `supportedLanguageAdded` | minor | The Project supports one language more, which the generated `ProjectLanguage` gains |
+| `projectChanges` | `nameChanged` | patch | The Project's name |
+| `projectChanges` | `descriptionChanged` | patch | The Project's description |
+| `collectionChanges` | `deleted` | major | The Collection is gone, with every Entry it held |
+| `collectionChanges` | `slugChanged` | major | The Collection's plural slug, which its generated type names, its generated client key and its Astro collection name are built from, and which addresses it in the API. A changed singular slug is not reported, because no generated name, key or path is built from it |
+| `collectionChanges` | `added` | minor | A Collection the released state does not hold |
+| `componentChanges` | `deleted` | major | The Component is gone |
+| `componentChanges` | `slugChanged` | major | The Component's slug, which its generated type names are built from, which addresses it in the API, and which every item of it carries as `componentSlug` in Astro |
+| `componentChanges` | `added` | minor | A Component the released state does not hold |
+| `fieldChanges` and `componentFieldChanges` | `deleted` | major | The field definition is gone, with its value in every Entry |
+| `fieldChanges` and `componentFieldChanges` | `slugChanged` | major | The field definition's slug, which is the key its value arrives under |
+| `fieldChanges` and `componentFieldChanges` | `valueTypeChanged` | major | The field definition's `valueType` |
+| `fieldChanges` and `componentFieldChanges` | `fieldTypeChanged` | major | The field definition's `fieldType` |
+| `fieldChanges` and `componentFieldChanges` | `minMaxTightened` | major | `min` rose, `max` fell, or either gained a bound where there was none, on a `text`, `textarea`, `number`, `range`, `asset` or `entry` field |
+| `fieldChanges` and `componentFieldChanges` | `isRequiredToNotRequired` | major | A field definition that was required is optional |
+| `fieldChanges` and `componentFieldChanges` | `isUniqueToNotUnique` | major | A field definition that was unique may repeat a value |
+| `fieldChanges` and `componentFieldChanges` | `ofCollectionsChanged` | major | An `entry` field's `ofCollections`. A narrowed list strips the Entry references it no longer allows, and an update that would strip one is refused until the loss is accepted, see [`schema-changes.md`](./schema-changes.md#accepting-content-loss) |
+| `fieldChanges` and `componentFieldChanges` | `ofComponentsChanged` | major | A `dynamic` field's `ofComponents`. The generated types restate the list, so narrowing it, widening it and replacing an empty list, which allows every Component, with an explicit one are each reported. The lists are compared sorted, so reordering alone is not. A narrowed list also strips the Component items it no longer allows, and an update that would strip one is refused until the loss is accepted |
+| `fieldChanges` and `componentFieldChanges` | `slugFormatChanged` | major | A `slug` field's `separator`, `lowercase` or `decamelize`, which re-canonicalizes every value it holds |
+| `fieldChanges` and `componentFieldChanges` | `added` | minor | A field definition the released state does not hold |
+| `fieldChanges` and `componentFieldChanges` | `isNotRequiredToRequired` | minor | A field definition that was optional is required |
+| `fieldChanges` and `componentFieldChanges` | `isNotUniqueToUnique` | minor | A field definition that could repeat a value is unique |
+| `fieldChanges` and `componentFieldChanges` | `labelChanged` | patch | The field definition's `label` |
+| `fieldChanges` and `componentFieldChanges` | `descriptionChanged` | patch | The field definition's `description` |
+| `fieldChanges` and `componentFieldChanges` | `defaultValueChanged` | patch | The field definition's `defaultValue`, where both versions carry one |
+| `fieldChanges` and `componentFieldChanges` | `inputWidthChanged` | patch | The field definition's `inputWidth` |
+| `fieldChanges` and `componentFieldChanges` | `isDisabledChanged` | patch | The field definition's `isDisabled` |
+| `fieldChanges` and `componentFieldChanges` | `minMaxLoosened` | patch | `min` fell, `max` rose, or either lost its bound, on the same field types as `minMaxTightened` |
+| `fieldChanges` and `componentFieldChanges` | `ofFieldDefinitionsChanged` | patch | A `slug` field's `ofFieldDefinitions`, a generation hint that never rewrites a stored value |
+| `assetChanges` | `deleted` | major | The Asset is gone |
+| `assetChanges` | `added` | minor | An Asset the released state does not hold |
+| `assetChanges` | `binaryChanged` | patch | The Asset's `extension`, `mimeType` or `size` |
+| `assetChanges` | `metadataChanged` | patch | The Asset's `name` or `description` |
+| `entryChanges` | `deleted` | major | The Entry is gone |
+| `entryChanges` | `added` | minor | An Entry the released state does not hold |
+| `entryChanges` | `modified` | patch | The Entry's Values. Where either side is a file this Core cannot read, its whole file, see [A Release an older Core made](#a-release-an-older-core-made) |
+
+Every row compares the released state against the current `draft`, never the commits in between, so a rename and its undo inside one `draft` is no change at all. A Collection or Component added since the last Release is reported as `added` alone, whatever its slug did afterwards.
+
+A Component's field definition can be neither unique nor a `slug` field, so the four rows that need one of those reach `fieldChanges` alone.
+
+## What a major Release asks of a consumer
+
+A major Release says something your build depends on changed, either a name or a shape it is written against, or content it reads. The warning you get is the version number, and a build that provisions the `release` channel logs the version it landed on and carries on, so read it as a warning rather than a gate:
+
+- Provisioning the `release` channel, the default, lands on the newest Release whatever its bump, so the next build takes a major one like any other.
+- Pin the exact version you have, in the integration config or through `--ref` on `elek provision`, to decide yourself when to move. See [`provisioning.md`](./provisioning.md#channels-and-pinned-versions).
+- Run `elek generate:types` and `elek generate:client` against the new Release and fix what stops compiling.
+- `elekCollections()` names each Astro collection after the alias you chose for the Project in `defineElekConfig()` and the Collection's plural slug, so a renamed Collection renames the name `getCollection()` takes. The alias is not the Project's name, so renaming the Project changes no collection name, see [`usage.md`](./usage.md#astro-integration).
+- A deleted Entry or Asset and a changed default language are major as well, and none of the three changes a generated type or a generated client, so nothing stops compiling. A page built from a deleted Entry is no longer generated at all, so compare the pages the build emitted rather than only what it compiled.
+
+`prepare()` reports every change behind the bump before the Release is published. It runs on the `draft` branch, so whoever cuts the Release reads it rather than you. A Collection or Component change carries the id of what changed, so the name is yours to look up, see [`usage.md`](./usage.md#reading-from-history). A field change carries its `fieldSlug` as well.
 
 ## create(): cutting a release
 
@@ -134,12 +197,27 @@ Recovery itself is best effort: a step that fails is logged at `warn` and the er
 
 ## Reading releases
 
-`core.releases.list()` returns the Releases and preview Releases of a Project, newest first. Each item carries the `version`, its `type` (`release` or `preview`), the `datetime`, and the `tagId` addressing it in git.
+`core.releases.list()` returns the Releases and preview Releases of a Project, newest first. Each item carries the `version`, its `type` (`release` or `preview`), the `datetime`, the `author` who made it, the `bump` it carried, and the `tagId` addressing it in git.
 
 ```typescript
 const { list, total } = await core.releases.list({ projectId: project.id });
-// list[0] -> { version: '1.1.0', type: 'release', datetime: '...', tagId: '...' }
+// list[0] -> {
+//   version: '1.1.0',
+//   type: 'release',
+//   datetime: '...',
+//   tagId: '...',
+//   author: { name: 'Ada Lovelace', email: 'ada@example.com' },
+//   bump: 'minor',
+// }
 ```
+
+Two of those read off the git tag rather than out of the Project:
+
+- `author` is who ran the Release, taken from the commit its tag points at.
+- `bump` is what this Release moved in the version against the full Release before it, and for a Project's first Release against the version `core.projects.create()` writes. A preview carries the bump of the Release it targets, so `1.1.0-preview.3` after `1.0.0` is `minor`.
+  - It is `null` only where a Release targets the version it is read against: after a full Release of the same version, or for a first Release or preview at `0.0.1`. Core makes neither, because every Release and preview it makes targets a later version than the one it is read against.
+
+The call reads the Project's git tags and nothing else, so listing costs the same whatever the Releases changed. What one of them changed is [`changes()`](#what-one-release-changed).
 
 Underneath, Releases, previews and Core upgrades are git tags, read through `core.git.tags`:
 
@@ -149,13 +227,75 @@ const { list } = await core.git.tags.list({
 });
 ```
 
-Each `GitTag` carries an `id`, an `author`, a `datetime`, and a discriminated `message`:
+Each `GitTag` carries an `id`, an `author`, a `datetime`, the `commitHash` it points at, and a discriminated `message`:
 
 - `{ type: 'release', version }`
 - `{ type: 'preview', version }`
 - `{ type: 'upgrade', coreVersion }` (created by the Project upgrade flow, not by `core.releases`)
 
 `core.git.tags` also exposes `read({ ... })` and `count({ ... })`.
+
+## The Release a change was first included in
+
+Every commit an Entry's history returns names the first Release that included it, so an app can say which changes are published and in which Release:
+
+```typescript
+const history = await core.entries.history({
+  projectId: project.id,
+  collectionId: collection.id,
+  id: entry.id,
+});
+// history[0].release -> null, no Release holds that change yet
+// history[1].release -> { tagId: '...', version: '1.1.0', datetime: '...' }
+```
+
+A Release commits `project.json` alone and tags that commit, so the Release of a change is not on the change's own commit. Core answers it from git's ancestry:
+
+- The Release named is the oldest one whose commit descends from the change. Sorting by date would answer differently, because a change another working copy made before a Release reaches this one only after it, and still belongs to the next Release.
+- `release` is null while no Release holds the change, which is every change made since the last one.
+- A preview Release tags a snapshot of `draft` rather than released content, so it never names a change. Full Releases alone do.
+- `tagId` and `version` address the same Release `core.releases.list()` returns, so the two join.
+- Core reads local tags and local history. A Release another working copy made counts once something fetched, such as `synchronize()`.
+- A Collection update that rewrote the Entry is one of its changes and names a Release like any other, see [`schema-changes.md`](./schema-changes.md).
+
+## What one Release changed
+
+`core.releases.changes()` reports what one Release or preview Release changed, in the `ReleaseDiff` shape `prepare()` returns, so one piece of code renders a past Release and the next one:
+
+```typescript
+const { list } = await core.releases.list({ projectId: project.id });
+// list is newest first, and empty before the Project's first Release or preview
+const changes = await core.releases.changes({
+  projectId: project.id,
+  tagId: list[0].tagId,
+});
+// changes.currentVersion -> '1.0.0', the version it was built on
+// changes.nextVersion    -> '1.1.0', its own version
+// changes.bump           -> 'minor', the bump list() gives for it
+// changes.project        -> the Project as that Release holds it
+// changes.entryChanges   -> every Entry it added, deleted or modified
+```
+
+| The Release asked for | Compares against |
+| --- | --- |
+| a Release | the full Release it built on |
+| a preview Release | the last full Release before it |
+| either, with no full Release before it | the commit `core.projects.create()` made |
+
+The Release it was built on is the newest full Release whose version is below the version it targets, so a preview and the Release it targets answer the same side. Only the Release asked for is worked out, and only the two commits it compares are read.
+
+The call reads local tags and local commits, so it holds on a clone and on a working copy a synchronization brought another computer's Release into. It throws:
+
+- `NotFound` for a tag that is no Release of the Project.
+- `PreconditionFailed` when the side it compares against is not in this copy. A copy whose history is truncated, as a provisioned copy's is, holds each Release tag without the history between them, so a Release or preview Release with no full Release before it cannot be read there. Clone the Project to read it.
+
+### A Release an older Core made
+
+A Release keeps the file shapes the Core that made it wrote. They are migrated in memory before they are read, as in any read from history, and an object whose file this Core cannot read even then is still reported from the Release's own tree:
+
+- An object the tree holds is present, so none is reported as added or deleted because its file's shape moved since.
+- An Entry carries one change inside itself, that its Values moved. Where both sides are readable, its Values are compared. Where either side is not, its whole file is, so a Release that only rewrote such a file's shape is reported as `modified` too.
+- For a Collection, a Component or an Asset, which part changed cannot be read, so such a Release reports that the object is there and no change inside it.
 
 ## Versioning
 

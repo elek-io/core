@@ -16,6 +16,8 @@ import {
   createPagesCollection,
   createProject,
   createRefCollection,
+  expectCoreError,
+  titleValue,
 } from '../test/util.js';
 
 /**
@@ -105,12 +107,13 @@ describe('findDanglingReferences (forward scan)', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const referrer = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
       values: {
+        ...titleValue(),
         image: emptyRef(),
         related: entryRef(target.id, collection.id),
       },
@@ -140,7 +143,11 @@ describe('findDanglingReferences (forward scan)', function () {
     const referrer = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: assetRef(asset.id), related: emptyRef() },
+      values: {
+        ...titleValue(),
+        image: assetRef(asset.id),
+        related: emptyRef(),
+      },
     });
     await Fs.remove(core.util.pathTo.assetFile(project.id, asset.id));
 
@@ -165,12 +172,13 @@ describe('findDanglingReferences (forward scan)', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: refCollection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const referrer = await core.entries.create({
       projectId: project.id,
       collectionId: markdownCollection.id,
       values: {
+        ...titleValue(),
         body: {
           objectType: 'value',
           valueType: 'mdast',
@@ -225,13 +233,14 @@ describe('findDanglingReferences (forward scan)', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: refCollection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const itemId = uuid();
     const referrer = await core.entries.create({
       projectId: project.id,
       collectionId: pagesCollection.id,
       values: {
+        ...titleValue(),
         blocks: {
           objectType: 'value',
           valueType: 'component',
@@ -279,12 +288,13 @@ describe('findDanglingReferences (forward scan)', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const referrer = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
       values: {
+        ...titleValue(),
         image: assetRef(asset.id),
         related: entryRef(target.id, collection.id),
       },
@@ -320,12 +330,13 @@ describe('findDanglingReferences (forward scan)', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
       values: {
+        ...titleValue(),
         image: assetRef(asset.id),
         related: entryRef(target.id, collection.id),
       },
@@ -413,7 +424,7 @@ describe('Synchronize reference protection', function () {
     const target = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     await core.projects.synchronize({ id: project.id });
 
@@ -431,6 +442,7 @@ describe('Synchronize reference protection', function () {
       projectId: project.id,
       collectionId: collection.id,
       values: {
+        ...titleValue(),
         image: emptyRef(),
         related: entryRef(target.id, collection.id),
       },
@@ -525,7 +537,7 @@ describe('Synchronize reference protection', function () {
       await core.entries.create({
         projectId: copyId,
         collectionId: collection.id,
-        values: { image: emptyRef(), related: emptyRef() },
+        values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
       });
     });
 
@@ -533,7 +545,7 @@ describe('Synchronize reference protection', function () {
     await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
 
     await core.projects.synchronize({ id: project.id });
@@ -542,23 +554,23 @@ describe('Synchronize reference protection', function () {
     expect(changes.behind).toHaveLength(0);
   });
 
-  it('aborts cleanly and surfaces a PreconditionFailed on a textual conflict', async function () {
+  it('aborts cleanly and names the textual conflict as the cause', async function () {
     const project = await setupClient();
     const collection = await createRefCollection(project.id);
     const p = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const q = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     const x = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: { image: emptyRef(), related: emptyRef() },
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
     });
     await core.projects.synchronize({ id: project.id });
 
@@ -568,23 +580,40 @@ describe('Synchronize reference protection', function () {
         projectId: copyId,
         collectionId: collection.id,
         id: x.id,
-        values: { image: emptyRef(), related: entryRef(p.id, collection.id) },
+        values: {
+          ...titleValue(),
+          image: emptyRef(),
+          related: entryRef(p.id, collection.id),
+        },
       });
     });
     await core.entries.update({
       projectId: project.id,
       collectionId: collection.id,
       id: x.id,
-      values: { image: emptyRef(), related: entryRef(q.id, collection.id) },
+      values: {
+        ...titleValue(),
+        image: emptyRef(),
+        related: entryRef(q.id, collection.id),
+      },
     });
 
     const before = await core.projects.getChanges({ id: project.id });
     expect(before.ahead).toHaveLength(1);
     expect(before.behind).toHaveLength(1);
 
-    await expect(
-      core.projects.synchronize({ id: project.id })
-    ).rejects.toMatchObject({ type: 'PreconditionFailed' });
+    const refusal = await core.projects.synchronize({ id: project.id }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    // git's own output stays in the cause, where the conflicting path is, so
+    // the reason is the whole of what crosses a process boundary
+    expect(refusal).toMatchObject({
+      type: 'PreconditionFailed',
+      reason: 'textual_conflict',
+    });
+    expect(refusal instanceof CoreError && refusal.cause).toContain(x.id);
 
     // The rebase was aborted: the tree is clean and HEAD is the pre-sync commit,
     // so the repository was never left mid-rebase.
@@ -595,7 +624,7 @@ describe('Synchronize reference protection', function () {
     expect(after.behind).toHaveLength(1);
   });
 
-  it('refuses to sync a Project with uncommitted changes', async function () {
+  it('refuses to sync a Project with uncommitted changes and names them', async function () {
     const project = await createProject('Dirty sync');
     projectId = project.id;
     await createRefCollection(project.id);
@@ -603,9 +632,41 @@ describe('Synchronize reference protection', function () {
     // Dirty a tracked file so the working tree is not clean.
     await Fs.appendFile(core.util.pathTo.projectFile(project.id), '\n');
 
-    await expect(
-      core.projects.synchronize({ id: project.id })
-    ).rejects.toMatchObject({ type: 'PreconditionFailed' });
+    await expectCoreError(
+      core.projects.synchronize({ id: project.id }),
+      'PreconditionFailed',
+      'uncommitted changes',
+      'uncommitted_changes'
+    );
+  });
+
+  it('names a remote that advanced as the cause of a refused push', async function () {
+    const project = await setupClient();
+    const collection = await createRefCollection(project.id);
+    await core.projects.synchronize({ id: project.id });
+
+    // Another client pushes, so the remote holds a commit this one lacks
+    await pushFromOtherClient(project.id, async (copyId) => {
+      await core.entries.create({
+        projectId: copyId,
+        collectionId: collection.id,
+        values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
+      });
+    });
+    await core.entries.create({
+      projectId: project.id,
+      collectionId: collection.id,
+      values: { ...titleValue(), image: emptyRef(), related: emptyRef() },
+    });
+
+    // Pushed without integrating first, which is what synchronize() answers
+    // by re-integrating, up to its cap
+    await expectCoreError(
+      core.git.push(core.util.pathTo.project(project.id)),
+      'PreconditionFailed',
+      'the remote advanced',
+      'remote_advanced'
+    );
   });
 
   it('retries the push after a non-fast-forward rejection', async function () {
@@ -618,7 +679,9 @@ describe('Synchronize reference protection', function () {
     pushSpy.mockImplementationOnce(() =>
       Promise.reject(
         CoreError.preconditionFailed(
-          'Push rejected because the remote advanced. Re-integrate the remote changes and try again.'
+          'Push rejected because the remote advanced. Re-integrate the remote changes and try again.',
+          undefined,
+          'remote_advanced'
         )
       )
     );
@@ -628,5 +691,30 @@ describe('Synchronize reference protection', function () {
     expect(pushSpy).toHaveBeenCalledTimes(2);
     const changes = await core.projects.getChanges({ id: project.id });
     expect(changes.ahead).toHaveLength(0);
+  });
+
+  it('retries nothing for a refusal that only reads like one', async function () {
+    const project = await setupClient();
+    await createRefCollection(project.id);
+
+    // The words of a non-fast-forward rejection without its reason. Core
+    // tells its own refusals apart by the reason alone, so this one reaches
+    // the caller rather than being retried
+    const pushSpy = vi.spyOn(core.git, 'push');
+    pushSpy.mockImplementationOnce(() =>
+      Promise.reject(
+        CoreError.preconditionFailed(
+          'Push rejected because the remote advanced. Re-integrate the remote changes and try again.'
+        )
+      )
+    );
+
+    await expectCoreError(
+      core.projects.synchronize({ id: project.id }),
+      'PreconditionFailed',
+      'the remote advanced'
+    );
+
+    expect(pushSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -24,7 +24,7 @@ import {
   resolveLogLevel,
   resolveRemoteAccessToken,
 } from './node.js';
-import { CoreError } from './shared.js';
+import { CoreError, uuid } from './shared.js';
 
 describe('isNotEmpty', () => {
   it('returns false for null', () => {
@@ -61,7 +61,7 @@ describe('isNotEmpty', () => {
 });
 
 describe('files', () => {
-  const testDir = Path.join(Os.tmpdir(), 'elek-io-test-files');
+  const testDir = Path.join(Os.tmpdir(), `elek-io-test-files-${uuid()}`);
 
   beforeAll(async () => {
     await Fs.ensureDir(testDir);
@@ -105,7 +105,7 @@ describe('files', () => {
 });
 
 describe('folders', () => {
-  const testDir = Path.join(Os.tmpdir(), 'elek-io-test-folders');
+  const testDir = Path.join(Os.tmpdir(), `elek-io-test-folders-${uuid()}`);
 
   beforeAll(async () => {
     await Fs.ensureDir(testDir);
@@ -147,15 +147,24 @@ describe('resolveDataDir', () => {
   });
 
   it('returns the ELEK_IO_DATA_DIR environment variable when set', () => {
-    const envDataDir = Path.join(Os.tmpdir(), 'elek-io-core-env-test');
+    const envDataDir = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-env-test-${uuid()}`
+    );
     vi.stubEnv('ELEK_IO_DATA_DIR', envDataDir);
 
     expect(resolveDataDir()).toBe(envDataDir);
   });
 
   it('prefers the given data directory over the environment variable', () => {
-    const envDataDir = Path.join(Os.tmpdir(), 'elek-io-core-env-test');
-    const optionDataDir = Path.join(Os.tmpdir(), 'elek-io-core-option-test');
+    const envDataDir = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-env-test-${uuid()}`
+    );
+    const optionDataDir = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-option-test-${uuid()}`
+    );
     vi.stubEnv('ELEK_IO_DATA_DIR', envDataDir);
 
     expect(resolveDataDir(optionDataDir)).toBe(optionDataDir);
@@ -174,7 +183,10 @@ describe('resolveDataDir', () => {
     expect(resolveDataDir('')).toBe(defaultDataDir);
     expect(resolveDataDir('   ')).toBe(defaultDataDir);
 
-    const envDataDir = Path.join(Os.tmpdir(), 'elek-io-core-env-test');
+    const envDataDir = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-env-test-${uuid()}`
+    );
     vi.stubEnv('ELEK_IO_DATA_DIR', envDataDir);
     expect(resolveDataDir('')).toBe(envDataDir);
   });
@@ -189,7 +201,10 @@ describe('resolveDataDir', () => {
 
   it('normalizes trailing separators', () => {
     vi.stubEnv('ELEK_IO_DATA_DIR', undefined);
-    const dataDir = Path.join(Os.tmpdir(), 'elek-io-core-trailing-test');
+    const dataDir = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-trailing-test-${uuid()}`
+    );
 
     expect(resolveDataDir(dataDir + Path.sep)).toBe(dataDir);
   });
@@ -299,6 +314,20 @@ describe('resolveCloudUrl', () => {
       /http or https/
     );
   });
+
+  it('repeats a refused address without its credentials', () => {
+    // A staging Cloud behind HTTP basic auth carries a password in its
+    // address, and no message Core writes repeats one
+    vi.stubEnv('ELEK_IO_CLOUD_URL', 'ftp://nils:ghp_notreal@127.0.0.1:31311');
+    expect(() => resolveCloudUrl()).toThrowError(
+      'ELEK_IO_CLOUD_URL must be an http or https URL, got "ftp://[redacted]@127.0.0.1:31311"'
+    );
+
+    vi.stubEnv('ELEK_IO_CLOUD_URL', undefined);
+    expect(() =>
+      resolveCloudUrl('ftp://nils:ghp_notreal@127.0.0.1:31311')
+    ).toThrowError('got "ftp://[redacted]@127.0.0.1:31311"');
+  });
 });
 
 describe('resolveCloudToken', () => {
@@ -399,7 +428,7 @@ describe('resolveContentRef', () => {
 });
 
 describe('createPathTo', () => {
-  const root = Path.join(Os.tmpdir(), 'elek-io-core-path-test');
+  const root = Path.join(Os.tmpdir(), `elek-io-core-path-test-${uuid()}`);
   const pathTo = createPathTo(root);
 
   it('roots every static path under the given data directory', () => {
@@ -448,7 +477,10 @@ describe('createPathTo', () => {
   });
 
   it('yields disjoint paths for two different data directories', () => {
-    const otherRoot = Path.join(Os.tmpdir(), 'elek-io-core-other-path-test');
+    const otherRoot = Path.join(
+      Os.tmpdir(),
+      `elek-io-core-other-path-test-${uuid()}`
+    );
     const otherPathTo = createPathTo(otherRoot);
 
     expect(otherPathTo.projects).not.toBe(pathTo.projects);
@@ -531,6 +563,15 @@ describe('resolveCloudGitUrl', () => {
     expect(() =>
       resolveCloudGitUrl(undefined, 'https://api.elek.io')
     ).toThrowError(/ELEK_IO_CLOUD_GIT_URL/);
+  });
+
+  it('repeats a refused pattern without its credentials', () => {
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', 'ftp://nils:ghp_notreal@git.elek.io');
+    expect(() =>
+      resolveCloudGitUrl(undefined, 'https://api.elek.io')
+    ).toThrowError(
+      'ELEK_IO_CLOUD_GIT_URL must be an http or https URL, got "ftp://[redacted]@git.elek.io"'
+    );
   });
 });
 

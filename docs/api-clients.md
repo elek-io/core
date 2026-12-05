@@ -64,9 +64,14 @@ Unlike `generate:client`, this emits **type definitions only - no runtime code**
 
 - a `ProjectLanguage` union narrowed to that Project's languages
 - typed interfaces for every Collection, Component and Entry, with their values narrowed to the same languages
-- id constants
+- id constants, which a `dynamic` field's item union is discriminated on: `case HeroComponentId:`
 
-Use these to type content you load yourself, through the [Astro integration](./usage.md#astro-integration) or your own fetch layer, without pulling in the client.
+Use these to type content you load yourself, through the [local API](./local-api.md), an [export](./export.md) or your own fetch layer, without pulling in the client.
+
+An Astro site needs none of it:
+
+- The [loaders](./usage.md#astro-integration) supply its types, for the shape they transform an Entry into rather than for the stored one.
+- Their item union is discriminated on the Component's slug rather than on an id constant, see [Rendering a dynamic field](./usage.md#rendering-a-dynamic-field). The id is on every item there too, so both can be read side by side.
 
 A single Project writes `types.ts`. Multiple Projects write one `types-{projectId}.ts` per Project. With no Projects in the data directory nothing is written and the command exits successfully, for either language.
 
@@ -80,9 +85,30 @@ Both commands generate TypeScript first. Passing `js` as the language compiles i
 npm install --save-dev tsdown typescript
 ```
 
-Install them as dev dependencies of the project you run `elek` in. Without them the `js` language fails with a message naming both, and every other command, including both generators with the default `ts` language, is unaffected.
+Install them as dev dependencies of the project you run `elek` in. Without them the `js` language fails with a message naming both once there is something to compile, and every other command, including both generators with the default `ts` language, is unaffected.
 
-On **TypeScript 7** the compiler also needs a `tsconfig.json` in the project, otherwise it fails with `tsgo generator requires a tsconfig file to be specified`. TypeScript 5 and 6 have no such requirement.
+**TypeScript 7 needs a `tsconfig.json`**, and TypeScript 5 and 6 need none:
+
+- Without one, either command fails with "The `tsgo` generator requires a tsconfig file to be specified."
+- That `tsconfig.json` has to cover the output directory. Writing into a directory its `include` leaves out fails with `tsgo did not generate dts file` and exits 1, with the generated `.ts` file left behind.
+
+Core's default `./.elek.io` is outside a typical `include: ["src"]`, so writing into it fails, for example with `elek generate:types ./.elek.io js`. Any one of these fixes it:
+
+- Generate into a directory the tsconfig already covers, for example `elek generate:types ./src/elek js`.
+- Add the output directory to the tsconfig's `include` as an explicit glob, `".elek.io/**/*"`. A bare `".elek.io"` does not cover it, because TypeScript's directory globs skip names beginning with a dot.
+- Use TypeScript 6, which compiles into either location.
+
+`isolatedDeclarations` is the one option that takes `generate:client js` away on TypeScript 7, whatever directory you write into. It routes declaration generation through Oxc instead of `tsgo`:
+
+- Oxc exits 1 on `TS9007` for a function of the generated client without an explicit return type. That function is a Collection's `entries.list`, so a client generated while no Collection exists anywhere still compiles.
+- `generate:types js` is unaffected, and compiles into any directory with the option on.
+
+**TypeScript 7.0 compiles with a deprecation warning**, from tsdown 0.23.5 on: "The `tsgo` generator on TypeScript 7.0 is deprecated and will be removed in the next minor. Upgrade to TypeScript 7.1 or later."
+
+- Both commands still do their work, and the warning is tsdown's rather than Core's, so a newer TypeScript 7 is what answers it.
+- Core's `typescript` peer range takes a released 7.1 and no prerelease of it. `npm install -D typescript@7.1.0-beta` beside Core exits 1 with `ERESOLVE` where no TypeScript is installed yet, and warns where a supported one already is.
+- Stay on TypeScript 7.0 or 6 until 7.1 is released.
+- `isolatedDeclarations` prints none, because Oxc generates there.
 
 ## Output location
 
@@ -90,5 +116,6 @@ Both commands default to `./.elek.io`. That directory is also the CLI's default 
 
 ## See also
 
-- [`local-api.md`](./local-api.md) - the REST API the generated client reads from- [`usage.md`](./usage.md) - the CLI and the Astro integration in context
+- [`local-api.md`](./local-api.md) - the REST API the generated client reads from
+- [`usage.md`](./usage.md) - the CLI and the Astro integration in context
 - [`export.md`](./export.md) - exporting content to plain JSON instead

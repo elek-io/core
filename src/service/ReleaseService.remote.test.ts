@@ -2,7 +2,7 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type ElekIoCore from '../index.node.js';
-import core, { projectFileSchema, testUserProps } from '../test/setup.js';
+import core, { projectFileSchema, testUserProps, uuid } from '../test/setup.js';
 import {
   createBareRemoteOf,
   createCollection,
@@ -11,6 +11,7 @@ import {
   createTmpCore,
   execGit,
   expectCoreError,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -25,6 +26,7 @@ describe('ReleaseService against a remote', function () {
   /** A minor change, with a slug of its own so it never clashes. */
   async function addCollection(on: ElekIoCore, projectId: string) {
     counter += 1;
+    const titleFieldDefinitionId = uuid();
     return on.collections.create({
       projectId,
       icon: 'home',
@@ -34,7 +36,8 @@ describe('ReleaseService against a remote', function () {
       },
       description: { en: 'A change', de: 'A change' },
       slug: { singular: `thing-${counter}`, plural: `things-${counter}` },
-      fieldDefinitions: [],
+      entryTitleFieldDefinitionId: titleFieldDefinitionId,
+      fieldDefinitions: [titleFieldDefinition(titleFieldDefinitionId)],
     });
   }
 
@@ -42,6 +45,21 @@ describe('ReleaseService against a remote', function () {
   async function rename(on: ElekIoCore, id: string, name: string) {
     const project = await on.projects.read({ id });
     await on.projects.update({ ...project, name });
+  }
+
+  /**
+   * A commit on the checked-out branch, made through the git layer because
+   * Core refuses every write while a Project is off `draft`.
+   */
+  async function commitByHand(path: string, id: string, name: string) {
+    const filePath = core.util.pathTo.projectFile(id);
+    const projectFile = projectFileSchema.parse(await Fs.readJson(filePath));
+    await Fs.writeJson(filePath, { ...projectFile, name });
+    await core.git.add(path, [filePath]);
+    await core.git.commit(path, {
+      method: 'update',
+      reference: { objectType: 'project', id },
+    });
   }
 
   /** The Project version committed on a ref of a repository. */
@@ -142,7 +160,7 @@ describe('ReleaseService against a remote', function () {
     });
     expect(result.version).toEqual(expected.nextVersion);
     expect(await versionAt(remotePath, 'main')).toEqual(expected.nextVersion);
-  }, 60000);
+  });
 
   it('should push main, draft and the tag, so a working copy that synchronizes holds the Release', async function () {
     const remotePath = await remote();
@@ -215,7 +233,7 @@ describe('ReleaseService against a remote', function () {
       );
     }
     expect(await versionAt(remotePath, 'main')).toEqual(diff.nextVersion);
-  }, 90000);
+  });
 
   it('should refuse a Release whose draft is behind the remote draft before changing anything', async function () {
     const remotePath = await remote();
@@ -272,7 +290,7 @@ describe('ReleaseService against a remote', function () {
     await core.projects.synchronize({ id: b.project.id });
     const result = await core.releases.create({ projectId: b.project.id });
     expect(result.diff.collectionChanges).toEqual(ownChanges);
-  }, 90000);
+  });
 
   it('should refuse when the remote main holds a Release its draft lacks', async function () {
     const remotePath = await remote();
@@ -297,7 +315,7 @@ describe('ReleaseService against a remote', function () {
       'PreconditionFailed',
       lacksMain
     );
-  }, 60000);
+  });
 
   it('should refuse when the local main holds commits the remote main lacks', async function () {
     const remotePath = await remote();
@@ -306,7 +324,7 @@ describe('ReleaseService against a remote', function () {
 
     // A commit on main that was never pushed
     await core.projects.branches.switch({ id: project.id, branch: 'main' });
-    await rename(core, project.id, 'Edited on main');
+    await commitByHand(path, project.id, 'Edited on main');
     await core.projects.branches.switch({ id: project.id, branch: 'draft' });
     const mainBefore = await core.git.revParse(path, 'main');
 
@@ -324,7 +342,7 @@ describe('ReleaseService against a remote', function () {
 
     expect(await core.git.revParse(path, 'main')).toEqual(mainBefore);
     expect(await core.git.revParse(remotePath, 'main')).not.toEqual(mainBefore);
-  }, 30000);
+  });
 
   it('should create the remote draft when releasing onto a remote without one', async function () {
     const creator = await createProject();
@@ -353,7 +371,7 @@ describe('ReleaseService against a remote', function () {
       await other.core.projects.branches.current({ id: other.project.id })
     ).toEqual('draft');
     expect(other.project.version).toEqual(result.version);
-  }, 60000);
+  });
 
   // A shell hook needs a POSIX shell, which git on a Windows runner is not
   // guaranteed to have. The race below covers the unwind on every platform
@@ -379,8 +397,7 @@ describe('ReleaseService against a remote', function () {
       expect(await refsOf(remotePath)).toEqual(remoteBefore);
       expect(await stateOf(path)).toEqual(localBefore);
       expect(await refsOf(path, 'refs/tags')).toEqual(tagsBefore);
-    },
-    30000
+    }
   );
 
   it('should land nothing and unwind when the remote draft advances during the Release', async function () {
@@ -420,7 +437,7 @@ describe('ReleaseService against a remote', function () {
     );
     expect(await stateOf(b.path)).toEqual(localBefore);
     expect(await refsOf(b.path, 'refs/tags')).toEqual(tagsBefore);
-  }, 60000);
+  });
 
   it('should refuse a remote without atomic push support and land nothing', async function () {
     const remotePath = await remote();
@@ -446,7 +463,7 @@ describe('ReleaseService against a remote', function () {
     expect(await refsOf(remotePath)).toEqual(remoteBefore);
     expect(await stateOf(path)).toEqual(localBefore);
     expect(await refsOf(path, 'refs/tags')).toEqual(tagsBefore);
-  }, 30000);
+  });
 
   it('should release a Project without a remote against its local main, without fetching', async function () {
     const project = await createProject();
@@ -471,5 +488,5 @@ describe('ReleaseService against a remote', function () {
     expect(second.version).toEqual('0.1.1');
     expect(await versionAt(projectPath, 'main')).toEqual('0.1.1');
     expect(fetch).not.toHaveBeenCalled();
-  }, 30000);
+  });
 });

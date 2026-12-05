@@ -26,6 +26,7 @@ describe('caches after git rewrites the working tree', function () {
       icon: collection.icon,
       name: collection.name,
       description: collection.description,
+      entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
       fieldDefinitions: collection.fieldDefinitions,
       slug: { singular: 'article', plural: 'articles' },
     });
@@ -70,7 +71,7 @@ describe('caches after git rewrites the working tree', function () {
       slug: 'products',
     });
     expect(products.id).toBe(collection.id);
-  }, 60000);
+  });
 
   it('keeps a Collection slug unique against the tree the reset left behind', async function () {
     const { project } = await projectWithRenamedCollection();
@@ -78,7 +79,7 @@ describe('caches after git rewrites the working tree', function () {
     await expect(createCollection(project.id)).rejects.toMatchObject({
       type: 'Conflict',
     });
-  }, 60000);
+  });
 
   it('resolves a Component slug against the tree the reset left behind', async function () {
     const { project, component } = await projectWithRenamedComponent();
@@ -91,7 +92,7 @@ describe('caches after git rewrites the working tree', function () {
       slug: 'hero',
     });
     expect(hero.id).toBe(component.id);
-  }, 60000);
+  });
 
   it('keeps a Component slug unique against the tree the reset left behind', async function () {
     const { project } = await projectWithRenamedComponent();
@@ -99,7 +100,7 @@ describe('caches after git rewrites the working tree', function () {
     await expect(createComponent(project.id)).rejects.toMatchObject({
       type: 'Conflict',
     });
-  }, 60000);
+  });
 });
 
 /**
@@ -118,7 +119,9 @@ describe('caches with caching off', function () {
       cache: false,
       log: { hasProcessErrorHandlers: false },
     });
-    onTestFinished(() => reader.dispose());
+    onTestFinished(async () => {
+      await reader.dispose();
+    });
     await reader.collections.resolveCollectionId({
       projectId: project.id,
       idOrSlug: 'products',
@@ -131,6 +134,7 @@ describe('caches with caching off', function () {
       icon: renamed.icon,
       name: renamed.name,
       description: renamed.description,
+      entryTitleFieldDefinitionId: renamed.entryTitleFieldDefinitionId,
       fieldDefinitions: renamed.fieldDefinitions,
       slug: { singular: 'article', plural: 'articles' },
     });
@@ -142,7 +146,7 @@ describe('caches with caching off', function () {
         idOrSlug: 'products',
       })
     ).toBe(replacement.id);
-  }, 60000);
+  });
 });
 
 /**
@@ -162,6 +166,7 @@ describe('caches while a Collection is being created', function () {
       icon: like.icon,
       name: like.name,
       description: like.description,
+      entryTitleFieldDefinitionId: like.entryTitleFieldDefinitionId,
       fieldDefinitions: like.fieldDefinitions,
       slug,
     });
@@ -222,5 +227,5 @@ describe('caches while a Collection is being created', function () {
         plural: 'articles',
       })
     ).rejects.toMatchObject({ type: 'Conflict' });
-  }, 60000);
+  });
 });

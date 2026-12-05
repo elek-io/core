@@ -31,12 +31,20 @@ The log record carries the type, the method and the status code as the `error.ty
 
 A method that changes a Project, its content or its remote uses `this.mutating()` rather than `validated()`. It is `validated()` with one thing in front: `assertNotReadOnly()`, called before the input is parsed, because a write is refused in read-only mode whatever its input says.
 
-Two guards sit around it, both raising a logged `CoreError.preconditionFailed`:
+Three guards sit around it, each raising a logged `CoreError.preconditionFailed`:
 
 - `assertNotReadOnly(context)` refuses every write while `isReadOnly` is set. `mutating()` calls it, and a method that has to read before it can validate calls it directly at its entry point, so nothing touches disk first.
 - `assertNotProvisioned(context, projectId)` refuses a write to a provisioned copy, which the next provision run would overwrite. It needs the Project id, so it is called at the point that id is first known, not at the entry point. Deleting a Project is exempt, it is the escape hatch that removes a copy.
+- `assertOnDraft(context, projectId)` refuses a write while the Project's working tree is off `draft`. It reads the branch through git, and a folder with no `.git` in it has none to read, so a Project that is not on disk and half of one an interrupted copy or delete left behind are both left to the read that follows, which raises `NotFound`.
 
-So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the real validation.
+The branch guard runs right after the provisioned one, so a provisioned copy, which sits detached on a Release tag, still names its own cause. Deleting a Project, `setRemoteOriginUrl` and `branches.switch` are exempt, the last one because it is what gets a Project back to `draft`.
+
+So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the branch, then the real validation.
+
+`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
+
+- It allows the upgrade branch beside `draft`, which is the one state `assertOnDraft` lets past.
+- The allowance lives in an `AsyncLocalStorage`, so it reaches the upgrade's own calls and nothing else. A write a consumer starts beside a running upgrade reads no store and keeps its refusal, rather than committing onto a branch a failed upgrade deletes.
 
 ### The two-stage parse
 
@@ -52,6 +60,7 @@ const { projectId, collectionId } = this.parseOrThrow(
   props
 );
 await this.assertNotProvisioned('create', projectId);
+await this.assertOnDraft('create', projectId);
 // ... read the Project's languages and the Collection, build the schema ...
 return this.mutating(
   'create',
@@ -158,6 +167,30 @@ Two failures fail hard by decision rather than by structure:
 - An exact version pin promises reproducibility, so it falls back onto itself or not at all. The matching case never reaches the network, because `holdsPinnedVersion` short-circuits it.
 
 `classifyAuthError` carries the weight of the `Unauthorized` decision, so it only reports an SSH failure as authentication when git's output actually names a permission problem. Without that, every offline SSH remote would classify as `Unauthorized` and lose the fallback entirely.
+
+### A refusal carries a value, not a message to match
+
+`CoreError` carries a `reason` from the closed `CoreErrorReason` list beside its `type`, filled by the refusals [`../docs/git-and-sync.md`](../docs/git-and-sync.md#a-refused-sync-names-its-cause) lists and by the read-only and provisioned-copy guards wherever they raise.
+
+It is a field of its own rather than `Error.cause`, which was the first pick and was rejected:
+
+- `cause` already carries git's stdout and stderr, which echo the command line and can hold a remote URL with a credential, so a host such as Desktop drops it at its process boundary rather than forwarding it, while the local API answers with its stack because nothing there leaves the computer.
+- A host that forwards the cause to a window would then have to tell structured data from git's text, and a refusal would arrive with nothing to branch on.
+
+Each value names the state Core refused for rather than the call that was refused, which is why `read_only_mode` and `provisioned_copy` are set in `assertNotReadOnly` and `assertNotProvisioned` and in the git-layer backstops alike.
+
+`not_on_draft` comes from one `notOnDraftError`, which `assertOnDraft` throws for an edit, a sync or an upgrade, and the `diff` behind every Release call throws for a Release. The states below the service layer carry theirs the same way:
+
+- `classifyLoadError`, for a loader that failed.
+- `CloudClient.request`, for a Cloud that did not answer.
+- The `git-token` and `git-access` refusals, for a git host Cloud could not reach.
+- `GitCredentialRelay` and `CloudGitAccess`, for a remote naming no Project and for a Project on another host.
+
+A refusal with no value leaves `reason` absent, so a caller still branches on the `type`.
+
+That is also what keeps `synchronize()`'s own promise: every `PreconditionFailed` it can raise carries a value, the ones a git command throws out of `GitService.run` included, and a new refusal below the service layer has to pick one or break that promise.
+
+`synchronize()` reads the `reason` as well, to tell its own retryable non-fast-forward rejection from any other refusal. It matched the first words of the message before, which a reworded message would have broken without a test noticing, the same reason the offline fallback above is scoped by phase.
 
 ### Stack traces in API error responses
 

@@ -1,7 +1,12 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import Semver from 'semver';
-import type { FileReference, ObjectType, Version } from '../schema/index.js';
+import type {
+  FileReference,
+  ObjectType,
+  Uuid,
+  Version,
+} from '../schema/index.js';
 import {
   cloneProjectSchema,
   contentChannelSchema,
@@ -61,6 +66,9 @@ import {
   projectMigrations,
 } from './migrations/index.js';
 import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
+import { acceptedContentLossOf } from '../util/contentLoss.js';
+import { redactUrlCredentials } from '../util/git.js';
+import { INITIAL_PROJECT_VERSION } from '../util/release.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import type { AssetService } from './AssetService.js';
@@ -151,7 +159,7 @@ export class ProjectService
           created: datetime(),
           updated: null,
           coreVersion: this.coreVersion,
-          version: '0.0.1',
+          version: INITIAL_PROJECT_VERSION,
         };
 
         const projectPath = this.pathTo.project(id);
@@ -248,7 +256,7 @@ export class ProjectService
 
         if (alreadyExists) {
           throw CoreError.conflict(
-            `Tried to clone Project "${projectFile.id}" from "${props.url}" - but the Project already exists locally`
+            `Cannot clone Project "${projectFile.id}": it already exists locally. Delete it before cloning it again.`
           );
         }
 
@@ -499,7 +507,7 @@ export class ProjectService
     );
     if (projectFile.id !== id) {
       throw CoreError.badRequest(
-        `The remote at "${url}" contains Project "${projectFile.id}", not the requested Project "${id}"`
+        `The remote at "${redactUrlCredentials(url)}" contains Project "${projectFile.id}", not the requested Project "${id}"`
       );
     }
     // Fails fast on version skew, before the copy is used
@@ -787,7 +795,8 @@ export class ProjectService
   /**
    * Writes `project.json` and commits it.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch.
    * A failure between the write and the commit rolls the working tree back,
    * so the Project on disk is the one before the call.
    *
@@ -800,6 +809,7 @@ export class ProjectService
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('update', validatedProps.id);
+        await this.assertOnDraft('update', validatedProps.id);
 
         const projectPath = this.pathTo.project(validatedProps.id);
         const filePath = this.pathTo.projectFile(validatedProps.id);
@@ -836,17 +846,17 @@ export class ProjectService
    *
    * Throws `UpgradeFailed` when the Project was written by a newer Core or is
    * already up to date without `force`, and `PreconditionFailed` in read-only
-   * mode and on a provisioned copy.
+   * mode, on a provisioned copy and while the Project is off `draft`.
    */
   public upgrade(props: UpgradeProjectProps): Promise<void> {
     return this.mutating('upgrade', upgradeProjectSchema, props, async () => {
       await this.assertNotProvisioned('upgrade', props.id);
+      await this.assertOnDraft('upgrade', props.id);
 
       const projectPath = this.pathTo.project(props.id);
       const projectFilePath = this.pathTo.projectFile(props.id);
 
       const currentProjectFile = await this.ensureProjectIsUpgradeable(
-        projectPath,
         projectFilePath,
         props.force
       );
@@ -878,11 +888,19 @@ export class ProjectService
           create: true,
         });
 
-        await this.upgradeAllObjectFiles(
-          props.id,
-          assetReferences,
-          componentReferences,
-          collectionReferences
+        // Every file is migrated through the same public update methods a
+        // consumer writes through, which refuse a Project off `draft`, so
+        // the upgrade allows its own calls on its own branch while they run
+        await AbstractEntityService.upgradingOn(
+          projectPath,
+          upgradeBranchName,
+          () =>
+            this.upgradeAllObjectFiles(
+              props.id,
+              assetReferences,
+              componentReferences,
+              collectionReferences
+            )
         );
 
         // Persist the migrated Project file directly. update() intentionally
@@ -961,25 +979,16 @@ export class ProjectService
   }
 
   /**
-   * Switches to the draft branch and verifies the Project can be upgraded.
+   * Verifies the Project can be upgraded.
    *
    * Throws when the Projects Core version is ahead of the current Core version,
    * or when it is already up to date and the upgrade was not forced.
    * Returns the current Project file so the caller can migrate it.
    */
   private async ensureProjectIsUpgradeable(
-    projectPath: string,
     projectFilePath: string,
     force: boolean | undefined
   ): Promise<Record<string, unknown> & { coreVersion: string }> {
-    const currentBranch = await this.gitService.branches.current(projectPath);
-    if (currentBranch !== projectBranchSchema.enum.draft) {
-      await this.gitService.branches.switch(
-        projectPath,
-        projectBranchSchema.enum.draft
-      );
-    }
-
     const readProjectFile = upgradeableFileSchema.safeParse(
       await this.jsonFileService.unsafeRead(projectFilePath)
     );
@@ -1125,13 +1134,14 @@ export class ProjectService
       );
     },
     /**
-     * Moves the Project's working tree, so every subsequent create, update
-     * and delete commits to whatever branch is now current. Switching back to
-     * `draft` is the caller's job.
+     * Moves the Project's working tree, so `main` can be read as released.
+     * Off `draft` every create, update and delete, `update()` and
+     * `synchronize()` are refused, so switching back is the caller's job.
      *
      * Throws `PreconditionFailed` on a provisioned copy, and git fails on
      * uncommitted changes unless `options.discardChanges` is set, which
-     * throws that work away. Not blocked in read-only mode.
+     * throws that work away. Not blocked in read-only mode, and not by the
+     * branch the Project is on, which is what gets it back to `draft`.
      */
     switch: (props: SwitchBranchProjectProps): Promise<void> => {
       return this.validated(
@@ -1272,16 +1282,16 @@ export class ProjectService
   }
 
   /**
-   * Integrates the changes of `origin` into the current branch and pushes it.
-   * A remote without `draft`, such as a new and empty one, gets the first
-   * push instead: `main`, `draft` and the Release tags in one atomic push.
+   * Integrates `origin` into `draft` and pushes it, or makes the first push
+   * when the remote holds no `draft`. Refused while the Project is off
+   * `draft`, so unreleased edits never reach the remote's `main`.
    *
-   * A refused sync pushes no ref: `PreconditionFailed` for a remote holding
-   * anything but this Project or lacking atomic pushes for the first push,
-   * `Conflict` for dangling references, whose commits stay local for repair.
+   * A refusal pushes no ref and names its cause in `reason`, one value of
+   * the table the doc holds, `not_on_draft` for the branch and
+   * `uncommitted_changes` for a dirty tree among them. Dangling references
+   * raise `Conflict` instead.
    *
    * @see ../../docs/git-and-sync.md
-   * @see ../../contributing/reference-integrity.md
    */
   public synchronize(props: SynchronizeProjectProps): Promise<void> {
     return this.mutating(
@@ -1290,6 +1300,7 @@ export class ProjectService
       props,
       async () => {
         await this.assertNotProvisioned('synchronize', props.id);
+        await this.assertOnDraft('synchronize', props.id);
 
         const projectPath = this.pathTo.project(props.id);
 
@@ -1299,7 +1310,8 @@ export class ProjectService
         if (!uncommitted.isClean) {
           throw CoreError.preconditionFailed(
             `Project "${props.id}" has uncommitted changes. Commit or discard them before synchronizing.`,
-            uncommitted.files
+            uncommitted.files,
+            'uncommitted_changes'
           );
         }
 
@@ -1353,13 +1365,11 @@ export class ProjectService
           } catch (error) {
             // A non-fast-forward rejection means the remote advanced between the
             // fetch and the push. Re-integrate and try again, up to the cap.
-            // Matched on the message `push` sets for that specific case, so an
-            // unrelated `PreconditionFailed` (for example a broken LFS endpoint)
-            // is not mistaken for a retryable race.
+            // Told apart by the reason `push` names, so an unrelated refusal
+            // (for example a broken LFS endpoint) is not mistaken for a
+            // retryable race, and no message's text decides it.
             const isNonFastForward =
-              error instanceof CoreError &&
-              error.type === 'PreconditionFailed' &&
-              error.message.startsWith('Push rejected because the remote');
+              error instanceof CoreError && error.reason === 'remote_advanced';
             if (isNonFastForward && attempt < maxAttempts) {
               continue;
             }
@@ -1390,7 +1400,9 @@ export class ProjectService
     );
 
     const holdsSomethingElse = CoreError.preconditionFailed(
-      `The remote of Project "${id}" holds something other than this Project, so nothing was pushed. Core never merges unrelated histories. Connect the Project to an empty repository, created without a README, license or .gitignore.`
+      `The remote of Project "${id}" holds something other than this Project, so nothing was pushed. Core never merges unrelated histories. Connect the Project to an empty repository, created without a README, license or .gitignore.`,
+      undefined,
+      'remote_holds_something_else'
     );
     if (remoteRefs.length > 0 && remoteBranches.length === 0) {
       throw holdsSomethingElse;
@@ -1417,7 +1429,9 @@ export class ProjectService
         (await this.gitService.isAncestor(projectPath, `origin/${main}`, main));
       if (!containsRemoteMain) {
         throw CoreError.preconditionFailed(
-          `The remote holds the "${main}" of Project "${id}" without "${draft}", and that "${main}" holds commits the local "${main}" lacks, so nothing was pushed. Synchronize the working copy that pushed it instead, because a push from here would leave "${main}" and "${draft}" apart.`
+          `The remote holds the "${main}" of Project "${id}" without "${draft}", and that "${main}" holds commits the local "${main}" lacks, so nothing was pushed. Synchronize the working copy that pushed it instead, because a push from here would leave "${main}" and "${draft}" apart.`,
+          undefined,
+          'remote_main_without_draft'
         );
       }
     }
@@ -1690,6 +1704,51 @@ export class ProjectService
     await Fs.writeFile(Path.join(path, '.gitattributes'), lines.join('\n'));
   }
 
+  /**
+   * Runs an update a migration drives, accepting the content that migration
+   * deletes and nothing else.
+   *
+   * A migration is not a model edit somebody can be asked about: a Project
+   * stays unreadable until it is applied, so refusing here would leave a
+   * Project nobody can upgrade. The accepted ids come from the refusal
+   * itself, and the loss is recorded in the log.
+   *
+   * @see ../../docs/schema-changes.md
+   */
+  private async updateAcceptingMigrationContentLoss(
+    projectId: string,
+    objectType: ObjectType,
+    filePath: string,
+    update: (acceptedContentLoss?: Uuid[]) => Promise<unknown>
+  ): Promise<void> {
+    try {
+      await update();
+      return;
+    } catch (error) {
+      const acceptedContentLoss = acceptedContentLossOf(error);
+      if (acceptedContentLoss.length === 0) {
+        throw error;
+      }
+      const count = acceptedContentLoss.length;
+      const dropped =
+        count === 1
+          ? '1 field definition, because a migration removed it'
+          : `${count} field definitions, because a migration removed them`;
+      // Ids, a path and a count, never a Value, see contributing/logging.md
+      this.logService.warn({
+        source: 'core',
+        message: `Upgrading ${objectType} "${filePath}" drops the content of ${dropped}`,
+        meta: {
+          'elek.project.id': projectId,
+          'elek.object.type': objectType,
+          'file.path': filePath,
+          'elek.field_definition.ids': acceptedContentLoss,
+        },
+      });
+      await update(acceptedContentLoss);
+    }
+  }
+
   private async upgradeObjectFile(
     projectId: string,
     objectType: ObjectType,
@@ -1725,10 +1784,17 @@ export class ProjectService
           await this.jsonFileService.unsafeRead(componentFilePath);
         const migratedComponentFile =
           this.componentService.migrate(prevComponentFile);
-        await this.componentService.update({
+        await this.updateAcceptingMigrationContentLoss(
           projectId,
-          ...migratedComponentFile,
-        });
+          objectType,
+          componentFilePath,
+          (acceptedContentLoss) =>
+            this.componentService.update({
+              projectId,
+              ...migratedComponentFile,
+              ...(acceptedContentLoss && { acceptedContentLoss }),
+            })
+        );
         this.logService.info({
           source: 'core',
           message: `Upgraded ${objectType} "${componentFilePath}"`,
@@ -1751,10 +1817,17 @@ export class ProjectService
           await this.jsonFileService.unsafeRead(collectionFilePath);
         const migratedCollectionFile =
           this.collectionService.migrate(prevCollectionFile);
-        await this.collectionService.update({
+        await this.updateAcceptingMigrationContentLoss(
           projectId,
-          ...migratedCollectionFile,
-        });
+          objectType,
+          collectionFilePath,
+          (acceptedContentLoss) =>
+            this.collectionService.update({
+              projectId,
+              ...migratedCollectionFile,
+              ...(acceptedContentLoss && { acceptedContentLoss }),
+            })
+        );
         this.logService.info({
           source: 'core',
           message: `Upgraded ${objectType} "${collectionFilePath}"`,

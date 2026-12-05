@@ -1,3 +1,10 @@
+# How long a release has to be public before an install takes it, in minutes.
+# This is pnpm's own default, written down because Dependabot's cooldown has to
+# stay above it: a pull request proposing a version younger than this fails at
+# `pnpm install --frozen-lockfile` on every platform before the suite runs.
+# See .github/dependabot.yml and https://pnpm.io/settings#minimumreleaseage
+minimumReleaseAge: 1440
+
 # Build script approval for dependencies.
 # pnpm 11 removed onlyBuiltDependencies and ignoredBuiltDependencies and replaced
 # them with a single allowBuilds map of package -> boolean.
@@ -16,3 +23,20 @@ allowBuilds:
   # optimization service. Core only provides Astro content loaders and never
   # processes images, so its native build is intentionally skipped.
   sharp: false
+  # vue-demi arrives transitively via @scalar/api-reference (a devDependency).
+  # Its postinstall picks the Vue 2 or Vue 3 entry point for a build. The build
+  # only copies that package's already built browser bundle, so nothing here
+  # ever imports vue-demi and the switch has nothing to decide.
+  vue-demi: false
+
+# What a dependency is allowed to do beyond installing its files.
+# pnpm 12 links the agent skills a dependency ships into the agent skill
+# directories of this repository once they are approved, and asks on every
+# install while the answer is missing.
+# See https://pnpm.io/settings#permissions
+permissions:
+  # tsdown ships a skill facade pointing at its own documentation. Core's
+  # guidance for agents and contributors lives in AGENTS.md and contributing/,
+  # so nothing links a dependency's skill in here.
+  tsdown:
+    skills: false

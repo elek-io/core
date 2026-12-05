@@ -1,11 +1,65 @@
 import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
-import { sync, type HookParameters } from 'astro';
+import { sync, type AstroIntegration, type HookParameters } from 'astro';
 import Os from 'node:os';
 import Path from 'node:path';
 import Fs from 'fs-extra';
 import { seedRemoteWithRelease, tmpDirPath } from './test/util.js';
 import core, { uuid } from './test/setup.js';
 import { defineElekConfig, elek, type ElekConfig } from './index.astro.js';
+
+/** One logged line, with the level it was logged at. */
+interface LoggedLine {
+  level: 'debug' | 'info' | 'warn' | 'error';
+  message: string;
+}
+
+/**
+ * Every line as `<level>: <message up to its first id or quoted name>`, in the
+ * order it was logged, so one assertion pins both the level a message took and
+ * the place it took it in.
+ */
+function summarize(lines: LoggedLine[]): string[] {
+  return lines.map(
+    (line) =>
+      `${line.level}: ${line.message.replace(/["(][\S\s]*$/, '').trim()}`
+  );
+}
+
+/**
+ * Runs the integration's `astro:config:setup` hook with a logger that records
+ * the level of every line, which is what pins both the logger a message took
+ * and the level it took there.
+ *
+ * `onLine` is called while the hook runs, which is the only window in which
+ * the Core it provisions with still exists.
+ *
+ * The hook reads nothing off its parameters but the logger, so the cast that
+ * says so lives here once rather than in every test that runs it.
+ */
+async function runSetup(
+  integration: AstroIntegration,
+  onLine?: () => void
+): Promise<LoggedLine[]> {
+  const setup = integration.hooks['astro:config:setup'];
+  assert(setup);
+
+  const lines: LoggedLine[] = [];
+  const record = (level: LoggedLine['level']) => (message: string) => {
+    lines.push({ level, message });
+    onLine?.();
+  };
+
+  await setup({
+    logger: {
+      debug: record('debug'),
+      info: record('info'),
+      warn: record('warn'),
+      error: record('error'),
+    },
+  } as unknown as HookParameters<'astro:config:setup'>);
+
+  return lines;
+}
 
 describe('Astro elek() integration', function () {
   let seed: Awaited<ReturnType<typeof seedRemoteWithRelease>>;
@@ -67,7 +121,7 @@ export const collections = {
 };
 `
     );
-  }, 120000);
+  });
 
   afterAll(async function () {
     await Fs.remove(remotePath);
@@ -101,7 +155,7 @@ export const collections = {
     expect(
       await Fs.pathExists(Path.join(astroRoot, '.astro', 'content.d.ts'))
     ).toBe(true);
-  }, 120000);
+  });
 
   it('should refresh the provisioned copy on the next sync', async function () {
     await sync({
@@ -116,7 +170,7 @@ export const collections = {
         core.util.pathTo.projectProvisionedMarker(seed.projectId)
       )
     ).toBe(true);
-  }, 120000);
+  });
 
   it('should sync with the provisioned copy when the remote is unreachable', async function () {
     const hiddenRemotePath = `${remotePath}-hidden`;
@@ -141,7 +195,7 @@ export const collections = {
         Path.join(assetOutDir, `${seed.assetId}.${seed.assetExtension}`)
       )
     ).toBe(true);
-  }, 120000);
+  });
 
   it('should fail a sync without the integration and point at it', async function () {
     const missingId = uuid();
@@ -181,7 +235,7 @@ export const collections = {
     await expect(
       sync({ root, configFile: false, logLevel: 'error' })
     ).rejects.toThrow(/elek\(\)|data directory/);
-  }, 120000);
+  });
 
   it('should reject a config in which no Project has a remoteUrl', function () {
     // Nothing to provision, so the integration is in the config by
@@ -212,28 +266,91 @@ export const collections = {
     // consumer the Astro entry sets that up for them. The Core is disposed
     // in a finally, so the handlers are only observable while the hook runs,
     // which the logger call in front of every provision reaches into.
-    const integration = elek({ config });
-    const setup = integration.hooks['astro:config:setup'];
-    assert(setup);
-
     const baseUncaught = process.listenerCount('uncaughtException');
     const baseUnhandled = process.listenerCount('unhandledRejection');
     const duringProvision: number[] = [];
-    const record = () => {
+
+    await runSetup(elek({ config }), () => {
       duringProvision.push(
         process.listenerCount('uncaughtException') - baseUncaught,
         process.listenerCount('unhandledRejection') - baseUnhandled
       );
-    };
-
-    await setup({
-      logger: { info: record, warn: record, error: record, debug: record },
-      // The hook reads nothing else off its parameters
-    } as unknown as HookParameters<'astro:config:setup'>);
+    });
 
     expect(duringProvision.length).toBeGreaterThan(0);
     expect(duringProvision.every((count) => count === 0)).toBe(true);
-  }, 120000);
+  });
+
+  it('should report what it provisioned through the logger Astro hands it', async function () {
+    // Astro prefixes those lines with the integration's name, so the
+    // [elek] lines of a build are Astro's to silence rather than
+    // ELEK_IO_LOG_LEVEL's, which is what docs/usage.md tells a consumer
+    const integration = elek({ config });
+    expect(integration.name).toBe('elek');
+
+    expect(summarize(await runSetup(integration))).toEqual([
+      'info: Provisioning',
+      'info: Provisioned',
+    ]);
+  });
+
+  it('should warn through the same logger when the remote is unreachable', async function () {
+    // docs/usage.md promises that the integration's own warnings stay at
+    // error level as well, and this is the one it raises. Moving the remote
+    // away drives the fallback, the way the sync test above does
+    const hiddenRemotePath = `${remotePath}-hidden`;
+    await Fs.move(remotePath, hiddenRemotePath);
+
+    let lines: LoggedLine[];
+    try {
+      lines = await runSetup(elek({ config }));
+    } finally {
+      await Fs.move(hiddenRemotePath, remotePath);
+    }
+
+    expect(summarize(lines)).toEqual([
+      'info: Provisioning',
+      'warn: Could not reach the remote of Project',
+      'info: Provisioned',
+    ]);
+  });
+
+  it('names a remote carrying credentials without them', async function () {
+    // A hosted build keeps its build log, so the one line that names the
+    // declared remoteUrl may not repeat a token somebody put in it. The
+    // line is written before the provision, and the copy already in the
+    // data directory is what keeps the build going when the address, port 1
+    // here, cannot be reached
+    const token = 'zqx-canary-7b31d4-remote-token';
+    const withToken: ElekConfig = {
+      projects: {
+        website: {
+          id: seed.projectId,
+          remoteUrl: `http://nils:${token}@127.0.0.1:1/projects/website.git`,
+        },
+      },
+    };
+
+    await runSetup(elek({ config }));
+    let lines: LoggedLine[];
+    try {
+      lines = await runSetup(elek({ config: withToken }));
+    } finally {
+      // Provisioning points the copy's origin at the address it was given,
+      // so the working config goes back in before the next test reads it
+      await runSetup(elek({ config }));
+    }
+
+    expect(summarize(lines)).toEqual([
+      'info: Provisioning',
+      'warn: Could not reach the remote of Project',
+      'info: Provisioned',
+    ]);
+    expect(lines[0]?.message).toContain(
+      'from "http://[redacted]@127.0.0.1:1/projects/website.git"'
+    );
+    expect(lines.map((line) => line.message).join('\n')).not.toContain(token);
+  });
 
   // What elek() then does with such a config is asserted through a real
   // sync in src/index.astro.mixed.test.ts, which needs its own file

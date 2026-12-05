@@ -4,7 +4,7 @@ Consumer documentation for `@elek-io/core`. These docs ship inside the published
 
 They cover how to use Core: the data model, the public API, the local REST API, the CLI and the Astro integration. They do not cover how to develop Core itself, that lives in the repository's `contributing/` folder and is not published.
 
-New to elek.io Core? Read [`concepts.md`](./concepts.md) for the data model, then [`usage.md`](./usage.md) for a runnable walkthrough. Reach for the reference docs below as needed.
+New to elek.io Core? Read [`concepts.md`](./concepts.md) for the data model, then [`usage.md`](./usage.md) for a runnable walkthrough. Reach for the reference docs below as needed. Where an example uses `core` or `project` without creating it, it means the two [`usage.md`](./usage.md) creates.
 
 ## Start here
 
@@ -33,7 +33,4 @@ New to elek.io Core? Read [`concepts.md`](./concepts.md) for the data model, the
 - [`git-and-sync.md`](./git-and-sync.md) - the branch model, commits and synchronizing with a remote
 - [`storage-layout.md`](./storage-layout.md) - where Projects and their files live on disk
 - [`error-handling.md`](./error-handling.md) - `CoreError` and how to catch failures
-- [`cloud-account.md`](./cloud-account.md) - signing in to an elek.io account, the token Core holds and what happens to the User
-- [`cloud-git.md`](./cloud-git.md) - git against elek.io Cloud's git hosts with a session, and one session per process
 - [`cloud-projects.md`](./cloud-projects.md) - organizations, Projects and plans on elek.io Cloud, and moving a local Project there and back
-- [`reporting.md`](./reporting.md) - sending a report to elek.io Cloud, and handing a window of log files over

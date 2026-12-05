@@ -1,6 +1,6 @@
 # Git credentials
 
-Core answers git's credential requests through its own helper, a relay to Core over loopback TCP. It serves elek.io Cloud's git hosts with the session's git tokens, and every other host with `ELEK_IO_REMOTE_ACCESS_TOKEN` while that is set. The consumer side is in [`../docs/cloud-git.md`](../docs/cloud-git.md) and [`../docs/usage.md`](../docs/usage.md#environment-variables).
+Core answers git's credential requests through its own helper, a relay to Core over loopback TCP. It serves elek.io Cloud's git hosts with the session's git tokens, and every other host with `ELEK_IO_REMOTE_ACCESS_TOKEN` while that is set. The consumer side is [`../docs/usage.md`](../docs/usage.md#environment-variables), which covers `ELEK_IO_REMOTE_ACCESS_TOKEN` alone.
 
 Read this before changing how `GitService` builds git's environment, [`GitCredentialRelay`](../src/util/gitCredentialRelay.ts), [`CloudGitAccess`](../src/util/cloudGit.ts) or the helper script in [`gitCredential.ts`](../src/util/gitCredential.ts).
 
@@ -118,10 +118,10 @@ Askpass never hears that its answer failed, so with a refused `ELEK_IO_REMOTE_AC
 
 | Rejected | Why |
 | --- | --- |
-| Waiting for git-lfs 3.8.0 | It bounds the loop at 3 attempts, but no dugite release bundles it, and the token stays in git's environment |
+| Waiting for git-lfs 3.8.0 | It bounds the loop at 3 attempts rather than stopping it, so each LFS request could still mint 3 tokens, and the token stays in git's environment. The bound ships on the dev pin dugite 3.3.3, which bundles git-lfs 3.8.1, and not on the peer floor 3.2.3, which bundles git-lfs 3.7.1 |
 | An erase-aware helper without a relay | It would keep state in marker files on disk |
 
-It also took the token out of git's environment and fixed askpass inside Electron, which ran `process.execPath` without `ELECTRON_RUN_AS_NODE`. The older transport alternatives still stand: `http.extraheader` puts the token on argv or into `.git/config`, a token in the URL persists and leaks into logs, and pre-seeding `git credential-cache` adds a daemon and a TTL for nothing.
+It also took the token out of git's environment and fixed askpass inside Electron, which ran `process.execPath` without `ELECTRON_RUN_AS_NODE`. The older transport alternatives still stand: `http.extraheader` puts the token on argv or into `.git/config`, a token in the URL stays in `.git/config` and in other tools' logs, and pre-seeding `git credential-cache` adds a daemon and a TTL for nothing.
 
 ### No prompt and no askpass
 
@@ -177,8 +177,7 @@ CI runs both on Linux, macOS and Windows. Neither reaches a path holding spaces 
 
 ## See also
 
-- [`../docs/cloud-git.md`](../docs/cloud-git.md) - the behavior a consumer sees with a Cloud session
 - [`../docs/usage.md`](../docs/usage.md#environment-variables) - the environment variables a consumer sets
-- [`cloud.md`](./cloud.md) - the seam the two git calls go through, and how they map refusals
+- [`cloud.md`](./cloud.md#the-options) - the seam the two git calls go through, the options and how they map refusals
 - [`error-handling-internals.md`](./error-handling-internals.md) - how a failed authentication becomes a typed error
 - [`peer-dependencies.md`](./peer-dependencies.md) - the dugite range the helper runs against

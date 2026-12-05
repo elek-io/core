@@ -40,6 +40,31 @@ export const fieldTypeSchema = z.enum([
 ]);
 export type FieldType = z.infer<typeof fieldTypeSchema>;
 
+/**
+ * The field types whose Value can title an Entry, which are the one-line
+ * ones. Every other type holds no single line to read, `textarea` included.
+ *
+ * Extracted from `fieldTypeSchema` rather than written out again, so a field
+ * type that is renamed or dropped cannot leave a dead name behind here. An
+ * app offering the field definition that titles an Entry offers exactly
+ * these.
+ *
+ * @see ../../docs/fields.md
+ */
+export const entryTitleFieldTypeSchema = fieldTypeSchema.extract([
+  'text',
+  'email',
+  'url',
+  'ipv4',
+  'date',
+  'time',
+  'datetime',
+  'telephone',
+  'slug',
+  'select',
+]);
+export type EntryTitleFieldType = z.infer<typeof entryTitleFieldTypeSchema>;
+
 export const fieldWidthSchema = z.enum(['12', '6', '4', '3']);
 
 //
@@ -77,6 +102,10 @@ const minMustBeLessOrEqualMaxRefinement: [
  * A string field's default value must respect the same length bounds the value
  * itself is validated against. Without this a definition could ship a default
  * that fails on write. min and max are string lengths here, each optional.
+ *
+ * The count is Zod's own `codePointLength`, so this refinement and the schema
+ * `min` and `max` reach the same verdict on the same string instead of
+ * disagreeing over an emoji.
  */
 const stringDefaultLengthWithinRangeRefinement: [
   (data: {
@@ -86,10 +115,16 @@ const stringDefaultLengthWithinRangeRefinement: [
   }) => boolean,
   { message: string; path: string[] },
 ] = [
-  (data) =>
-    data.defaultValue === null ||
-    ((data.min === null || data.defaultValue.length >= data.min) &&
-      (data.max === null || data.defaultValue.length <= data.max)),
+  (data) => {
+    if (data.defaultValue === null) {
+      return true;
+    }
+    const length = z.core.util.codePointLength(data.defaultValue);
+    return (
+      (data.min === null || length >= data.min) &&
+      (data.max === null || length <= data.max)
+    );
+  },
   {
     message: 'The default value length must be within the min and max range',
     path: ['defaultValue'],
@@ -732,6 +767,47 @@ export const slugSourceReferencesSuperRefinement = (
 };
 
 /**
+ * Validates the field definition a Collection names as the one whose Value
+ * titles its Entries. It has to be one of that Collection's own definitions,
+ * at the top level or inside a group, and of a type in
+ * `entryTitleFieldTypeSchema`. A group's own id is no field definition, so it
+ * is reported as missing.
+ *
+ * Use it through `superRefine` on the Collection, where the id and the
+ * definitions are both visible, not on the `fieldDefinitions` array.
+ *
+ * @see ../../docs/fields.md
+ */
+export const entryTitleFieldDefinitionSuperRefinement = (
+  collection: {
+    entryTitleFieldDefinitionId: Uuid;
+    fieldDefinitions: FieldDefinitionOrGroup[];
+  },
+  ctx: z.RefinementCtx
+) => {
+  const target = flattenFieldDefinitions(collection.fieldDefinitions).find(
+    (fieldDefinition) =>
+      fieldDefinition.id === collection.entryTitleFieldDefinitionId
+  );
+  if (!target) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'The field definition that titles an Entry does not exist in this Collection',
+      path: ['entryTitleFieldDefinitionId'],
+    });
+    return;
+  }
+  if (entryTitleFieldTypeSchema.safeParse(target.fieldType).success === false) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `A "${target.fieldType}" field definition cannot title an Entry, which takes one of: ${entryTitleFieldTypeSchema.options.join(', ')}`,
+      path: ['entryTitleFieldDefinitionId'],
+    });
+  }
+};
+
+/**
  * Uniqueness is enforced only on top-level Collection fields, so slug fields
  * and `isUnique: true` are not allowed inside Component field definitions.
  * Nested-component uniqueness has an ambiguous scope (within-item vs
@@ -768,12 +844,16 @@ export const forbidUniqueAndSlugInComponentSuperRefinement = (
 /**
  * Resolves the effective list of Component IDs a dynamic field references.
  * An empty `ofComponents` array means "all Components in the Project".
+ *
+ * The list is deduped, because a field naming one Component twice allows it
+ * once. A duplicate would otherwise reach a discriminated union and the
+ * generated types as two members of one Component.
  */
 export function resolveOfComponents(
   fieldDefinition: DynamicFieldDefinition,
   allComponentIds: readonly Uuid[]
 ): readonly Uuid[] {
   return fieldDefinition.ofComponents.length > 0
-    ? fieldDefinition.ofComponents
+    ? [...new Set(fieldDefinition.ofComponents)]
     : allComponentIds;
 }

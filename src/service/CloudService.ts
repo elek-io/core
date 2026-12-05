@@ -12,9 +12,8 @@ import type { ReportService } from './ReportService.js';
  * It owns no behavior of its own, only the second namespace level.
  *
  * @see ../../contributing/naming.md
- * @see ../../docs/cloud-account.md
+ * @see ../../contributing/cloud.md
  * @see ../../docs/cloud-projects.md
- * @see ../../docs/reporting.md
  */
 export class CloudService {
   private readonly accountService: AccountService;

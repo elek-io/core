@@ -2,12 +2,17 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import core, { uuid, type Project } from '../test/setup.js';
-import { createProject, seedRemoteWithRelease } from '../test/util.js';
+import {
+  createProject,
+  seedRemoteWithRelease,
+  titleFieldDefinition,
+} from '../test/util.js';
 import { CoreError } from '../util/shared.js';
 
 /**
- * Awaits the given promise and asserts it rejects with the typed
- * provisioned copy error
+ * Awaits the given promise and asserts it rejects with the typed provisioned
+ * copy error, which names `provisioned_copy` as its cause wherever it is
+ * raised, so a refused synchronization says the copy is disposable.
  */
 async function expectProvisionedError(promise: Promise<unknown>) {
   let error: unknown = null;
@@ -23,6 +28,9 @@ async function expectProvisionedError(promise: Promise<unknown>) {
   );
   expect(error instanceof CoreError && error.message).toContain(
     'provisioned copy'
+  );
+  expect(error instanceof CoreError && error.reason).toEqual(
+    'provisioned_copy'
   );
 }
 
@@ -42,7 +50,7 @@ describe('Provisioned copy', function () {
       })
     ).project;
     workingCopy = await createProject();
-  }, 90000);
+  });
 
   it('should expose isProvisioned on the Project', async function () {
     expect(provisioned.isProvisioned).toBe(true);
@@ -77,6 +85,7 @@ describe('Provisioned copy', function () {
   });
 
   it('should reject content mutations on a provisioned copy', async function () {
+    const titleFieldId = uuid();
     await expectProvisionedError(
       core.collections.create({
         projectId: seed.projectId,
@@ -87,7 +96,8 @@ describe('Provisioned copy', function () {
         },
         slug: { singular: 'product', plural: 'products' },
         description: { en: 'Should never be created' },
-        fieldDefinitions: [],
+        entryTitleFieldDefinitionId: titleFieldId,
+        fieldDefinitions: [titleFieldDefinition(titleFieldId)],
       })
     );
     await expectProvisionedError(
@@ -101,7 +111,8 @@ describe('Provisioned copy', function () {
         },
         slug: { singular: 'product', plural: 'products' },
         description: { en: 'Should never be updated' },
-        fieldDefinitions: [],
+        entryTitleFieldDefinitionId: titleFieldId,
+        fieldDefinitions: [titleFieldDefinition(titleFieldId)],
       })
     );
     await expectProvisionedError(
@@ -194,5 +205,5 @@ describe('Provisioned copy', function () {
     expect(await Fs.pathExists(core.util.pathTo.project(seed.projectId))).toBe(
       false
     );
-  }, 30000);
+  });
 });

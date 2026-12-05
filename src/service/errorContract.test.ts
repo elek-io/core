@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CoreError, uuid } from '../test/setup.js';
+import { CoreError, uuid, type CoreErrorReason } from '../test/setup.js';
 import core from '../test/setup.js';
 import {
   createCollection,
   createComponent,
   createProject,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -21,9 +22,33 @@ import {
 
 type Call = [label: string, run: () => Promise<unknown>];
 
+/**
+ * Every value `CoreErrorReason` holds, as a map rather than a list, so one
+ * added to the type fails to compile here until it is listed. Mapping each
+ * cause to a sentence of its own is what an app does with the same shape.
+ */
+const reasons = {
+  uncommitted_changes: true,
+  remote_holds_something_else: true,
+  remote_main_without_draft: true,
+  remote_without_atomic_push: true,
+  git_lfs_endpoint_unusable: true,
+  textual_conflict: true,
+  remote_advanced: true,
+  read_only_mode: true,
+  provisioned_copy: true,
+  not_on_draft: true,
+  git_library_missing: true,
+  remote_names_no_project: true,
+  project_on_another_host: true,
+  cloud_unreachable: true,
+  git_host_unreachable: true,
+} satisfies Record<CoreErrorReason, true>;
+
 let projectId = '';
 let collectionId = '';
 const missing = uuid();
+const titleFieldId = uuid();
 let destroy: () => Promise<void>;
 
 beforeAll(async function () {
@@ -32,11 +57,11 @@ beforeAll(async function () {
   destroy = project.destroy;
   collectionId = (await createCollection(projectId)).id;
   await createComponent(projectId);
-}, 120000);
+});
 
 afterAll(async function () {
   await destroy();
-}, 60000);
+});
 
 /**
  * Reading something that is not there, by every route a consumer has to it.
@@ -110,7 +135,8 @@ const otherFailures = (): Call[] => [
         name: { singular: { en: 'a' }, plural: { en: 'a' } },
         slug: { singular: 'a', plural: 'aa' },
         description: { en: 'a' },
-        fieldDefinitions: [],
+        entryTitleFieldDefinitionId: titleFieldId,
+        fieldDefinitions: [titleFieldDefinition(titleFieldId)],
       }),
   ],
   [
@@ -205,20 +231,24 @@ describe('every service method fails with a CoreError', function () {
     '%s',
     async function (_label, run) {
       expect(await rejection(run)).toBeInstanceOf(CoreError);
-    },
-    30000
+    }
+  );
+});
+
+describe('a refused call names its cause from a closed list', function () {
+  it.each(Object.keys(reasons))(
+    '%s is one lowercase token, so it crosses a process boundary as it is',
+    function (reason) {
+      expect(reason).toMatch(/^[a-z]+(?:_[a-z]+)*$/);
+    }
   );
 });
 
 describe('an entity that is not there is NotFound', function () {
-  it.each(missingReads())(
-    '%s',
-    async function (_label, run) {
-      const error = await rejection(run);
-      expect(error).toBeInstanceOf(CoreError);
-      expect((error as CoreError).type).toEqual('NotFound');
-      expect((error as CoreError).statusCode).toEqual(404);
-    },
-    30000
-  );
+  it.each(missingReads())('%s', async function (_label, run) {
+    const error = await rejection(run);
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).type).toEqual('NotFound');
+    expect((error as CoreError).statusCode).toEqual(404);
+  });
 });

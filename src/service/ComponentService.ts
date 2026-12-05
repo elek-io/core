@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   componentFileSchema,
   countComponentsSchema,
-  migrateComponentSchema,
   deleteComponentSchema,
   getCreateComponentSchemaFromLanguages,
   getUpdateComponentSchemaFromLanguages,
@@ -30,6 +29,7 @@ import {
   componentHistorySchema,
   collectionFileSchema,
   entryFileSchema,
+  type EntryFile,
   flattenFieldDefinitions,
   type ComponentResolver,
   type FieldDefinition,
@@ -50,14 +50,16 @@ import {
   preloadComponentResolver,
 } from '../util/componentResolver.js';
 import {
-  assertResolutionSlugsAreKnown,
-  type EntryIssue,
-} from '../util/entryTransform.js';
+  assertComponentResolutionSlugsAreKnown,
+  findComponentItem,
+  withComponentItemValues,
+} from '../util/componentItemResolution.js';
+import type { EntryIssue } from '../util/entryIssue.js';
 import {
-  applyMigrations,
-  componentMigrations,
-  migrating,
-} from './migrations/index.js';
+  updateRefusalMessage,
+  withoutAcceptedContentLoss,
+} from '../util/contentLoss.js';
+import { migrateComponentFile } from './migrations/index.js';
 import { datetime, slug, uuid } from '../util/shared.js';
 import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
 import type { GitService } from './GitService.js';
@@ -137,9 +139,9 @@ export class ComponentService
    * Component's `id`, but field-definition `id`s are caller-supplied and
    * become the identity later updates match on.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * `Conflict` on a slug already in use, and `BadRequest` on a circular
-   * `ofComponents` reference.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, `Conflict` on a slug already in use, and
+   * `BadRequest` on a circular `ofComponents` reference.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -153,6 +155,7 @@ export class ComponentService
       props
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
     return this.mutating(
@@ -321,9 +324,9 @@ export class ComponentService
    * removes the Entry data keyed to the old one. The Component file and every
    * Entry the cascade rewrites land in one commit that rolls back as a unit.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * `Conflict` on a taken slug or an ambiguous change, carrying structured
-   * issues, and `BadRequest` on a circular reference.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, `Conflict` on a taken slug or an ambiguous change,
+   * carrying structured issues, and `BadRequest` on a circular reference.
    *
    * @see ../../docs/schema-changes.md
    */
@@ -337,6 +340,7 @@ export class ComponentService
       props
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
     return this.mutating(
@@ -361,6 +365,7 @@ export class ComponentService
         const {
           projectId: _,
           resolutions,
+          acceptedContentLoss,
           ...validatedUpdateProps
         } = validatedProps;
         const componentFile: ComponentFile = {
@@ -384,7 +389,12 @@ export class ComponentService
         const newFieldDefs = validatedProps.fieldDefinitions;
         const changes = diffFieldDefinitions(oldFieldDefs, newFieldDefs);
 
-        assertResolutionSlugsAreKnown(resolutions, newFieldDefs);
+        assertComponentResolutionSlugsAreKnown(resolutions, newFieldDefs);
+        await this.assertResolutionItemsAreHeld(
+          validatedProps.projectId,
+          validatedProps.id,
+          resolutions
+        );
 
         await this.withGitRollback(projectPath, async () => {
           const filesToGitAdd: string[] = [componentFilePath];
@@ -398,6 +408,7 @@ export class ComponentService
                 newFieldDefs,
                 changes,
                 resolutions,
+                acceptedContentLoss,
                 languages,
               }))
             );
@@ -451,13 +462,105 @@ export class ComponentService
   }
 
   /**
+   * Rejects a resolution naming an Entry the Project does not hold, a
+   * Component item that Entry does not hold, or an item of another
+   * Component, before anything on disk is touched.
+   *
+   * It sits beside the field slug check at the boundary rather than inside
+   * the cascade, so every key of a resolution is checked whether or not the
+   * Entry it names raised an issue of its own. The messages carry ids only,
+   * which a log file may hold.
+   *
+   * @see ../../docs/schema-changes.md
+   */
+  private async assertResolutionItemsAreHeld(
+    projectId: Uuid,
+    componentId: Uuid,
+    resolutions: UpdateComponentProps['resolutions']
+  ): Promise<void> {
+    if (resolutions === undefined || Object.keys(resolutions).length === 0) {
+      return;
+    }
+
+    const collectionOfEntry = await this.mapEntriesToCollections(projectId);
+
+    for (const [entryId, itemResolutions] of Object.entries(resolutions)) {
+      const collectionId = collectionOfEntry.get(entryId);
+      if (!collectionId) {
+        throw CoreError.badRequest(
+          `Resolution names Entry "${entryId}", which Project "${projectId}" does not hold`
+        );
+      }
+
+      const entryFile = await this.jsonFileService.read(
+        this.pathTo.entryFile(projectId, collectionId, entryId),
+        entryFileSchema
+      );
+
+      for (const itemId of Object.keys(itemResolutions)) {
+        const item = findComponentItem(entryFile.values, itemId);
+        if (!item) {
+          throw CoreError.badRequest(
+            `Resolution names Component item "${itemId}", which Entry "${entryId}" does not hold`
+          );
+        }
+        if (item.componentId !== componentId) {
+          throw CoreError.badRequest(
+            `Resolution names Component item "${itemId}" of Entry "${entryId}", which is an item of Component "${item.componentId}" rather than of the updated Component "${componentId}"`
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Which Collection each Entry of the Project belongs to, read from the
+   * Project's folder and file names rather than from any Entry file, so an
+   * Entry a resolution names can be read by its id alone.
+   */
+  private async mapEntriesToCollections(
+    projectId: Uuid
+  ): Promise<Map<string, string>> {
+    const collectionOfEntry = new Map<string, string>();
+    if ((await Fs.pathExists(this.pathTo.collections(projectId))) === false) {
+      return collectionOfEntry;
+    }
+
+    const collectionReferences = await this.listReferences(
+      objectTypeSchema.enum.collection,
+      projectId
+    );
+
+    for (const collectionReference of collectionReferences) {
+      const entriesPath = this.pathTo.entries(
+        projectId,
+        collectionReference.id
+      );
+      if ((await Fs.pathExists(entriesPath)) === false) {
+        continue;
+      }
+      const entryReferences = await this.listReferences(
+        objectTypeSchema.enum.entry,
+        projectId,
+        collectionReference.id
+      );
+      for (const entryReference of entryReferences) {
+        collectionOfEntry.set(entryReference.id, collectionReference.id);
+      }
+    }
+
+    return collectionOfEntry;
+  }
+
+  /**
    * Cascades field definition changes to every Entry that references this
    * Component through a dynamic field.
    *
-   * Transforms each affected Entry's values, applies caller-provided resolutions
-   * and writes the changed Entry files. Throws when transform issues remain
-   * unresolved, so the caller's git rollback reverts any writes. Returns the
-   * paths of the written Entry files so the caller can stage them.
+   * Transforms each affected Entry's values and applies caller-provided
+   * resolutions, then refuses or writes. Nothing is written until every
+   * Entry has been transformed, so a refusal leaves the Project as it was.
+   * Returns the paths of the written Entry files so the caller can stage
+   * them.
    */
   private async cascadeFieldDefinitionChanges(params: {
     projectId: Uuid;
@@ -466,6 +569,7 @@ export class ComponentService
     newFieldDefs: FieldDefinition[];
     changes: FieldChange[];
     resolutions: UpdateComponentProps['resolutions'];
+    acceptedContentLoss: UpdateComponentProps['acceptedContentLoss'];
     languages: ProjectLanguages;
   }): Promise<string[]> {
     const {
@@ -475,10 +579,15 @@ export class ComponentService
       newFieldDefs,
       changes,
       resolutions,
+      acceptedContentLoss,
       languages,
     } = params;
 
-    const filesToGitAdd: string[] = [];
+    const pendingWrites: Array<{
+      entryFilePath: string;
+      entryFile: EntryFile;
+      finalValues: Record<string, Value>;
+    }> = [];
     const allIssues: EntryIssue[] = [];
     const componentResolver = await this.buildComponentResolver(
       projectId,
@@ -555,50 +664,64 @@ export class ComponentService
 
           if (result.changed || result.issues.length > 0) {
             // Apply resolutions if provided
-            const finalValues = result.values;
+            let finalValues = result.values;
             if (resolutions && result.issues.length > 0) {
-              this.applyEntryResolutions(
-                finalValues,
+              finalValues = this.applyEntryResolutions({
+                values: finalValues,
                 resolutions,
-                entryFile.id,
+                entryId: entryFile.id,
                 newFieldDefs,
                 languages,
-                componentResolver
-              );
+                componentResolver,
+              });
             }
 
             if (isDeepStrictEqual(entryFile.values, finalValues) === false) {
-              const updatedEntryFile = {
-                ...entryFile,
-                values: finalValues,
-              };
-              await this.jsonFileService.update(
-                updatedEntryFile,
-                entryFilePath,
-                entryFileSchema
-              );
-              filesToGitAdd.push(entryFilePath);
+              pendingWrites.push({ entryFilePath, entryFile, finalValues });
             }
           }
         }
       }
     }
 
-    // Check for unresolved issues
-    if (allIssues.length > 0) {
-      const unresolvedIssues = resolutions
-        ? allIssues.filter((issue) => {
-            const entryResolutions = resolutions[issue.entryId];
-            return !(entryResolutions && issue.fieldSlug in entryResolutions);
-          })
-        : allIssues;
+    const openIssues = withoutAcceptedContentLoss(
+      allIssues,
+      acceptedContentLoss
+    );
+    // A content loss is accepted rather than resolved, so no resolution
+    // ever clears one. Every other issue of this cascade belongs to one
+    // Component item, and only that item's resolution clears it
+    const blockingIssues = resolutions
+      ? openIssues.filter((issue) => {
+          if (issue.issue === 'content_loss' || !issue.componentItemId) {
+            return true;
+          }
+          const itemResolutions =
+            resolutions[issue.entryId]?.[issue.componentItemId];
+          return !(
+            itemResolutions && Object.hasOwn(itemResolutions, issue.fieldSlug)
+          );
+        })
+      : openIssues;
 
-      if (unresolvedIssues.length > 0) {
-        throw CoreError.conflict(
-          'Component field definition changes require entry resolutions',
-          unresolvedIssues
-        );
-      }
+    if (blockingIssues.length > 0) {
+      throw CoreError.conflict(
+        updateRefusalMessage(
+          blockingIssues,
+          'Component field definition changes require entry resolutions'
+        ),
+        blockingIssues
+      );
+    }
+
+    const filesToGitAdd: string[] = [];
+    for (const pending of pendingWrites) {
+      await this.jsonFileService.update(
+        { ...pending.entryFile, values: pending.finalValues },
+        pending.entryFilePath,
+        entryFileSchema
+      );
+      filesToGitAdd.push(pending.entryFilePath);
     }
 
     return filesToGitAdd;
@@ -622,28 +745,39 @@ export class ComponentService
   }
 
   /**
-   * Applies a single Entry's resolutions onto its final values in place.
+   * One Entry's values with each resolution applied to the Component item it
+   * names, at any depth, as a new tree.
    *
-   * Every slug is known to be declared by the new field definitions, because
-   * `update` rejects an unknown one at its boundary before any Entry is
-   * touched. Each value is validated against its field definition here and
-   * throws `BadRequest` when it does not fit, which fails the update inside
-   * the git rollback rather than midway through the Entries.
+   * Every key is known to name a field the new definitions declare and an
+   * item of the updated Component the Entry holds, because `update` rejects
+   * an unknown one at its boundary. Throws `BadRequest` when a Value does not
+   * fit its field definition, while nothing is written yet.
    */
-  private applyEntryResolutions(
-    finalValues: Record<string, Value>,
-    resolutions: NonNullable<UpdateComponentProps['resolutions']>,
-    entryId: Uuid,
-    newFieldDefs: FieldDefinition[],
-    languages: ProjectLanguages,
-    componentResolver: ComponentResolver
-  ): void {
-    const entryResolutions = resolutions[entryId];
-    if (!entryResolutions) return;
+  private applyEntryResolutions(params: {
+    values: Record<string, Value>;
+    resolutions: NonNullable<UpdateComponentProps['resolutions']>;
+    entryId: Uuid;
+    newFieldDefs: FieldDefinition[];
+    languages: ProjectLanguages;
+    componentResolver: ComponentResolver;
+  }): Record<string, Value> {
+    const {
+      values,
+      resolutions,
+      entryId,
+      newFieldDefs,
+      languages,
+      componentResolver,
+    } = params;
+    const itemResolutions = resolutions[entryId];
+    if (!itemResolutions) return values;
 
-    for (const [fieldSlug, resolvedValue] of Object.entries(entryResolutions)) {
-      const fieldDef = newFieldDefs.find((fd) => fd.slug === fieldSlug);
-      if (fieldDef) {
+    for (const fieldResolutions of Object.values(itemResolutions)) {
+      for (const [fieldSlug, resolvedValue] of Object.entries(
+        fieldResolutions
+      )) {
+        const fieldDef = newFieldDefs.find((fd) => fd.slug === fieldSlug);
+        if (!fieldDef) continue;
         const schema = getValueSchemaFromFieldDefinition(
           fieldDef,
           languages,
@@ -657,8 +791,9 @@ export class ComponentService
           );
         }
       }
-      finalValues[fieldSlug] = resolvedValue;
     }
+
+    return withComponentItemValues(values, itemResolutions);
   }
 
   /**
@@ -675,6 +810,7 @@ export class ComponentService
   public async delete(props: DeleteComponentProps): Promise<void> {
     return this.mutating('delete', deleteComponentSchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntities = await this.findReferences(
         props.projectId,
@@ -790,17 +926,10 @@ export class ComponentService
    * written by a newer Core than the one installed. Reads no disk.
    */
   public migrate(potentiallyOutdatedComponentFile: unknown) {
-    return migrating('Component', () => {
-      const loose = migrateComponentSchema.parse(
-        potentiallyOutdatedComponentFile
-      );
-      const migrated = applyMigrations(
-        loose,
-        componentMigrations,
-        this.coreVersion
-      );
-      return componentFileSchema.parse(migrated);
-    });
+    return migrateComponentFile(
+      this.coreVersion,
+      potentiallyOutdatedComponentFile
+    );
   }
 
   private toComponent(componentFile: ComponentFile): Component {

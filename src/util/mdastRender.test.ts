@@ -1,10 +1,25 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vitest';
 import {
+  footnoteWayBackIdentifier,
+  isInTightListItem,
   mdastRender,
   extractText,
+  isTableHeaderCell,
+  tableCellAlign,
+  taskItemChecked,
+  type LeafHandler,
+  type MdastNodeContext,
   type MdastRenderersBase,
+  type ParentHandler,
 } from './mdastRender.js';
-import type { MdAstRoot } from '../schema/valueSchema.js';
+import type {
+  MdAstBlockNode,
+  MdAstListItem,
+  MdAstRoot,
+  MdAstTableAlign,
+  MdAstTableCell,
+  MdAstText,
+} from '../schema/valueSchema.js';
 
 const collectionId = '11111111-2222-3333-4444-555555555555';
 const entryId = '66666666-7777-8888-9999-aaaaaaaaaaaa';
@@ -43,6 +58,129 @@ const stringRenderers: MdastRenderersBase<string> = {
   entryReference: (node, children) =>
     `<entry id="${node.entryId}">${children.join('')}</entry>`,
 };
+
+/** A table of one `align` entry per column and one row per array of texts. */
+function tableRoot(align: MdAstTableAlign[], rows: string[][]): MdAstRoot {
+  return {
+    type: 'root',
+    children: [
+      {
+        type: 'table',
+        align,
+        children: rows.map((cells) => ({
+          type: 'tableRow',
+          // The empty string stands for a cell with no content at all,
+          // which is what a blank markdown cell parses to.
+          children: cells.map((value) => ({
+            type: 'tableCell',
+            children: value === '' ? [] : [{ type: 'text', value }],
+          })),
+        })),
+      },
+    ],
+  };
+}
+
+/** What a `tableCell` override can answer about the cell it was handed. */
+interface SeenCell {
+  text: string;
+  index: number;
+  isHeader: boolean;
+  align: MdAstTableAlign;
+}
+
+/**
+ * Renders a table and records, per cell, everything its context answers.
+ * Returns nothing from the cell handler, so what is asserted is the
+ * mechanism rather than any markup.
+ */
+function recordCells(root: MdAstRoot): SeenCell[] {
+  const seen: SeenCell[] = [];
+  const recording: MdastRenderersBase<string> = {
+    ...stringRenderers,
+    tableCell: (node, _children, context) => {
+      seen.push({
+        text: extractText(node),
+        index: context.index,
+        isHeader: isTableHeaderCell(context),
+        align: tableCellAlign(context),
+      });
+      return '';
+    },
+  };
+  mdastRender(root, recording);
+  return seen;
+}
+
+/** A paragraph holding one text node */
+function paragraphOf(value: string): MdAstBlockNode {
+  return { type: 'paragraph', children: [{ type: 'text', value }] };
+}
+
+/** An item of the given spreading and checked state, holding given blocks */
+function itemOf(
+  spread: boolean | null,
+  children: MdAstBlockNode[],
+  checked: boolean | null = null
+): MdAstListItem {
+  return { type: 'listItem', spread, checked, children };
+}
+
+/** An unordered list of the given spreading, holding the given items */
+function listRoot(spread: boolean | null, items: MdAstListItem[]): MdAstRoot {
+  return {
+    type: 'root',
+    children: [
+      { type: 'list', ordered: false, start: null, spread, children: items },
+    ],
+  };
+}
+
+/** A footnote holding the given blocks */
+function footnoteRoot(children: MdAstBlockNode[]): MdAstRoot {
+  return {
+    type: 'root',
+    children: [
+      {
+        type: 'footnoteDefinition',
+        identifier: 'n1',
+        label: null,
+        children,
+      },
+    ],
+  };
+}
+
+/** What a `paragraph` override can answer about the paragraph it was handed. */
+interface SeenParagraph {
+  text: string;
+  isTight: boolean;
+  checked: boolean | null;
+  wayBack: string | null;
+}
+
+/**
+ * Renders a tree and records, per paragraph, what its context answers about
+ * the three placements. Returns nothing from the handler, so what is asserted
+ * is the mechanism rather than any markup.
+ */
+function recordParagraphs(root: MdAstRoot): SeenParagraph[] {
+  const seen: SeenParagraph[] = [];
+  const recording: MdastRenderersBase<string> = {
+    ...stringRenderers,
+    paragraph: (node, _children, context) => {
+      seen.push({
+        text: extractText(node),
+        isTight: isInTightListItem(context),
+        checked: taskItemChecked(context),
+        wayBack: footnoteWayBackIdentifier(context),
+      });
+      return '';
+    },
+  };
+  mdastRender(root, recording);
+  return seen;
+}
 
 describe('mdastRender (primitive)', () => {
   it('renders a single paragraph with text', () => {
@@ -386,6 +524,72 @@ describe('mdastRender (primitive)', () => {
     expect(log).toEqual(['text:a', 'emphasis', 'paragraph', 'root']);
   });
 
+  it('hands each node its index among its siblings and its ancestors', () => {
+    const seen: { value: string; index: number; ancestors: string[] }[] = [];
+    const recording: MdastRenderersBase<string> = {
+      ...stringRenderers,
+      text: (node, context) => {
+        seen.push({
+          value: node.value,
+          index: context.index,
+          ancestors: context.ancestors.map((a) => a.type),
+        });
+        return node.value;
+      },
+    };
+    const root: MdAstRoot = {
+      type: 'root',
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', value: 'a' },
+            {
+              type: 'strong',
+              children: [{ type: 'text', value: 'b' }],
+            },
+          ],
+        },
+      ],
+    };
+    mdastRender(root, recording);
+    expect(seen).toEqual([
+      { value: 'a', index: 0, ancestors: ['root', 'paragraph'] },
+      { value: 'b', index: 0, ancestors: ['root', 'paragraph', 'strong'] },
+    ]);
+  });
+
+  it('hands the root an empty ancestor list', () => {
+    let seen: MdastNodeContext | undefined;
+    const recording: MdastRenderersBase<string> = {
+      ...stringRenderers,
+      root: (_, children, context) => {
+        seen = context;
+        return children.join('');
+      },
+    };
+    mdastRender({ type: 'root', children: [] }, recording);
+    expect(seen).toEqual({ index: 0, ancestors: [] });
+  });
+
+  it('hands a parent the very node its children name as their parent', () => {
+    // ancestors.at(-1) is the parent, which is why no parent field exists.
+    let parent: unknown;
+    const recording: MdastRenderersBase<string> = {
+      ...stringRenderers,
+      text: (_, context) => {
+        parent = context.ancestors.at(-1);
+        return '';
+      },
+    };
+    const paragraph = {
+      type: 'paragraph' as const,
+      children: [{ type: 'text' as const, value: 'a' }],
+    };
+    mdastRender({ type: 'root', children: [paragraph] }, recording);
+    expect(parent).toBe(paragraph);
+  });
+
   it('returns whatever the root handler returns (default wrapping is renderers concern)', () => {
     const root: MdAstRoot = {
       type: 'root',
@@ -403,6 +607,201 @@ describe('mdastRender (primitive)', () => {
     expect(mdastRender(root, customRoot)).toBe(
       '<article><p>wrap me</p></article>'
     );
+  });
+});
+
+describe('a table cell asks its context where it sits', () => {
+  it('answers the header row and the column alignment for every cell', () => {
+    const seen = recordCells(
+      tableRoot(
+        ['left', null, 'right'],
+        [
+          ['H1', 'H2', 'H3'],
+          ['a', 'b', 'c'],
+        ]
+      )
+    );
+    expect(seen).toEqual([
+      { text: 'H1', index: 0, isHeader: true, align: 'left' },
+      { text: 'H2', index: 1, isHeader: true, align: null },
+      { text: 'H3', index: 2, isHeader: true, align: 'right' },
+      { text: 'a', index: 0, isHeader: false, align: 'left' },
+      { text: 'b', index: 1, isHeader: false, align: null },
+      { text: 'c', index: 2, isHeader: false, align: 'right' },
+    ]);
+  });
+
+  it('answers null alignment for a column the align array does not cover', () => {
+    const seen = recordCells(tableRoot(['center'], [['H1', 'H2']]));
+    expect(seen).toEqual([
+      { text: 'H1', index: 0, isHeader: true, align: 'center' },
+      { text: 'H2', index: 1, isHeader: true, align: null },
+    ]);
+  });
+
+  it('answers header for an empty cell in the header row', () => {
+    const seen = recordCells(tableRoot([null, null], [['', 'H2']]));
+    expect(seen).toEqual([
+      { text: '', index: 0, isHeader: true, align: null },
+      { text: 'H2', index: 1, isHeader: true, align: null },
+    ]);
+  });
+
+  it('answers no for a cell of the only row when that row is the body', () => {
+    // Nothing in mdast marks a header row, so the first row is the header
+    // and a table of one row has no body. Both helpers answer from that.
+    const seen = recordCells(tableRoot([null], [['H1'], ['a']]));
+    expect(seen.map((cell) => cell.isHeader)).toEqual([true, false]);
+  });
+
+  it('answers no and null outside a table', () => {
+    const outside: MdastNodeContext = { index: 0, ancestors: [] };
+    expect(isTableHeaderCell(outside)).toBe(false);
+    expect(tableCellAlign(outside)).toBeNull();
+  });
+});
+
+describe('a paragraph asks its context what it has to place', () => {
+  it('answers tight for every paragraph of a tight list', () => {
+    const seen = recordParagraphs(
+      listRoot(false, [
+        itemOf(false, [paragraphOf('one')]),
+        itemOf(false, [paragraphOf('two')]),
+      ])
+    );
+    expect(seen.map((one) => one.isTight)).toEqual([true, true]);
+  });
+
+  it("answers loose for every item when the list's own spread is true", () => {
+    const seen = recordParagraphs(
+      listRoot(true, [
+        itemOf(false, [paragraphOf('one')]),
+        itemOf(false, [paragraphOf('two')]),
+      ])
+    );
+    expect(seen.map((one) => one.isTight)).toEqual([false, false]);
+  });
+
+  it('answers loose for every item when one item spreads', () => {
+    const seen = recordParagraphs(
+      listRoot(false, [
+        itemOf(false, [paragraphOf('one')]),
+        itemOf(true, [paragraphOf('two')]),
+      ])
+    );
+    expect(seen.map((one) => one.isTight)).toEqual([false, false]);
+  });
+
+  it('reads an item carrying no spread off its block count', () => {
+    const one = recordParagraphs(
+      listRoot(null, [itemOf(null, [paragraphOf('a')])])
+    );
+    expect(one.map((seen) => seen.isTight)).toEqual([true]);
+    const two = recordParagraphs(
+      listRoot(null, [itemOf(null, [paragraphOf('a'), paragraphOf('b')])])
+    );
+    expect(two.map((seen) => seen.isTight)).toEqual([false, false]);
+  });
+
+  it("answers loose for a paragraph that is not the item's own child", () => {
+    // A quote inside a tight item keeps its own paragraph, so only a
+    // paragraph directly in the item loses the <p>.
+    const seen = recordParagraphs(
+      listRoot(false, [
+        itemOf(false, [
+          { type: 'blockquote', children: [paragraphOf('quote')] },
+        ]),
+      ])
+    );
+    expect(seen.map((one) => one.isTight)).toEqual([false]);
+  });
+
+  it('answers the checked state on the first block of a task item only', () => {
+    const seen = recordParagraphs(
+      listRoot(true, [
+        itemOf(false, [paragraphOf('first'), paragraphOf('second')], true),
+        itemOf(false, [paragraphOf('open')], false),
+        itemOf(false, [paragraphOf('plain')]),
+      ])
+    );
+    expect(seen.map((one) => [one.text, one.checked])).toEqual([
+      ['first', true],
+      ['second', null],
+      ['open', false],
+      ['plain', null],
+    ]);
+  });
+
+  it("answers the identifier on the note's last block only", () => {
+    const seen = recordParagraphs(
+      footnoteRoot([paragraphOf('first'), paragraphOf('last')])
+    );
+    expect(seen.map((one) => [one.text, one.wayBack])).toEqual([
+      ['first', null],
+      ['last', 'n1'],
+    ]);
+  });
+
+  it('answers null for a paragraph nested deeper in the note', () => {
+    // The way back follows the note's blocks there, so a paragraph inside
+    // the note's last list must not take it as well.
+    const seen = recordParagraphs(
+      footnoteRoot([
+        {
+          type: 'list',
+          ordered: false,
+          start: null,
+          spread: false,
+          children: [itemOf(false, [paragraphOf('item')])],
+        },
+      ])
+    );
+    expect(seen.map((one) => [one.text, one.wayBack])).toEqual([
+      ['item', null],
+    ]);
+  });
+
+  it('answers false and null outside a list and a note', () => {
+    const outside: MdastNodeContext = { index: 0, ancestors: [] };
+    expect(isInTightListItem(outside)).toBe(false);
+    expect(taskItemChecked(outside)).toBeNull();
+    expect(footnoteWayBackIdentifier(outside)).toBeNull();
+  });
+});
+
+describe('type level - a handler may ignore the context', () => {
+  it('accepts a parent handler declaring only node and children', () => {
+    // Every renderers object written before the context existed stays
+    // assignable, which is what keeps a consumer compiling untouched.
+    const twoParameters = (_node: MdAstTableCell, children: string[]) =>
+      `<td>${children.join('')}</td>`;
+    expectTypeOf(twoParameters).toMatchTypeOf<
+      MdastRenderersBase<string>['tableCell']
+    >();
+  });
+
+  it('accepts a leaf handler declaring only the node', () => {
+    const oneParameter = (node: MdAstText) => node.value;
+    expectTypeOf(oneParameter).toMatchTypeOf<
+      MdastRenderersBase<string>['text']
+    >();
+  });
+
+  it('names the two handler shapes without changing either of them', () => {
+    // The keys spell their signature through ParentHandler and LeafHandler,
+    // so the aliases have to be exactly what each key held before.
+    expectTypeOf<ParentHandler<MdAstTableCell, string>>().toEqualTypeOf<
+      MdastRenderersBase<string>['tableCell']
+    >();
+    expectTypeOf<LeafHandler<MdAstText, string>>().toEqualTypeOf<
+      MdastRenderersBase<string>['text']
+    >();
+  });
+
+  it('accepts a total renderers object built entirely of such handlers', () => {
+    // stringRenderers above is exactly that object, declared with no
+    // context parameter anywhere.
+    expectTypeOf(stringRenderers).toMatchTypeOf<MdastRenderersBase<string>>();
   });
 });
 

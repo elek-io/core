@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { uuidSchema, versionSchema } from './baseSchema.js';
+import { gitSignatureSchema } from './gitSchema.js';
 import { projectSchema } from './projectSchema.js';
 
 export const semverBumpSchema = z.enum(['major', 'minor', 'patch']);
@@ -15,6 +16,7 @@ export const fieldChangeTypeSchema = z.enum([
   'isRequiredToNotRequired',
   'isUniqueToNotUnique',
   'ofCollectionsChanged',
+  'ofComponentsChanged',
   'isNotRequiredToRequired',
   'isNotUniqueToUnique',
   'labelChanged',
@@ -37,7 +39,11 @@ export const fieldChangeSchema = z.object({
 });
 export type FieldChange = z.infer<typeof fieldChangeSchema>;
 
-export const collectionChangeTypeSchema = z.enum(['added', 'deleted']);
+export const collectionChangeTypeSchema = z.enum([
+  'added',
+  'deleted',
+  'slugChanged',
+]);
 export type CollectionChangeType = z.infer<typeof collectionChangeTypeSchema>;
 
 export const collectionChangeSchema = z.object({
@@ -88,7 +94,11 @@ export const entryChangeSchema = z.object({
 });
 export type EntryChange = z.infer<typeof entryChangeSchema>;
 
-export const componentChangeTypeSchema = z.enum(['added', 'deleted']);
+export const componentChangeTypeSchema = z.enum([
+  'added',
+  'deleted',
+  'slugChanged',
+]);
 export type ComponentChangeType = z.infer<typeof componentChangeTypeSchema>;
 
 export const componentChangeSchema = z.object({
@@ -161,5 +171,24 @@ export const releaseListItemSchema = z.object({
   type: z.enum(['release', 'preview']),
   version: versionSchema,
   datetime: z.iso.datetime(),
+  /**
+   * Who made this Release, the author of the commit it tags
+   */
+  author: gitSignatureSchema,
+  /**
+   * What this Release moved in the Project's version against the Release
+   * before it, `null` while the two versions target the same Release
+   */
+  bump: semverBumpSchema.nullable(),
 });
 export type ReleaseListItem = z.infer<typeof releaseListItemSchema>;
+
+export const releaseChangesSchema = z.object({
+  projectId: uuidSchema,
+  /**
+   * The git tag of the Release or preview Release to report, as
+   * `releases.list()` returns it
+   */
+  tagId: uuidSchema,
+});
+export type ReleaseChangesProps = z.infer<typeof releaseChangesSchema>;
