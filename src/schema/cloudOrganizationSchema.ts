@@ -19,9 +19,10 @@ export type CloudOrganizationSlug = z.infer<typeof cloudOrganizationSlugSchema>;
 
 /**
  * An organization's name on elek.io Cloud, 1 to 200 long after trimming,
- * counted in Unicode code points, so an emoji counts once. elek.io Cloud
- * refuses any other on creating and renaming, so a host can check a name
- * under its field
+ * counted in Unicode code points, so an emoji counts once. A host checks a
+ * name under its field with it. elek.io Cloud caps a name at the same 200,
+ * counted in UTF-16 code units, so it can still refuse one of 200 that
+ * holds an emoji
  */
 export const cloudOrganizationNameSchema = z.string().trim().min(1).max(200);
 export type CloudOrganizationName = z.infer<typeof cloudOrganizationNameSchema>;

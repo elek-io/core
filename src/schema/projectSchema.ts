@@ -63,8 +63,9 @@ export type ProjectBranch = z.infer<typeof projectBranchSchema>;
 
 /**
  * A Project's name, 1 to 200 long after trimming, counted in Unicode code
- * points, so an emoji counts once. elek.io Cloud holds a Project's name to
- * the same, so every Project can move there
+ * points, so an emoji counts once. elek.io Cloud caps a name at the same
+ * 200, counted in UTF-16 code units, so it can still refuse one of 200 that
+ * holds an emoji
  */
 export const projectNameSchema = z.string().trim().min(1).max(200);
 

@@ -113,7 +113,9 @@ An organization that holds no plan reads as the same `null`, the owner's choice.
 
 ## A Project's name and description
 
-A name holds 1 to 200 after trimming, elek.io Cloud's cap, counted in Unicode code points as zod counts since 4.5 and as a Postgres column counts, so every local Project can move there. A description holds 1 to 500. Both caps sit on `projectFileSchema`, the owner's choice, with no migration because Core had no users yet.
+A name holds 1 to 200 after trimming, counted in Unicode code points as zod counts since 4.5 and as a Postgres column counts. A description holds 1 to 500. Both caps sit on `projectFileSchema`, the owner's choice, with no migration because Core had no users yet.
+
+elek.io Cloud caps a name at the same 200, which is where Core's number comes from, and counts UTF-16 code units under its own zod 4.4.3. So it still refuses a name of 200 that holds an emoji, and not every name Core takes can move there until its zod counts code points too.
 
 | Rejected | Why |
 | --- | --- |
@@ -138,7 +140,9 @@ elek.io Cloud keeps a description beside the name, and answers `null` for a Proj
 
 ## An organization's name
 
-An organization's name holds 1 to 200 after trimming, elek.io Cloud's rule, which the owner decided. Core checks it before sending, as the slug, and exports `cloudOrganizationNameSchema`, the owner's choice, so a host checks a name under its field by the rule Core and Cloud apply. Keeping it inside the create props was rejected, since a host would rebuild the rule and drift from it.
+An organization's name holds 1 to 200 after trimming, elek.io Cloud's number, which the owner decided. Core checks it before sending, as the slug, and exports `cloudOrganizationNameSchema`, the owner's choice, so a host checks a name under its field by the rule Core applies. Keeping it inside the create props was rejected, since a host would rebuild the rule and drift from it.
+
+That rule counts code points where elek.io Cloud counts UTF-16 code units, as a Project's name above, so a name of 200 holding an emoji passes the field and elek.io Cloud refuses it.
 
 ## Invariants
 
