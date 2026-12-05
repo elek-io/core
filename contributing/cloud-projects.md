@@ -98,7 +98,7 @@ An organization that holds no plan reads as the same `null`, the owner's choice.
 
 ## A Project's name and description
 
-A name holds 1 to 200 after trimming, elek.io Cloud's cap counted in UTF-16 code units as Cloud counts, so every local Project can move there. A description holds 1 to 500. Both caps sit on `projectFileSchema`, the owner's choice, with no migration because Core had no users yet.
+A name holds 1 to 200 after trimming, elek.io Cloud's cap, counted in Unicode code points as zod counts since 4.5 and as a Postgres column counts, so every local Project can move there. A description holds 1 to 500. Both caps sit on `projectFileSchema`, the owner's choice, with no migration because Core had no users yet.
 
 | Rejected | Why |
 | --- | --- |

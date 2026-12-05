@@ -67,8 +67,8 @@ describe('the caps of a Project name and description', () => {
     expect(schema.safeParse('   ').success).toBe(false);
   });
 
-  it('counts UTF-16 code units, as elek.io Cloud does', () => {
-    expect(projectNameSchema.safeParse('😀'.repeat(100)).success).toBe(true);
-    expect(projectNameSchema.safeParse('😀'.repeat(101)).success).toBe(false);
+  it('counts code points, so an emoji counts once', () => {
+    expect(projectNameSchema.safeParse('😀'.repeat(200)).success).toBe(true);
+    expect(projectNameSchema.safeParse('😀'.repeat(201)).success).toBe(false);
   });
 });

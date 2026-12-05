@@ -62,8 +62,8 @@ export const projectBranchSchema = z.enum(['main', 'draft']);
 export type ProjectBranch = z.infer<typeof projectBranchSchema>;
 
 /**
- * A Project's name, 1 to 200 long after trimming, counted in UTF-16 code
- * units as `String.length` counts. elek.io Cloud holds a Project's name to
+ * A Project's name, 1 to 200 long after trimming, counted in Unicode code
+ * points, so an emoji counts once. elek.io Cloud holds a Project's name to
  * the same, so every Project can move there
  */
 export const projectNameSchema = z.string().trim().min(1).max(200);

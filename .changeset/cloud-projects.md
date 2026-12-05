@@ -14,6 +14,6 @@
 
 **`CoreError.retryAt`** says when to call again after a `RateLimited` from elek.io Cloud, in epoch milliseconds, at most an hour ahead. It is `null` when elek.io Cloud sent no `Retry-After` Core could read, and on every other error. `CoreError.rateLimited()` takes it as its second argument, before `cause`.
 
-**A Project's name holds 1 to 200 characters and its description 1 to 500**, both after trimming, the name matching elek.io Cloud's cap. A `project.json` with a longer one no longer reads.
+**A Project's name holds 1 to 200 characters and its description 1 to 500**, both after trimming and counted in Unicode code points, so an emoji counts once. The name matches elek.io Cloud's cap. A `project.json` with a longer one no longer reads.
 
 **New exports**: the schemas and types of the calls above, among them `cloudOrganizationSchema`, `cloudOrganizationNameSchema`, `cloudProjectSchema`, `cloudPlanSchema`, `projectNameSchema` and `projectDescriptionSchema`.
