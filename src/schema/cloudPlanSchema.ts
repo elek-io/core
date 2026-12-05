@@ -30,13 +30,21 @@ export const upgradeCloudPlanSchema = z.object({
 });
 export type UpgradeCloudPlanProps = z.infer<typeof upgradeCloudPlanSchema>;
 
+export const billingPageCloudPlanSchema = z.object({
+  organizationId: uuidSchema,
+});
+export type BillingPageCloudPlanProps = z.infer<
+  typeof billingPageCloudPlanSchema
+>;
+
 /**
- * What upgrading answers: the page to open in the browser, where the person
- * pays. Only http and https, so a host never opens anything else it is handed
+ * A page of elek.io Cloud's to open in the browser, where the person pays or
+ * manages the organization's billing. Only https, so a host never opens
+ * anything else it is handed
  *
  * @see ../../contributing/cloud-projects.md
  */
-export const cloudPlanCheckoutSchema = z.object({
-  url: z.url({ protocol: /^https?$/ }),
+export const cloudPlanPageSchema = z.object({
+  url: z.url({ protocol: /^https$/ }),
 });
-export type CloudPlanCheckout = z.infer<typeof cloudPlanCheckoutSchema>;
+export type CloudPlanPage = z.infer<typeof cloudPlanPageSchema>;

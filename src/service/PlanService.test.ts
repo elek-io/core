@@ -11,9 +11,11 @@ import { uuid } from '../util/shared.js';
  */
 
 const upgradeRoute = 'POST /api/auth/subscription/upgrade';
+const billingPageRoute = 'POST /api/auth/subscription/billing-portal';
 const token = 'session-token';
 const organizationId = uuid();
 const checkoutUrl = 'https://checkout.example.test/c/pay/cs_test_a1';
+const billingUrl = 'https://billing.example.test/p/session/live_a1';
 
 const upgrade = {
   organizationId,
@@ -24,6 +26,12 @@ const upgrade = {
 
 async function signedIn(respond: Respond) {
   const cloud = await startFakeCloud({ [upgradeRoute]: respond });
+  const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
+  return { cloud, core };
+}
+
+async function signedInForBillingPage(respond: Respond) {
+  const cloud = await startFakeCloud({ [billingPageRoute]: respond });
   const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
   return { cloud, core };
 }
@@ -111,15 +119,16 @@ describe('upgrading a plan', function () {
     expect(error.retryAt).toBeGreaterThan(Date.now() + 50_000);
   });
 
-  it('throws Internal for a page that is not http or https', async function () {
-    const { core } = await signedIn(() =>
-      Response.json({ url: 'javascript:alert(1)' })
-    );
+  it.each(['javascript:alert(1)', 'http://checkout.example.test/c/pay'])(
+    'throws Internal for %s, which is no https page',
+    async function (url) {
+      const { core } = await signedIn(() => Response.json({ url }));
 
-    const error = await caughtCoreError(core.cloud.plans.upgrade(upgrade));
+      const error = await caughtCoreError(core.cloud.plans.upgrade(upgrade));
 
-    expect(error.type).toBe('Internal');
-  });
+      expect(error.type).toBe('Internal');
+    }
+  );
 
   it('throws Unauthorized without a session, sending nothing', async function () {
     const cloud = await startFakeCloud({
@@ -128,6 +137,87 @@ describe('upgrading a plan', function () {
     const { core } = createTmpCore({ cloud: { url: cloud.url } });
 
     const error = await caughtCoreError(core.cloud.plans.upgrade(upgrade));
+
+    expect(error.type).toBe('Unauthorized');
+    expect(cloud.received).toHaveLength(0);
+  });
+});
+
+describe('the billing page', function () {
+  it('sends the organization as the payer and answers the page to open', async function () {
+    const { cloud, core } = await signedInForBillingPage(() =>
+      Response.json({ url: billingUrl, redirect: true })
+    );
+
+    expect(await core.cloud.plans.billingPage({ organizationId })).toEqual({
+      url: billingUrl,
+    });
+    expect(cloud.received[0]?.body).toEqual({
+      referenceId: organizationId,
+      customerType: 'organization',
+    });
+    expect(cloud.received[0]?.headers['authorization']).toBe(`Bearer ${token}`);
+  });
+
+  it('refuses an organization id that is not a uuid before anything is sent', async function () {
+    const { cloud, core } = await signedInForBillingPage(() =>
+      Response.json({ url: billingUrl })
+    );
+
+    const error = await caughtCoreError(
+      core.cloud.plans.billingPage({ organizationId: 'acme' })
+    );
+
+    expect(error.type).toBe('BadRequest');
+    expect(cloud.received).toHaveLength(0);
+  });
+
+  it.each([
+    [403, 'YOU_ARE_NOT_ALLOWED_TO_MANAGE_THE_PLAN', 'Unauthorized', 'owner'],
+    [403, 'USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION', 'Unauthorized', 'member'],
+    [404, 'CUSTOMER_NOT_FOUND', 'NotFound', 'nothing yet'],
+  ])(
+    'turns a %i %s into %s, keeping the session',
+    async function (status, code, type, text) {
+      const { core } = await signedInForBillingPage(() =>
+        refused(status, code)
+      );
+
+      const error = await caughtCoreError(
+        core.cloud.plans.billingPage({ organizationId })
+      );
+
+      expect(error.type).toBe(type);
+      expect(error.message).toContain(text);
+      expect(error.message).not.toContain(code);
+      expect(core.cloud.account.hasToken).toBe(true);
+    }
+  );
+
+  it.each(['javascript:alert(1)', 'http://billing.example.test/p/session'])(
+    'throws Internal for %s, which is no https page',
+    async function (url) {
+      const { core } = await signedInForBillingPage(() =>
+        Response.json({ url })
+      );
+
+      const error = await caughtCoreError(
+        core.cloud.plans.billingPage({ organizationId })
+      );
+
+      expect(error.type).toBe('Internal');
+    }
+  );
+
+  it('throws Unauthorized without a session, sending nothing', async function () {
+    const cloud = await startFakeCloud({
+      [billingPageRoute]: () => Response.json({ url: billingUrl }),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+    const error = await caughtCoreError(
+      core.cloud.plans.billingPage({ organizationId })
+    );
 
     expect(error.type).toBe('Unauthorized');
     expect(cloud.received).toHaveLength(0);

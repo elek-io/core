@@ -28,6 +28,7 @@ Every refusal not listed takes the shared mapping in [`cloud.md`](./cloud.md).
 | `400 ORGANIZATION_SLUG_ALREADY_TAKEN` on the check | `false` | It is the answer to the question, not a failure |
 | `400 ORGANIZATION_ALREADY_EXISTS` on create | `Conflict` | Valid input the state refuses, as a slug clash is elsewhere |
 | `409 PLAN_BELOW_CURRENT_USAGE` | `Conflict` | The same |
+| `404 CUSTOMER_NOT_FOUND` on the billing page | `NotFound` | elek.io Cloud bills the organization for nothing yet, so there is no page |
 | the plan's two `403` codes | `Unauthorized` | elek.io Cloud answers them with `403` rather than the Stripe plugin's `401`, the owner's choice, so a `401` still means the session ended |
 
 Core never explains a refusal in terms of how elek.io Cloud places a Project, because that is Cloud's inside and changes without Core.
@@ -74,7 +75,7 @@ It is a field on every `CoreError` rather than a subclass, so `error.type === 'R
 
 ## What Core reads of an answer
 
-- `remoteUrl` and the checkout `url` must be `http` or `https`, so a host never sets a remote or opens a page of another scheme it was handed.
+- `remoteUrl` must be `http` or `https`, and a page to open, Checkout's and the billing portal's alike, must be `https`, so a host never sets a remote or opens a page of another scheme it was handed.
 - `successUrl` and `cancelUrl` come from the caller, an absolute URL or a path starting with `/`. elek.io Cloud serves no page to return to and checks the origin itself, so Core does not guess one.
 - A name read back, a Project's or an organization's, is any string. The caps hold what Core sends, and a read never fails over a name.
 
