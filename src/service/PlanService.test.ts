@@ -42,22 +42,27 @@ async function signedInForKeep(respond: Respond) {
 }
 
 describe('changing a plan', function () {
-  it('sends the plan and the period for the organization, and answers the page to open', async function () {
-    const { cloud, core } = await signedIn(() =>
-      Response.json({ url: checkoutUrl, redirect: true })
-    );
+  it.each(['pro', 'business'] as const)(
+    'sends %s and the period for the organization, and answers the page to open',
+    async function (plan) {
+      const { cloud, core } = await signedIn(() =>
+        Response.json({ url: checkoutUrl, redirect: true })
+      );
 
-    expect(
-      await core.cloud.plans.change({ ...change, isYearly: true })
-    ).toEqual({ outcome: 'page', url: checkoutUrl });
-    expect(cloud.received[0]?.body).toEqual({
-      plan: 'business',
-      referenceId: organizationId,
-      customerType: 'organization',
-      annual: true,
-    });
-    expect(cloud.received[0]?.headers['authorization']).toBe(`Bearer ${token}`);
-  });
+      expect(
+        await core.cloud.plans.change({ ...change, plan, isYearly: true })
+      ).toEqual({ outcome: 'page', url: checkoutUrl });
+      expect(cloud.received[0]?.body).toEqual({
+        plan,
+        referenceId: organizationId,
+        customerType: 'organization',
+        annual: true,
+      });
+      expect(cloud.received[0]?.headers['authorization']).toBe(
+        `Bearer ${token}`
+      );
+    }
+  );
 
   it('pays by the month without isYearly, which is what elek.io Cloud is sent', async function () {
     const { cloud, core } = await signedIn(() =>
