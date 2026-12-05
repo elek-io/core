@@ -27,7 +27,9 @@ Every refusal not listed takes the shared mapping in [`cloud.md`](./cloud.md).
 | `403 forbidden`, `403 not_a_member` | `Unauthorized` | A role refuses one call, so the token stays |
 | `400 ORGANIZATION_SLUG_ALREADY_TAKEN` on the check | `false` | It is the answer to the question, not a failure |
 | `400 ORGANIZATION_ALREADY_EXISTS` on create | `Conflict` | Valid input the state refuses, as a slug clash is elsewhere |
-| `409 PLAN_BELOW_CURRENT_USAGE` | `Conflict` | The same |
+| `409 PLAN_BELOW_CURRENT_USAGE` | an answer, see below | The counts are what the owner acts on, and a `CoreError` carries none |
+| `400 SUBSCRIPTION_PLAN_NOT_FOUND` | an answer, see below | A plan elek.io Cloud does not offer yet is an answer to what was asked |
+| `400 ALREADY_SUBSCRIBED_PLAN` | `Conflict` | Valid input the state refuses, which the shared mapping would make a bare `BadRequest` |
 | `404 CUSTOMER_NOT_FOUND` on the billing page | `NotFound` | elek.io Cloud bills the organization for nothing yet, so there is no page |
 | the three `400` codes of keeping the plan | `Conflict` | Valid input the state refuses: no change waits, no plan is held, or the plan is not live |
 | the plan's two `403` codes | `Unauthorized` | elek.io Cloud answers them with `403` rather than the Stripe plugin's `401`, the owner's choice, so a `401` still means the session ended |
@@ -52,9 +54,21 @@ Every other failure of the read keeps its own type, the owner's choice. Treating
 
 The rule relies on elek.io Cloud checking a taken id before the quota. Checked the other way round, a create sent again into an organization that the first copy filled answers `QuotaExceeded` for a Project that was made, and the read never runs.
 
+## A refusal that is an answer
+
+Two refusals of a plan change are what the owner asked about rather than a failure, so `plans.change()` answers them. A `CloudRequest` names them under `answers`, matched by status and code as a refusal is, and `CloudClient.request()` hands the `Response` back instead of throwing.
+
+| Rejected | Why |
+| --- | --- |
+| `Conflict` carrying the counts | They would need a field on the public `CoreError` that every IPC error serializer has to carry, for one call |
+| Listing the organization again for the counts | It spends a request, and the counts can change between the two |
+| `BadRequest` for a plan not offered yet | A host would have to read the message to tell it from a plan it spelled wrong |
+
+The counts are read off the answer's `details`. `codeOf` consumes the body to match, so the match reads a `response.clone()` and the caller still has the body to parse.
+
 ## The code a refusal carries
 
-Core reads a refusal's code from `code` on every route, which is Better Auth's key. The owner decided elek.io Cloud answers `{ code, message, detail? }` under `/management/v1` too.
+Core reads a refusal's code from `code` on every route, which is Better Auth's key. The owner decided elek.io Cloud answers `{ code, message, detail? }` under `/management/v1` too. Better Auth's own routes carry their context under `details`, which is where the refused move down's counts sit.
 
 Reading `error` beside `code` was rejected, because two keys for one meaning would hold on both sides for good. The code is read only to pick a type and never reaches a message, see [`cloud.md`](./cloud.md#invariants).
 
@@ -76,8 +90,9 @@ It is a field on every `CoreError` rather than a subclass, so `error.type === 'R
 
 ## What Core reads of an answer
 
-- `remoteUrl` must be `http` or `https`, and a page to open, Checkout's and the billing portal's alike, must be `https`, so a host never sets a remote or opens a page of another scheme it was handed.
-- `successUrl` and `cancelUrl` come from the caller, an absolute URL or a path starting with `/`. elek.io Cloud serves no page to return to and checks the origin itself, so Core does not guess one.
+- `remoteUrl` must be `http` or `https`, and every page `plans` hands back must be `https`, so a host never sets a remote or opens a page of another scheme it was handed. Checkout's page, the billing portal's and an invoice's read one schema, so the rule sits in one place.
+- `successUrl` and `cancelUrl` are gone from the props. elek.io Cloud sends a payer back to a page of its own whatever the caller asks for, so a prop it replaces would only mislead whoever passed it.
+- A plan change answers the plan and the period elek.io Cloud named, not the ones that were asked for, so a host shows what was booked rather than what it hoped for.
 - A name read back, a Project's or an organization's, is any string. The caps hold what Core sends, and a read never fails over a name.
 
 ### No plan, or a plan or role Core does not know
@@ -93,7 +108,7 @@ An organization that holds no plan reads as the same `null`, the owner's choice.
 | --- | --- |
 | `Internal` for an unknown plan, the first version | Every released host would lose the whole list, every organization in it |
 | Keeping an unknown plan or role as a string | No switch over it can be exhaustive, and a raw id is no copy a host can show |
-| `plan: string`, the catalogue Cloud's alone | `plans.upgrade()` could check nothing, and a host would get no type to key its copy by |
+| `plan: string`, the catalogue Cloud's alone | `plans.change()` could check nothing, and a host would get no type to key its copy by |
 | Dropping the organization | The account is a member of it, and its room reads without the plan |
 
 ## A Project's name and description

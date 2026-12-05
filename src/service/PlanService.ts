@@ -1,14 +1,17 @@
 import {
   billingPageCloudPlanSchema,
+  changeCloudPlanResponseSchema,
+  changeCloudPlanSchema,
   cloudPlanPageSchema,
   keepCloudPlanSchema,
   serviceTypeSchema,
-  upgradeCloudPlanSchema,
+  tooManyProjectsCloudPlanResponseSchema,
   type BillingPageCloudPlanProps,
+  type ChangeCloudPlanProps,
+  type ChangeCloudPlanResult,
   type CloudPlanPage,
   type ElekIoCoreOptions,
   type KeepCloudPlanProps,
-  type UpgradeCloudPlanProps,
 } from '../schema/index.js';
 import type { CloudClient, CloudRefusal } from '../util/cloud.js';
 import type { PathTo } from '../util/node.js';
@@ -25,7 +28,7 @@ import type { LogService } from './LogService.js';
 export class PlanService extends AbstractService {
   /** Appended to the configured Cloud URL, which never ends in a slash */
   private static readonly paths = {
-    upgrade: '/api/auth/subscription/upgrade',
+    change: '/api/auth/subscription/upgrade',
     billingPage: '/api/auth/subscription/billing-portal',
     keep: '/api/auth/subscription/restore',
   } as const;
@@ -44,56 +47,101 @@ export class PlanService extends AbstractService {
   }
 
   /**
-   * Starts moving an organization to a paid plan, and answers the page to
-   * open in the browser where the person pays. The organization list answers
-   * the new plan once the payment counts. Only an `owner` may.
+   * Changes an organization's plan: pays for its first one, moves up, moves
+   * down, or switches between the month and the year. Only an `owner` may.
    *
-   * Throws `Unauthorized` for any other role, `Conflict` for a plan with
-   * room for fewer Projects than the organization holds, and otherwise as
-   * the other `core.cloud` calls do.
+   * Its answer says what the change came to, by `outcome`, which
+   * `ChangeCloudPlanResult` names one by one, `too-many-projects` and
+   * `not-available` included, which changed nothing and throw nothing. It
+   * throws `Unauthorized` for any other role, `Conflict` for the plan
+   * already held for the same period, and as the other calls here do.
    *
    * @see ../../contributing/cloud-projects.md
    */
-  public async upgrade(props: UpgradeCloudPlanProps): Promise<CloudPlanPage> {
+  public async change(
+    props: ChangeCloudPlanProps
+  ): Promise<ChangeCloudPlanResult> {
     return this.validated(
-      'upgrade',
-      upgradeCloudPlanSchema,
+      'change',
+      changeCloudPlanSchema,
       props,
-      async (upgrade) => {
+      async (change) => {
         const subject = 'the plan change';
         const response = await this.cloudClient.request({
           method: 'POST',
-          path: PlanService.paths.upgrade,
+          path: PlanService.paths.change,
           body: JSON.stringify({
-            plan: upgrade.plan,
-            referenceId: upgrade.organizationId,
+            plan: change.plan,
+            referenceId: change.organizationId,
             customerType: 'organization',
-            successUrl: upgrade.successUrl,
-            cancelUrl: upgrade.cancelUrl,
+            annual: change.isYearly === true,
           }),
           subject,
           isSessionRequired: true,
           refusals: [
-            ...PlanService.roleRefusals(upgrade.organizationId),
+            ...PlanService.roleRefusals(change.organizationId),
             {
-              status: 409,
-              code: 'PLAN_BELOW_CURRENT_USAGE',
+              status: 400,
+              code: 'ALREADY_SUBSCRIBED_PLAN',
               type: 'Conflict',
-              message: `Organization "${upgrade.organizationId}" holds more Projects than the plan has room for`,
+              message: `Organization "${change.organizationId}" already holds this plan for this period`,
             },
           ],
+          answers: [
+            { status: 409, code: 'PLAN_BELOW_CURRENT_USAGE' },
+            { status: 400, code: 'SUBSCRIPTION_PLAN_NOT_FOUND' },
+          ],
         });
-        const checkout = await this.cloudClient.parse(
+
+        // The two refusals `answers` hands back, which changed nothing
+        if (response.status === 409) {
+          const refused = await this.cloudClient.parse(
+            response,
+            tooManyProjectsCloudPlanResponseSchema,
+            subject
+          );
+          return { outcome: 'too-many-projects', ...refused.details };
+        }
+        if (response.status === 400) {
+          return { outcome: 'not-available', plan: change.plan };
+        }
+
+        const answer = await this.cloudClient.parse(
           response,
-          cloudPlanPageSchema,
+          changeCloudPlanResponseSchema,
           subject
         );
         this.logService.info({
           source: 'core',
           message: 'Started a plan change on elek.io Cloud',
-          meta: { 'elek.organization.id': upgrade.organizationId },
+          meta: { 'elek.organization.id': change.organizationId },
         });
-        return checkout;
+
+        if ('url' in answer) {
+          return { outcome: 'page', url: answer.url };
+        }
+        if ('applied' in answer) {
+          return {
+            outcome: 'moved-up',
+            plan: answer.applied.plan,
+            isYearly: answer.applied.annual,
+          };
+        }
+        if ('awaitingPayment' in answer) {
+          return {
+            outcome: 'awaiting-payment',
+            plan: answer.awaitingPayment.plan,
+            isYearly: answer.awaitingPayment.annual,
+            invoiceUrl: answer.awaitingPayment.invoiceUrl,
+            expiresAt: answer.awaitingPayment.expiresAt,
+          };
+        }
+        return {
+          outcome: 'scheduled',
+          plan: answer.scheduled.plan,
+          isYearly: answer.scheduled.annual,
+          takesEffectAt: answer.scheduled.takesEffectAt,
+        };
       }
     );
   }
@@ -104,7 +152,7 @@ export class PlanService extends AbstractService {
    * Only an `owner` may.
    *
    * Throws `Unauthorized` for any other role, `NotFound` while elek.io Cloud
-   * bills the organization for nothing yet, and otherwise as `upgrade()`
+   * bills the organization for nothing yet, and otherwise as `change()`
    * does.
    *
    * @see ../../contributing/cloud-projects.md
@@ -149,7 +197,7 @@ export class PlanService extends AbstractService {
    *
    * Throws `Unauthorized` for any other role, `Conflict` when no change
    * waits and when the organization holds no live plan to keep, and
-   * otherwise as `upgrade()` does.
+   * otherwise as `change()` does.
    *
    * @see ../../contributing/cloud-projects.md
    */

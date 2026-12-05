@@ -38,6 +38,12 @@ export interface CloudRequest {
   /** Checked in order before the shared mapping */
   refusals?: readonly CloudRefusal[];
   /**
+   * A refusal this call reads as an answer rather than a failure, matched by
+   * status and code as a `CloudRefusal` is. `request()` hands the `Response`
+   * back for one, with its body unread, so the caller parses what it carries
+   */
+  answers?: readonly { status: number; code: string }[];
+  /**
    * Sent without the token Core holds, for a call that starts a session
    * rather than uses one. Its 401 then says nothing about that session
    */
@@ -139,7 +145,8 @@ export class CloudClient {
    * Sends one request and returns the answer when Cloud accepted it.
    *
    * Throws `PreconditionFailed` when Cloud is unreachable or silent for 15
-   * seconds, and the type a refusal maps to otherwise. A 401 forgets the
+   * seconds, and the type a refusal maps to otherwise. A refusal the call
+   * named under `answers` is returned instead of thrown. A 401 forgets the
    * token it was sent with first, because it means the session is gone.
    */
   public async request(request: CloudRequest): Promise<Response> {
@@ -174,7 +181,7 @@ export class CloudClient {
       );
     }
 
-    if (response.ok) {
+    if (response.ok || (await isAnswer(response, request))) {
       return response;
     }
     if (response.status === 429) {
@@ -264,6 +271,27 @@ function issuesOf(error: ZodError): string {
   return error.issues
     .map((issue) => `${issue.path.join('.') || '<root>'} (${issue.code})`)
     .join(', ');
+}
+
+/**
+ * Whether this refusal is one the call reads as an answer. The code is read
+ * off a clone, because the caller still has the body to parse, and the body
+ * is read only when the status could match.
+ */
+async function isAnswer(
+  response: Response,
+  request: CloudRequest
+): Promise<boolean> {
+  const candidates = (request.answers ?? []).filter(function (answer) {
+    return answer.status === response.status;
+  });
+  if (candidates.length === 0) {
+    return false;
+  }
+  const code = await codeOf(response.clone());
+  return candidates.some(function (answer) {
+    return answer.code === code;
+  });
 }
 
 /**

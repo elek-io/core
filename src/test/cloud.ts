@@ -97,20 +97,26 @@ export async function startFakeCloud(
 }
 
 /**
- * A refusal as elek.io Cloud answers one, `{ code, message, detail? }`, which
- * is Better Auth's shape too. The message repeats the code, so a test can
- * tell that nothing an answer said reached Core's message
+ * A refusal as elek.io Cloud answers one, `{ code, message }` plus whatever
+ * context it carries: `detail` under `/management/v1`, and `details` on the
+ * Better Auth routes. The message repeats the code, so a test can tell that
+ * nothing an answer said reached Core's message
  */
 export function refused(
   status: number,
   code: string,
-  init: { detail?: Record<string, unknown>; headers?: HeadersInit } = {}
+  init: {
+    detail?: Record<string, unknown>;
+    details?: Record<string, unknown>;
+    headers?: HeadersInit;
+  } = {}
 ): Response {
   return Response.json(
     {
       code,
       message: code,
       ...(init.detail === undefined ? {} : { detail: init.detail }),
+      ...(init.details === undefined ? {} : { details: init.details }),
     },
     { status, ...(init.headers === undefined ? {} : { headers: init.headers }) }
   );
