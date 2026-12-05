@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { changeCloudPlanSchema } from '../schema/cloudPlanSchema.js';
 import { refused, startFakeCloud, type Respond } from '../test/cloud.js';
-import { caughtCoreError, createTmpCore, readLogsUntil } from '../test/util.js';
+import {
+  caughtCoreError,
+  createTmpCore,
+  freezeClock,
+  readLogsUntil,
+} from '../test/util.js';
 import { uuid } from '../util/shared.js';
 
 /**
@@ -277,11 +282,14 @@ describe('changing a plan', function () {
     const { core } = await signedIn(() =>
       refused(429, 'rate_limited', { headers: { 'Retry-After': '60' } })
     );
+    // Core builds retryAt from its own reading of the clock, so a stall
+    // between that reading and this assertion would otherwise size it
+    freezeClock();
 
     const error = await caughtCoreError(core.cloud.plans.change(change));
 
     expect(error.type).toBe('RateLimited');
-    expect(error.retryAt).toBeGreaterThan(Date.now() + 50_000);
+    expect(error.retryAt).toBe(Date.now() + 60_000);
   });
 
   it.each(['javascript:alert(1)', 'http://checkout.example.test/c/pay'])(
