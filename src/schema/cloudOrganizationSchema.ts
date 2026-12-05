@@ -38,9 +38,11 @@ export type CloudOrganizationRole = z.infer<typeof cloudOrganizationRoleSchema>;
  * An organization the session's account is a member of
  *
  * `roles` are the account's there, and a member can hold several. `plan` is
- * `null` for a plan this version of Core does not know. The organization has
- * room for another Project while `projects.count` is below `projects.limit`,
- * and `count` includes Projects the account cannot see.
+ * `null` for an organization that holds none and for a plan this version of
+ * Core does not know. The organization has room for another Project while
+ * `projects.count` is below `projects.limit`, and `count` includes Projects
+ * the account cannot see. A `limit` of `null` is no limit at all, which is
+ * what a deployment of elek.io Cloud that does not bill answers.
  */
 export const cloudOrganizationSchema = z.object({
   id: uuidSchema,
@@ -50,7 +52,7 @@ export const cloudOrganizationSchema = z.object({
   plan: cloudPlanSchema.nullable(),
   projects: z.object({
     count: z.number().int().min(0),
-    limit: z.number().int().min(0),
+    limit: z.number().int().min(0).nullable(),
   }),
 });
 export type CloudOrganization = z.infer<typeof cloudOrganizationSchema>;
@@ -83,7 +85,8 @@ export type IsSlugAvailableCloudOrganizationProps = z.infer<
 /**
  * What `GET /management/v1/organizations` answers. A role or a plan Core does
  * not know is left out, a role dropped and a plan `null`, rather than failing
- * the list for every host released before elek.io Cloud added it
+ * the list for every host released before elek.io Cloud added it. An
+ * organization that holds no plan answers `null` for it too
  *
  * @see ../../contributing/cloud-projects.md
  */
@@ -96,10 +99,13 @@ export const cloudOrganizationListResponseSchema = z.object({
           return known.success ? [known.data] : [];
         });
       }),
-      plan: z.string().transform(function (plan) {
-        const known = cloudPlanSchema.safeParse(plan);
-        return known.success ? known.data : null;
-      }),
+      plan: z
+        .string()
+        .nullable()
+        .transform(function (plan) {
+          const known = cloudPlanSchema.safeParse(plan);
+          return known.success ? known.data : null;
+        }),
     })
   ),
 });

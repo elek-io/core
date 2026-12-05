@@ -96,6 +96,56 @@ describe('listing organizations', function () {
     ]);
   });
 
+  it('answers an organization that holds no plan, rather than failing the list', async function () {
+    const unpaid = organization({
+      plan: null,
+      projects: { count: 0, limit: 0 },
+    });
+    const { core } = await signedIn({
+      [listRoute]: () => Response.json({ organizations: [unpaid] }),
+    });
+
+    const [listed] = await core.cloud.organizations.list();
+
+    expect(listed?.plan).toBe(null);
+    expect(listed?.projects).toEqual({ count: 0, limit: 0 });
+  });
+
+  it('answers no limit at all on a deployment that does not bill', async function () {
+    const unbilled = organization({
+      plan: null,
+      projects: { count: 3, limit: null },
+    });
+    const { core } = await signedIn({
+      [listRoute]: () => Response.json({ organizations: [unbilled] }),
+    });
+
+    const [listed] = await core.cloud.organizations.list();
+
+    expect(listed?.plan).toBe(null);
+    expect(listed?.projects.limit).toBe(null);
+    expect(listed?.projects.count).toBe(3);
+  });
+
+  it.each([
+    ['a limit that is not a number', { count: 0, limit: 'none' }],
+    ['a limit below zero', { count: 0, limit: -1 }],
+    ['a count that is absent', { limit: 1 }],
+  ])(
+    'throws Internal for %s, which is an answer Core cannot read',
+    async function (_, projects) {
+      const { core } = await signedIn({
+        [listRoute]: () =>
+          Response.json({ organizations: [organization({ projects })] }),
+      });
+
+      const error = await caughtCoreError(core.cloud.organizations.list());
+
+      expect(error.type).toBe('Internal');
+      expect(error.message).toContain('organizations.0.projects');
+    }
+  );
+
   it('throws Internal for a plan that is not a string, never repeating it', async function () {
     const { core } = await signedIn({
       [listRoute]: () =>

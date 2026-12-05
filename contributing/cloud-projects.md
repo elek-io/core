@@ -48,7 +48,7 @@ On `409 project_id_taken` Core reads the Project in the organization the person 
 
 Every other failure of the read keeps its own type, the owner's choice. Treating anything but a `200` as elsewhere was rejected, because a dropped connection or a dead session would then tell the person their Project is in another organization.
 
-The rule relies on elek.io Cloud checking a taken id before the quota. Checked the other way round, a create sent again into a `hobby` organization that the first copy filled answers `QuotaExceeded` for a Project that was made, and the read never runs.
+The rule relies on elek.io Cloud checking a taken id before the quota. Checked the other way round, a create sent again into an organization that the first copy filled answers `QuotaExceeded` for a Project that was made, and the read never runs.
 
 ## The code a refusal carries
 
@@ -78,11 +78,13 @@ It is a field on every `CoreError` rather than a subclass, so `error.type === 'R
 - `successUrl` and `cancelUrl` come from the caller, an absolute URL or a path starting with `/`. elek.io Cloud serves no page to return to and checks the origin itself, so Core does not guess one.
 - A name read back, a Project's or an organization's, is any string. The caps hold what Core sends, and a read never fails over a name.
 
-### A plan or a role Core does not know
+### No plan, or a plan or role Core does not know
 
 A plan Core does not know reads as `null`, and a role Core does not know is dropped from `roles`, the owner's choice. Both are absence for one reason: which plans elek.io Cloud sells is open, and a Desktop already released has to keep its organization list the day Cloud adds one.
 
-- The room still reads from `projects.count` and `projects.limit`, which Cloud answers whatever the plan.
+An organization that holds no plan reads as the same `null`, the owner's choice. One type for both was chosen over telling them apart, because an organization with no plan and one on a plan Core cannot name both leave a host nothing to offer but picking a plan.
+
+- The room still reads from `projects.count` and `projects.limit`, which Cloud answers whatever the plan. A `limit` of `null` is no limit at all, which a deployment that does not bill answers for every organization.
 - A plan that is not a string at all still throws `Internal`, since that is an answer Core cannot read rather than one it does not know.
 
 | Rejected | Why |

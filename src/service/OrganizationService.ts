@@ -57,7 +57,9 @@ export class OrganizationService extends AbstractService {
   /**
    * Every organization the account is a member of, oldest first, with the
    * account's roles, the plan and how many Projects it holds against its
-   * limit. An account in none gets an empty list.
+   * limit. An organization holding no plan answers `null` for it, and a
+   * deployment of elek.io Cloud that does not bill answers `null` for the
+   * limit. An account in no organization gets an empty list.
    *
    * Throws `Unauthorized` without a live session, `RateLimited`,
    * `PreconditionFailed` when Cloud is unreachable or silent for 15 seconds,
@@ -125,8 +127,8 @@ export class OrganizationService extends AbstractService {
   }
 
   /**
-   * Creates an organization and makes the account its `owner`. Its plan
-   * starts as `hobby`.
+   * Creates an organization and makes the account its `owner`. It holds no
+   * plan until one is paid for.
    *
    * Throws `Conflict` when another organization holds the slug, `BadRequest`
    * for a slug that breaks the rule, before anything is sent, and otherwise
