@@ -56,7 +56,7 @@ The rule relies on elek.io Cloud checking a taken id before the quota. Checked t
 
 ## A refusal that is an answer
 
-Two refusals of a plan change are what the owner asked about rather than a failure, so `plans.change()` answers them. A `CloudRequest` names them under `answers`, matched by status and code as a refusal is, and `CloudClient.request()` hands the `Response` back instead of throwing.
+A refusal of a plan change can be what the owner asked about rather than a failure, so `plans.change()` answers it: the move down below the Projects held, and the plan elek.io Cloud does not offer yet. A `CloudRequest` names them under `answers`, matched by status and code as a refusal is, and `CloudClient.request()` hands the `Response` back instead of throwing.
 
 | Rejected | Why |
 | --- | --- |
