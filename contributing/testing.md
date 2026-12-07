@@ -1,6 +1,6 @@
 # Testing
 
-Run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
+Run `pnpm build` before the suite, because [`src/api/reference.test.ts`](../src/api/reference.test.ts) and [`src/index.cli.test.ts`](../src/index.cli.test.ts) read `dist/`. Then run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
 
 The suite is integration heavy. Most service tests create real Projects, which means real git repositories. A full run spawns several thousand git subprocesses and writes tens of thousands of small files.
 
@@ -19,7 +19,7 @@ The exception is behavior a sync cannot show:
 
 - Which logger a line takes, and at which level. A build writes Core's logger and Astro's to the same console, so only a test that hands the loader its own `LoaderContext` can tell the two apart. The logger tests of [`src/astro/loaders.test.ts`](../src/astro/loaders.test.ts) run in process for that reason, not to move a number.
 
-What a loader test can reach differs from what it cannot. `sync()` calls `load()` once, with no watcher, so anything on the dev reload path is out of reach from a test, see the hand-verified list below.
+What a loader test can reach differs from what it cannot. `sync()` calls `load()` once, with no watcher, so a sync-based test never reaches the dev reload path. The in-process tests of [`src/astro/loaders.test.ts`](../src/astro/loaders.test.ts) drive it with a watcher of their own, and a real `astro dev` is in the hand-verified list below.
 
 Everything a repeated build does is in reach, by syncing twice into the same root with an explicit `cacheDir` so the store survives between the two, which is how the cleaned-directory and store-pruning tests work.
 

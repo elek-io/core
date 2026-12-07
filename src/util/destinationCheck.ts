@@ -682,7 +682,7 @@ export function issueCountsOf(issues: readonly DestinationIssue[]): {
   };
 }
 
-/** Every issue of `issues` that is about an Entry rather than the Mapping */
+/** Whether an issue is about one Entry's Values rather than the Mapping */
 export function isValueIssue(
   issue: DestinationIssue
 ): issue is DestinationValueIssue {

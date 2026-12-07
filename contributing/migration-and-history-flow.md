@@ -198,7 +198,7 @@ Return Asset
 
 Because Assets are tracked with Git LFS, the content at a commit is a pointer rather than the binary. Core resolves it to the real bytes from the local LFS store, which is always complete (see [`git-and-sync.md`](../docs/git-and-sync.md#git-lfs)), so historical reads work offline.
 
-### Collection and Entry history reads
+### Collection, Component, Entry and Destination history reads
 
 Follow the same `getFileContentAtCommit -> JSON.parse -> migrate() -> toX()` pattern without additional file handling.
 

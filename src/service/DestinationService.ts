@@ -709,9 +709,12 @@ export class DestinationService
         // rewritten, so a version the Project already holds a copy of keeps
         // that Contract whatever the theme answers at its tag now, and only a
         // version no copy exists for takes what the theme just answered.
+        //
         // Which versions the Project holds is read again here rather than
         // taken from the read above, because reading the theme takes long
-        // enough for another call's copy of this version to land in between
+        // enough for another call's copy of this version to land in between.
+        // A copy landing after this read still escapes the name check and the
+        // Mapping, as docs/destinations.md:319 says.
         const held = await this.contractService.read({
           projectId: validatedProps.projectId,
           id: destination.contract.id,
@@ -815,6 +818,8 @@ export class DestinationService
           true
         );
         const waiting = destination.waiting;
+        // readWithContract refused a Destination with nothing waiting already,
+        // so this only narrows `waiting`
         if (waiting === null) {
           throw CoreError.preconditionFailed(
             `No version of its Contract waits beside the one Destination "${destination.id}" uses`

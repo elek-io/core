@@ -769,7 +769,7 @@ A Single Entry of the Contract filled from a Collection of the Project holding s
 A pipeline of your own needs this site's repository and read access to the Project's content remote, and nothing else:
 
 - The Contract comes from this site's own file and its name from the Project's own copy, never from the theme's git address, so no build needs access to the theme.
-- The version in use is the Project's. A site one version behind builds what its own Contract names, and a site whose code moved ahead stops the build naming the Collections and required fields the Project does not fill yet. Either way the Mapping has to fill what this site's own Contract requires.
+- The version in use is the Project's, and the build reads the Project against this site's own Contract whatever its version. A site behind or ahead of the version in use builds what its Contract names as long as the Mapping fills every Collection and required field of it, and otherwise stops naming what the Project does not fill yet.
 - No elek.io Cloud takes part. [`provisioning.md`](./provisioning.md) covers fetching the Project itself, and [`elek()`](#provisioning-in-ci-with-elek) does it in the build.
 
 ### Declaring collections explicitly

@@ -155,7 +155,7 @@ What is then reported of such an object:
 
 ## The check against every Destination
 
-`diff()` runs it beside the change diff, so all three operations read one answer and `prepare()` is the preview of the other two. It reads the working copy through `DestinationService.checkAll()`, which is the side the change diff takes too.
+`diff()` runs it beside the change diff, so all three operations read one answer and `prepare()` is the preview of the other two. It reads the working copy through `DestinationService.checkAll()`, and `diff()` runs on `draft` alone, which is the side the change diff reads by its commit.
 
 - Per Destination rather than per Entry of the Project, because `checkAll()` reads the Mapping once and every Entry of the Collections it fills. A Project without a Destination costs one look at the folder.
 - A refusal is a `Conflict` carrying the issues on its `cause`, the way a field definition change carries its `EntryIssue[]`, so one shape of `cause` answers both.

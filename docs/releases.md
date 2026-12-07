@@ -45,10 +45,10 @@ A Project's first Release compares against the commit `core.projects.create()` m
 
 ## The check before a Release
 
-A Project with a website releases only what that website can take. Every Destination of the Project is checked against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, before a Release is tagged.
+Before a Release is tagged, every Destination of the Project whose `destination.json` this Core can read is checked against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what such a website can take. One it cannot read is left out, as `list()` leaves it out.
 
 - `prepare()` returns what the check found as `destinationIssues`, so an app names each Entry and each unmapped field before the editor starts the Release.
-- `create()` and `createPreview()` run the same check and throw `Conflict` while anything is left. Every item is on the error's `cause`, in the shape `checkAll()` answers, and the message carries the websites and the counts.
+- `create()` and `createPreview()` run the same check and throw `Conflict` while anything is left. Every item is on the error's `cause`, in the shape `checkAll()` answers, and the message names each website by its id, with the counts.
 - The check runs before anything is written, so a refused Release leaves the Project as it was. Map the rest, or remove the website, and call it again.
 - It holds from the moment a website is added. A Collection of the theme that nothing fills stops a Release the same way a Mapping pointing at a deleted field definition does.
 - The version a website uses is checked, never a version waiting beside it, so a theme's new version never stops a Release. A Contract the Project keeps that no website follows is not checked either.
@@ -135,7 +135,7 @@ Every change `prepare()` can report is below, with the bump it contributes. The 
 | `destinationChanges` | `deleted` | major | The website is gone, and a site that names it in its `elek.config.ts` can no longer build at all |
 | `destinationChanges` | `added` | minor | A website the released state does not hold |
 | `destinationChanges` | `nameChanged` | major | The website's own name, which a site may name it by in its `elek.config.ts`, so a site naming it that way can no longer build at all. One naming it by its id is unaffected |
-| `destinationChanges` | `versionChanged` | patch | The version of its theme's Contract the website uses, which the change carries as `version` |
+| `destinationChanges` | `versionChanged` | patch | The version of its theme's Contract the website uses, which the change carries as `version`. A site on another version still builds while the Mapping fills every Collection and required field its own Contract names |
 | `destinationChanges` | `mappingChanged` | patch | Its Mapping: which Collection fills which Collection of the Contract, which Entries it takes, or how a field is filled |
 | `destinationChanges` | `waitingVersionChanged` | patch | The version waiting beside the one in use, or its Mapping. A waiting version reaches no site |
 | `destinationChanges` | `createdFromThemeChanged` | patch | What the website records as created from its theme, which the created Collection or Component is reported beside |
@@ -167,7 +167,7 @@ A major Release says something your build depends on changed, either a name or a
 
 `prepare()` reports every change behind the bump before the Release is published. It runs on the `draft` branch, so whoever cuts the Release reads it rather than you. A Collection or Component change carries the id of what changed, so the name is yours to look up, see [`usage.md`](./usage.md#reading-from-history). A field change carries its `fieldSlug` as well.
 
-An `added` or `deleted` Collection carries `isSingleEntry`, because the state the other side holds has no Collection to read it from. It is absent on a `slugChanged`, whose Collection both sides hold, and on a Collection whose file this Core cannot read.
+An `added` or `deleted` Collection carries `isSingleEntry`, so an app says whether it is a Single Entry without reading the one side that still holds it. It is absent on a `slugChanged`, whose Collection both sides hold, and on a Collection whose file this Core cannot read.
 
 ## create(): cutting a release
 

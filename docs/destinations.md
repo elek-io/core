@@ -27,7 +27,7 @@ const contract = await core.contracts.generate({
 ```
 
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, ids and `coreVersion` included. Field definition ids are the identity a Mapping binds to.
-- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
+- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
 - `languages` defaults to the Project's own supported languages, and `any` says the theme renders whatever the Project holds. It is recorded rather than checked, because which Project language fills a field is part of a Mapping.
@@ -115,7 +115,7 @@ const before = await core.destinations.read({
 - `kind` says what a Destination is, and `website` is the one kind there is. A kind Core does not know throws `BadRequest` and writes nothing.
 - `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
 - `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
-- Upgrading a Project rewrites both with every other object file, see [what the upgrade does](./schema-changes.md#what-the-upgrade-does).
+- Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
 - A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves only `separator` and a `language` order to Core.
 
 ## What a Mapping can do
@@ -267,7 +267,7 @@ await core.destinations.createFieldDefinition({
 - A Collection of the Contract the theme's fields point at that nothing fills throws `PreconditionFailed`, so fill or create that one first. A Component this website created from its theme before is used again rather than created twice, and one of a Contract whose Components point at each other throws `BadRequest`.
 - A Component written for a create points at the Collection created with it where the theme points it there, and it is recorded as this website's the moment it is written. So a `createFieldDefinition()` that refuses afterwards, such as one asking for `resolutions`, leaves a call made again that Component to use rather than one to rename.
 - A `createCollection()` that does not finish is undone down to the commit it started on: the Components it wrote, the Collection and the Mapping filled from it go together. The same call made again starts the create over rather than meeting one of them under the theme's slug and refusing.
-- A `createFieldDefinition()` undoes a Component whose record did not land the same way. A failure of either undo is logged and leaves what the create wrote in place, which a call made again builds on rather than starting over, so that Project wants a `git reset` by hand.
+- A `createFieldDefinition()` undoes a Component whose record did not land the same way. A failure of either undo is logged and leaves what the create wrote in place, so that Project wants a `git reset` by hand. A call made again before that uses the Components the website recorded, and throws `Conflict` on a Collection, or an unrecorded Component, it finds under the theme's slug.
 - The labels and descriptions of the theme have to cover the Project's languages, because a Collection of the Project carries them in all of them. A theme that does not serve one of them throws `BadRequest` naming the label.
 - Adding a required field of the theme to a Collection that already holds Entries throws `Conflict`, the way a field definition change does, and its `cause` names every Entry needing the Value. Send that Value per Entry under `resolutions`, keyed by Entry id and then by the field's own slug, see [`schema-changes.md`](./schema-changes.md#the-resolution-workflow).
 - `core.destinations.createdCollections()` answers which Collections this website created from its theme, in the order they were created, so an app groups them under the website. A Collection deleted since is left out.
@@ -306,7 +306,7 @@ const switched = await core.destinations.switchVersion({
 switched.outcome; // 'switched', or 'kept' while switched.issues names what is left
 ```
 
-`switchVersion()` switches the website once nothing of the Project is left that the waiting version cannot take. Otherwise the website keeps the version it uses, and `issues` names each item the way `checkAll()` does. Nothing waits after a switch, and the Contract copy of the version left behind stays in the Project.
+`switchVersion()` switches the website once nothing of the Project is left that the waiting version cannot take. Otherwise the website keeps the version it uses, and `issues` names each item the way `checkAll()` does. Nothing waits after a switch. The Contract copy of the version left behind stays in the Project, and so does the copy of a waiting version that another one replaced.
 
 | What is wrong | What it throws |
 | --- | --- |
@@ -351,7 +351,7 @@ A site built with Core's Astro integration reads a Project's Entries through its
 - The site names its website in `elek.config.ts` and imports its own `elek.contract.json` beside it.
 - Its collections, schemas and types come from that Contract, so the theme's code never names one Project's Collections or fields.
 - The Contract's name is read from the Project's own copy and never from the theme's address, so a build needs no access to the theme.
-- A site one Contract version behind the website builds what its own Contract names, as long as the Mapping fills every Collection and required field of it, and one whose code moved ahead stops the build.
+- A site's build reads the Project against the Contract the site imports, never against the order of versions. A site behind or ahead of the version the website uses builds as long as the Mapping fills every Collection and required field of that Contract, and otherwise stops naming what is left unfilled.
 - It reads the Values the way the Mapping fills them, and the Entries the Mapping's conditions let through. An Entry the website does not take reaches no page, and one that is taken while pointing at it stops the build.
 - A build reads the version the website uses, never one that waits beside it, so a theme's new version changes nothing until the website switches to it.
 
