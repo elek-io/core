@@ -101,14 +101,6 @@ export const themeContractSchema = z.object({
 });
 export type ThemeContract = z.infer<typeof themeContractSchema>;
 
-export const keepContractSchema = z.object({
-  projectId: uuidSchema.readonly(),
-  origin: contractOriginSchema,
-  contract: contractSchema,
-  commit: z.string().trim().min(1),
-});
-export type KeepContractProps = z.infer<typeof keepContractSchema>;
-
 export const migrateContractSchema = z.looseObject(
   contractFileSchema.pick({ id: true, coreVersion: true }).shape
 );

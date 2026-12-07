@@ -12,10 +12,12 @@ import {
   createProject,
   expectCoreError,
 } from '../test/util.js';
+import { writeKeptContract } from '../test/theme.js';
 
 /**
- * Exporting a Contract from a Project, and keeping one in the Project once
- * per origin. Reading one from a theme's git address is in
+ * Exporting a Contract from a Project, and reading the ones a Project keeps.
+ * Keeping one is a step of adding a website, in `DestinationService.test.ts`,
+ * and reading one from a theme's git address is in
  * `ContractService.theme.test.ts`, which needs repositories.
  */
 describe('ContractService', function () {
@@ -180,215 +182,11 @@ describe('ContractService', function () {
     });
   });
 
-  describe('keep', function () {
-    const origin = { kind: 'git', url: '/srv/themes/dealer-site.git' } as const;
-
-    it('writes the Contract and the copy of its version, and commits', async function () {
-      const kept = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-
-      expect(kept.objectType).toEqual('contract');
-      expect(kept.name).toEqual('@acme/dealer-site');
-      expect(kept.origin).toEqual(origin);
-      expect(kept.versions).toEqual(['1.0.0']);
-      expect(
-        await core.contracts.readVersion({
-          projectId,
-          id: kept.id,
-          version: '1.0.0',
-        })
-      ).toMatchObject({ version: '1.0.0', commit: 'a1b2c3d' });
-      expect(
-        (await core.git.status(core.util.pathTo.project(projectId))).files
-      ).toEqual([]);
-    });
-
-    it('returns the Contract the Project already keeps for an origin', async function () {
-      const first = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-      const second = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-
-      expect(second.id).toEqual(first.id);
-      expect(await core.contracts.count({ projectId })).toEqual(1);
-    });
-
-    it('adds a copy for a version the Project does not hold yet', async function () {
-      const first = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-      const next = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported('@acme/dealer-site', '1.1.0'),
-        commit: 'e4f5a6b',
-      });
-
-      expect(next.id).toEqual(first.id);
-      expect(next.versions).toEqual(['1.1.0', '1.0.0']);
-      expect(
-        await core.contracts.readVersion({
-          projectId,
-          id: next.id,
-          version: '1.0.0',
-        })
-      ).toMatchObject({ commit: 'a1b2c3d' });
-    });
-
-    it('lists the versions it holds by what they mean rather than by their text', async function () {
-      const project = await createProject('Versioned Project');
-      await createCollection(project.id);
-      let kept = undefined;
-      for (const version of ['1.9.0', '1.10.0']) {
-        kept = await core.contracts.keep({
-          projectId: project.id,
-          origin: { kind: 'git', url: '/srv/themes/versioned.git' },
-          contract: await core.contracts.export({
-            projectId: project.id,
-            name: '@acme/versioned-site',
-            version,
-          }),
-          commit: 'a1b2c3d',
-        });
-      }
-
-      expect(kept?.versions).toEqual(['1.10.0', '1.9.0']);
-
-      await project.destroy();
-    });
-
-    it('leaves the copy of a version it already holds as it was', async function () {
-      const kept = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-      await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'another-commit',
-      });
-
-      expect(
-        await core.contracts.readVersion({
-          projectId,
-          id: kept.id,
-          version: '1.0.0',
-        })
-      ).toMatchObject({ commit: 'a1b2c3d' });
-    });
-
-    it('keeps a second Contract for a second origin', async function () {
-      await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-      const other = await core.contracts.keep({
-        projectId,
-        origin: { kind: 'git', url: '/srv/themes/other-site.git' },
-        contract: await exported('@acme/other-site'),
-        commit: 'f6a7b8c',
-      });
-
-      expect(await core.contracts.count({ projectId })).toEqual(2);
-      expect(other.name).toEqual('@acme/other-site');
-    });
-
-    it('follows the name the Contract at an origin carries', async function () {
-      const first = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported(),
-        commit: 'a1b2c3d',
-      });
-      const renamed = await core.contracts.keep({
-        projectId,
-        origin,
-        contract: await exported('@acme/renamed-site', '2.0.0'),
-        commit: 'e4f5a6b',
-      });
-
-      expect(renamed.id).toEqual(first.id);
-      expect(renamed.name).toEqual('@acme/renamed-site');
-      expect(renamed.updated).not.toBeNull();
-    });
-
-    it('refuses an origin carrying a credential, and keeps nothing', async function () {
-      const before = await core.contracts.count({ projectId });
-
-      await expectCoreError(
-        core.contracts.keep({
-          projectId,
-          origin: {
-            kind: 'git',
-            url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
-          },
-          contract: await exported(),
-          commit: 'a1b2c3d',
-        }),
-        'BadRequest',
-        'carries a credential'
-      );
-
-      expect(await core.contracts.count({ projectId })).toEqual(before);
-      expect(
-        (await core.git.status(core.util.pathTo.project(projectId))).files
-      ).toEqual([]);
-    });
-
-    it('refuses an origin git would run as a command', async function () {
-      await expectCoreError(
-        core.contracts.keep({
-          projectId,
-          origin: { kind: 'git', url: 'ext::sh -c id' },
-          contract: await exported(),
-          commit: 'a1b2c3d',
-        }),
-        'BadRequest',
-        'remote helper'
-      );
-    });
-
-    it('refuses to keep one while Core is read-only', async function () {
-      const readOnly = new (await import('../index.node.js')).default({
-        dataDir: core.options.dataDir,
-        isReadOnly: true,
-      });
-      await expectCoreError(
-        readOnly.contracts.keep({
-          projectId,
-          origin,
-          contract: await exported(),
-          commit: 'a1b2c3d',
-        }),
-        'PreconditionFailed',
-        'read-only',
-        'read_only_mode'
-      );
-      await readOnly.dispose();
-    });
-  });
-
   describe('read, list and count', function () {
+    it('offers no call that keeps a Contract, which adding a website does', function () {
+      expect('keep' in core.contracts).toBe(false);
+    });
+
     it('throws NotFound for a Contract the Project does not keep', async function () {
       await expectCoreError(
         core.contracts.read({ projectId, id: uuid() }),
@@ -397,29 +195,60 @@ describe('ContractService', function () {
     });
 
     it('throws NotFound for a version the Project holds no copy of', async function () {
-      const kept = await core.contracts.keep({
+      const id = await writeKeptContract({
         projectId,
-        origin: { kind: 'git', url: '/srv/themes/listed.git' },
-        contract: await exported(),
-        commit: 'a1b2c3d',
+        url: '/srv/themes/listed.git',
+        contracts: [await exported()],
       });
 
       await expectCoreError(
         core.contracts.readVersion({
           projectId,
-          id: kept.id,
+          id,
           version: '9.9.9',
         }),
         'NotFound'
       );
     });
 
-    it('lists what the Project keeps and counts the same number', async function () {
-      await core.contracts.keep({
+    it('reads a copy of a version with the commit it was read from', async function () {
+      const id = await writeKeptContract({
         projectId,
-        origin: { kind: 'git', url: '/srv/themes/listed.git' },
-        contract: await exported(),
-        commit: 'a1b2c3d',
+        url: '/srv/themes/copied.git',
+        contracts: [await exported()],
+        commit: 'e4f5a6b',
+      });
+
+      expect(
+        await core.contracts.readVersion({ projectId, id, version: '1.0.0' })
+      ).toMatchObject({
+        version: '1.0.0',
+        commit: 'e4f5a6b',
+        contract: { name: '@acme/dealer-site' },
+      });
+    });
+
+    it('lists the versions it holds by what they mean rather than by their text', async function () {
+      const id = await writeKeptContract({
+        projectId,
+        url: '/srv/themes/versioned.git',
+        contracts: [
+          await exported('@acme/versioned-site', '1.9.0'),
+          await exported('@acme/versioned-site', '1.10.0'),
+        ],
+      });
+
+      expect((await core.contracts.read({ projectId, id })).versions).toEqual([
+        '1.10.0',
+        '1.9.0',
+      ]);
+    });
+
+    it('lists what the Project keeps and counts the same number', async function () {
+      await writeKeptContract({
+        projectId,
+        url: '/srv/themes/listed.git',
+        contracts: [await exported()],
       });
 
       const page = await core.contracts.list({ projectId });
@@ -488,15 +317,16 @@ describe('ContractService', function () {
       const project = await createProject('Paged Project');
       await createCollection(project.id);
       for (const name of ['@acme/one', '@acme/two', '@acme/three']) {
-        await core.contracts.keep({
+        await writeKeptContract({
           projectId: project.id,
-          origin: { kind: 'git', url: `/srv/themes/${name}.git` },
-          contract: await core.contracts.export({
-            projectId: project.id,
-            name,
-            version: '1.0.0',
-          }),
-          commit: 'a1b2c3d',
+          url: `/srv/themes/${name}.git`,
+          contracts: [
+            await core.contracts.export({
+              projectId: project.id,
+              name,
+              version: '1.0.0',
+            }),
+          ],
         });
       }
 

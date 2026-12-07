@@ -28,7 +28,7 @@ Core lists the tags, then fetches the one commit into a scratch repository under
 
 **Core reads a theme's address with your own git access and never with `ELEK_IO_REMOTE_ACCESS_TOKEN`.** It is the one git call that gets no token of Core's, because the address is kept in the Project and a credential must not be. A public theme needs nothing, and a private one answers to your own SSH key or git credential helper, with prompts off so a theme you have no access to fails with `Unauthorized` rather than hanging. The message names your own access and sends you to whoever maintains the address.
 
-Three shapes of address are refused before git runs, each `BadRequest`, by `core.contracts.keep()` as well, because that is what writes the address into the Project:
+Three shapes of address are refused before git runs, each `BadRequest`, so `core.destinations.create()` never writes one into the Project:
 
 - A password under any scheme, and a user alone under http or https, as in `https://user:token@host/org/repo.git`. `ssh://git@host/org/repo.git` is accepted, because an SSH user is part of the address rather than a credential, as it is in `git@host:org/repo.git`.
 - A remote helper address such as `ext::sh -c ...`, which git runs as a command, and anything starting with `-`, which git reads as one of its own options.

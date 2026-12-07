@@ -15,7 +15,11 @@ import core, {
   type StringSelectFieldDefinition,
   type TextFieldDefinition,
 } from '../test/setup.js';
-import { contractFileOf, createFakeTheme } from '../test/theme.js';
+import {
+  contractFileOf,
+  createFakeTheme,
+  writeKeptContract,
+} from '../test/theme.js';
 import {
   createAsset,
   createCollection,
@@ -488,20 +492,20 @@ describe('Releasing a Project that has a website', function () {
     });
 
     it('names a Contract the Project keeps, its name and one it keeps no longer', async function () {
-      const theme = await themeWith([
-        await core.contracts.export({
-          projectId: project.id,
-          name: '@acme/kept-site',
-          version: '1.0.0',
-        }),
-      ]);
-      const read = await core.contracts.readFromTheme({ url: theme.url });
-      const origin = { kind: 'git' as const, url: theme.url };
-      const kept = await core.contracts.keep({
+      const keptId = await writeKeptContract({
         projectId: project.id,
-        origin,
-        contract: read.contract,
-        commit: read.commit,
+        url: '/srv/themes/kept-site.git',
+        contracts: [
+          await core.contracts.export({
+            projectId: project.id,
+            name: '@acme/kept-site',
+            version: '1.0.0',
+          }),
+        ],
+      });
+      const kept = await core.contracts.read({
+        projectId: project.id,
+        id: keptId,
       });
 
       expect(
@@ -509,12 +513,21 @@ describe('Releasing a Project that has a website', function () {
       ).toEqual([{ contractId: kept.id, changeType: 'added', bump: 'minor' }]);
       await core.releases.create({ projectId: project.id });
 
-      // The same origin under another name renames what the Project keeps
-      await core.contracts.keep({
-        projectId: project.id,
-        origin,
-        contract: { ...read.contract, name: '@acme/renamed-site' },
-        commit: read.commit,
+      // The same origin under another name, which a website added on a
+      // renamed version of the theme writes
+      const projectPath = core.util.pathTo.project(project.id);
+      const contractFilePath = core.util.pathTo.contractFile(
+        project.id,
+        kept.id
+      );
+      await Fs.outputJson(contractFilePath, {
+        ...(await Fs.readJson(contractFilePath)),
+        name: '@acme/renamed-site',
+      });
+      await core.git.add(projectPath, [contractFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'contract', id: kept.id },
       });
 
       // A site's build checks its own Contract's name against the kept
@@ -528,7 +541,6 @@ describe('Releasing a Project that has a website', function () {
 
       // A Contract that is gone, which no call of Core does and a working
       // copy can still arrive at
-      const projectPath = core.util.pathTo.project(project.id);
       const folder = core.util.pathTo.contract(project.id, kept.id);
       await Fs.remove(folder);
       await core.git.add(projectPath, [folder]);

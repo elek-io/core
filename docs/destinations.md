@@ -100,7 +100,6 @@ A second website on the same address shares the Contract the Project already kee
 - A name another Destination of the Project already carries throws `Conflict`.
 - `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold with `BadRequest`.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
-- `core.contracts.keep()` puts a Contract into the Project under its own origin, which `create()` does for you. It refuses an address carrying a credential or one git would run as a command, the same way, because the origin is written into the Project.
 
 A Project with no website behaves exactly as one did before Destinations existed, and `list()` and `count()` answer with nothing for a Project whose folders predate them.
 
@@ -324,7 +323,7 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 
 Each of these is refused before anything is written, so the Project stays as it was and the website keeps the version it uses.
 
-`keepVersion()` reads which copies the Project keeps before it writes, and a call running at the same time can save a copy of that version in between, through `contracts.keep()` for one. Another name in such a copy is not refused, and the waiting Mapping is read against what the theme answers rather than that copy. A caller that writes to one Project in parallel serializes those calls itself.
+`keepVersion()` reads which copies the Project keeps before it writes, and a call running at the same time can save a copy of that version in between, through another website's `create()`. Another name in such a copy is not refused, and the waiting Mapping is read against what the theme answers rather than that copy. A caller that writes to one Project in parallel serializes those calls itself.
 
 The CLI does both steps in one command. While anything is left it prints each item, leaves the website on the version it uses and exits non-zero:
 

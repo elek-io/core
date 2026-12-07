@@ -41,7 +41,7 @@ A command the `isOwnGitAccess` option of `GitService.git()` marks gets the first
 
 Reading a theme's Contract is the one caller, because that address is kept in a Project. The decision is the owner's, in the Destinations design, and the consumer side is [`../docs/git-and-sync.md`](../docs/git-and-sync.md#reading-an-address-with-your-own-git-access). Two rules hold with it:
 
-- The address is checked by `classifyUnsafeAddress` in [`git.ts`](../src/util/git.ts) before git runs, and by `ContractService.keep()` before the origin is written into the Project. Three shapes are refused there:
+- The address is checked by `classifyUnsafeAddress` in [`git.ts`](../src/util/git.ts) before git runs. `DestinationService.create()` reads an address that way before it writes it into the Project as an origin, so a refused one is never written. Three shapes are refused:
   - a credential in the address, which would be committed,
   - a remote helper address such as `ext::`, which is a command git executes and `--` does not stop,
   - a relative path, which names a different repository in each of the two directories Core reads it from.

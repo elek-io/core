@@ -377,22 +377,29 @@ describe('a theme that tagged a new version', function () {
         files: contractFileOf(at('2.0.0')),
         isMoved: true,
       });
-      const { origin } = await core.contracts.read({
+      // That call, another website added on the theme, saves its copy while
+      // `keepVersion` reads the theme, which is the long part of it. Which
+      // versions the Project holds is read after that, so the copy is what
+      // the name is checked against
+      const projectPath = core.util.pathTo.project(projectId);
+      const copyPath = core.util.pathTo.contractVersionFile(
         projectId,
-        id: website.contract.id,
-      });
-      // That call saves its copy while `keepVersion` reads the theme, which
-      // is the long part of it. Which versions the Project holds is read
-      // after that, so the copy is what the name is checked against
+        website.contract.id,
+        '2.0.0'
+      );
       const readFromTheme = core.contracts.readFromTheme.bind(core.contracts);
       vi.spyOn(core.contracts, 'readFromTheme').mockImplementationOnce(
         async (props) => {
           const read = await readFromTheme(props);
-          await core.contracts.keep({
-            projectId,
-            origin,
-            contract: other.contract,
+          await Fs.outputJson(copyPath, {
+            version: '2.0.0',
             commit: other.commit,
+            contract: other.contract,
+          });
+          await core.git.add(projectPath, [copyPath]);
+          await core.git.commit(projectPath, {
+            method: 'update',
+            reference: { objectType: 'contract', id: website.contract.id },
           });
           return read;
         }

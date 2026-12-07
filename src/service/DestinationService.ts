@@ -5,6 +5,8 @@ import {
   checkDestinationSchema,
   checkMappingSchema,
   collectionFileSchema,
+  contractFileSchema,
+  contractVersionFileSchema,
   countDestinationsSchema,
   createContractFieldSchema,
   createdCollectionsSchema,
@@ -33,6 +35,9 @@ import {
   type CollectionMapping,
   type ComponentFile,
   type Contract,
+  type ContractFile,
+  type ContractOrigin,
+  type ContractVersionFile,
   type CountDestinationsProps,
   type CreateContractFieldProps,
   type CreatedCollectionsProps,
@@ -50,6 +55,7 @@ import {
   type FieldDefinitionOrGroup,
   type GitCommit,
   type KeepDestinationVersionProps,
+  type KeptContract,
   type ListDestinationsProps,
   type Mapping,
   type NewerDestinationVersionsProps,
@@ -180,7 +186,7 @@ export class DestinationService
             ? {}
             : { version: validatedProps.version }),
         });
-        const kept = await this.contractService.keep({
+        const kept = await this.keepContract({
           projectId: validatedProps.projectId,
           origin: { kind: 'git', url: validatedProps.url },
           contract: theme.contract,
@@ -738,7 +744,7 @@ export class DestinationService
         }
 
         if (hasCopy === false) {
-          await this.contractService.keep({
+          await this.keepContract({
             projectId: validatedProps.projectId,
             origin: kept.origin,
             contract: theme.contract,
@@ -1454,6 +1460,111 @@ export class DestinationService
   }
 
   /**
+   * Keeps a theme's Contract in the Project and commits: `contract.json` once
+   * per origin, and the copy of the given version beside it. An origin the
+   * Project already keeps comes back as it is, with the copy added when it is
+   * new, so a second website on one theme shares it. The name follows the
+   * Contract read at the origin, and a copy is never rewritten.
+   *
+   * Both callers read the origin with `readFromTheme()` first, which refuses
+   * an address Core does not accept, so none is written into the Project.
+   */
+  private async keepContract(props: ContractToKeep): Promise<KeptContract> {
+    const { projectId, origin, contract, commit } = props;
+    const { list } = await this.contractService.list({ projectId, limit: 0 });
+    const kept = list.find((candidate) => {
+      return (
+        candidate.origin.kind === origin.kind &&
+        candidate.origin.url === origin.url
+      );
+    });
+    const hasVersion = kept?.versions.includes(contract.version) === true;
+    const isNameChanged = kept !== undefined && kept.name !== contract.name;
+    if (kept !== undefined && hasVersion && isNameChanged === false) {
+      return kept;
+    }
+
+    const id = kept?.id ?? uuid();
+    const projectPath = this.pathTo.project(projectId);
+    const contractPath = this.pathTo.contract(projectId, id);
+    const contractFilePath = this.pathTo.contractFile(projectId, id);
+    const versionFilePath = this.pathTo.contractVersionFile(
+      projectId,
+      id,
+      contract.version
+    );
+    const contractFile: ContractFile =
+      kept === undefined
+        ? {
+            objectType: 'contract',
+            id,
+            coreVersion: this.coreVersion,
+            created: datetime(),
+            updated: null,
+            name: contract.name,
+            origin,
+          }
+        : {
+            ...withoutVersions(kept),
+            name: contract.name,
+            updated: datetime(),
+          };
+    const versionFile: ContractVersionFile = {
+      version: contract.version,
+      commit,
+      contract,
+    };
+    // Only what this call creates. A rollback removes these before it
+    // resets, so a file that was already there must not be in the list: a
+    // reset that fails too would leave it gone
+    const created: string[] = [];
+    if (kept === undefined) {
+      created.push(contractPath);
+    } else if (hasVersion === false) {
+      created.push(versionFilePath);
+    }
+
+    await this.withGitRollback(
+      projectPath,
+      async () => {
+        await Fs.ensureDir(contractPath);
+        const written: string[] = [];
+        if (kept === undefined) {
+          await this.jsonFileService.create(
+            contractFile,
+            contractFilePath,
+            contractFileSchema
+          );
+          written.push(contractFilePath);
+        } else if (isNameChanged) {
+          await this.jsonFileService.update(
+            contractFile,
+            contractFilePath,
+            contractFileSchema
+          );
+          written.push(contractFilePath);
+        }
+        if (hasVersion === false) {
+          await this.jsonFileService.create(
+            versionFile,
+            versionFilePath,
+            contractVersionFileSchema
+          );
+          written.push(versionFilePath);
+        }
+        await this.gitService.add(projectPath, written);
+        await this.gitService.commit(projectPath, {
+          method: kept === undefined ? 'create' : 'update',
+          reference: { objectType: 'contract', id },
+        });
+      },
+      created
+    );
+
+    return this.contractService.read({ projectId, id });
+  }
+
+  /**
    * A Destination with the Contract copy and the Mapping of the version it
    * uses, or of the version that waits beside it.
    *
@@ -1876,6 +1987,21 @@ export class DestinationService
       ...destinationFile,
     };
   }
+}
+
+/** A Contract read from a theme, to keep in the Project at its origin */
+interface ContractToKeep {
+  projectId: Uuid;
+  origin: ContractOrigin;
+  contract: Contract;
+  /** The commit of the origin the Contract was read from */
+  commit: string;
+}
+
+/** The stored file of a kept Contract, without what `read` added to it */
+function withoutVersions(kept: KeptContract): ContractFile {
+  const { versions: _, ...contractFile } = kept;
+  return contractFile;
 }
 
 /**

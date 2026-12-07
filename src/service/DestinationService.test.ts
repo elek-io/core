@@ -135,7 +135,7 @@ describe('DestinationService', function () {
 
   describe('create', function () {
     it('writes the website, its Contract and the Mapping, and commits', async function () {
-      const { website } = await websiteOf('writes.example');
+      const { theme, website } = await websiteOf('writes.example');
 
       expect(website.objectType).toEqual('destination');
       expect(website.kind).toEqual('website');
@@ -143,7 +143,20 @@ describe('DestinationService', function () {
       expect(website.contract.version).toEqual('1.0.0');
       expect(
         await core.contracts.read({ projectId, id: website.contract.id })
-      ).toMatchObject({ name: '@acme/dealer-site', versions: ['1.0.0'] });
+      ).toMatchObject({
+        name: '@acme/dealer-site',
+        origin: { kind: 'git', url: theme.url },
+        versions: ['1.0.0'],
+      });
+      expect(
+        await core.contracts.readVersion({
+          projectId,
+          id: website.contract.id,
+          version: '1.0.0',
+        })
+      ).toMatchObject({
+        commit: (await core.contracts.readFromTheme({ url: theme.url })).commit,
+      });
       expect(
         (await core.git.status(core.util.pathTo.project(projectId))).files
       ).toEqual([]);
@@ -242,8 +255,18 @@ describe('DestinationService', function () {
       ).toEqual([]);
     });
 
+    it('keeps a Contract of its own for another theme', async function () {
+      const kept = await core.contracts.count({ projectId });
+      const { website: one } = await websiteOf('own-one.example');
+      const { website: other } = await websiteOf('own-other.example');
+
+      expect(other.contract.id).not.toEqual(one.contract.id);
+      expect(await core.contracts.count({ projectId })).toEqual(kept + 2);
+    });
+
     it('adds nothing for an address carrying a credential', async function () {
       const before = await core.destinations.count({ projectId });
+      const keptBefore = await core.contracts.count({ projectId });
 
       await expectCoreError(
         core.destinations.create({
@@ -257,6 +280,7 @@ describe('DestinationService', function () {
       );
 
       expect(await core.destinations.count({ projectId })).toEqual(before);
+      expect(await core.contracts.count({ projectId })).toEqual(keptBefore);
     });
 
     it('refuses a kind it does not know, and adds nothing', async function () {
@@ -432,6 +456,78 @@ describe('DestinationService', function () {
 
       expect(second.contract.id).toEqual(first.contract.id);
       expect(await core.contracts.count({ projectId })).toEqual(kept);
+    });
+
+    it('leaves the copy of a version the Project holds as it was', async function () {
+      const theme = await themeOf();
+      const first = await core.destinations.create({
+        projectId,
+        kind: 'website',
+        name: 'copy-one.example',
+        url: theme.url,
+      });
+      const copied = await core.contracts.readVersion({
+        projectId,
+        id: first.contract.id,
+        version: '1.0.0',
+      });
+      // The theme takes its tag onto another commit
+      await theme.release({
+        tag: 'v1.0.0',
+        files: contractFileOf(contract),
+        isMoved: true,
+      });
+
+      await core.destinations.create({
+        projectId,
+        kind: 'website',
+        name: 'copy-two.example',
+        url: theme.url,
+      });
+
+      expect(
+        await core.contracts.readVersion({
+          projectId,
+          id: first.contract.id,
+          version: '1.0.0',
+        })
+      ).toEqual(copied);
+    });
+
+    it('follows the name a newer version of the theme carries', async function () {
+      const theme = await themeOf();
+      const first = await core.destinations.create({
+        projectId,
+        kind: 'website',
+        name: 'renamed-one.example',
+        url: theme.url,
+      });
+      await theme.release({
+        tag: 'v2.0.0',
+        files: contractFileOf({
+          ...contract,
+          name: '@acme/renamed-site',
+          version: '2.0.0',
+        }),
+      });
+
+      const second = await core.destinations.create({
+        projectId,
+        kind: 'website',
+        name: 'renamed-two.example',
+        url: theme.url,
+      });
+
+      const kept = await core.contracts.read({
+        projectId,
+        id: first.contract.id,
+      });
+      expect(second.contract.id).toEqual(first.contract.id);
+      expect(kept).toMatchObject({
+        name: '@acme/renamed-site',
+        versions: ['2.0.0', '1.0.0'],
+      });
+      expect(kept.updated).not.toBeNull();
     });
 
     it('keeps that Contract when the other website is removed', async function () {
