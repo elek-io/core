@@ -630,6 +630,75 @@ describe('a theme that tagged a new version', function () {
     });
   });
 
+  describe('a Contract the Project keeps that cannot be read', function () {
+    /**
+     * Runs the body while the `contract.json` of a second theme the Project
+     * keeps is one no schema of Core reads, and puts it back afterwards.
+     * Each commit is followed by a reset, which drops what Core cached.
+     */
+    async function withUnreadableContract(
+      run: (contractId: string) => Promise<void>
+    ) {
+      const other = at('1.0.0');
+      other.name = '@acme/unreadable-site';
+      const kept = await websiteOn(await themeWith([other]));
+      const projectPath = core.util.pathTo.project(projectId);
+      const path = core.util.pathTo.contractFile(projectId, kept.contract.id);
+      const original: unknown = await Fs.readJson(path);
+      const commit = async (content: unknown) => {
+        await Fs.writeJson(path, content);
+        await core.git.add(projectPath, [path]);
+        await core.git.commit(projectPath, {
+          method: 'update',
+          reference: { objectType: 'contract', id: kept.contract.id },
+        });
+        await core.git.reset(projectPath, 'hard', 'HEAD');
+      };
+      await commit({ ...(original as object), id: 42 });
+      try {
+        await run(kept.contract.id);
+      } finally {
+        await commit(original);
+      }
+    }
+
+    it('refuses a website, naming the Contract it cannot read', async function () {
+      const theme = await themeWith([at('1.0.0')]);
+
+      await withUnreadableContract(async function (contractId) {
+        await expectCoreError(
+          websiteOn(theme, { name: 'refused.example' }),
+          'PreconditionFailed',
+          `"${contractId}" (Internal)`,
+          'unreadable_objects'
+        );
+        expect(
+          (await core.destinations.list({ projectId, limit: 0 })).list.map(
+            ({ name }) => name
+          )
+        ).not.toContain('refused.example');
+        expect(await isCommitted()).toBe(true);
+      });
+    });
+
+    it('refuses a version it keeps no copy of, and keeps nothing', async function () {
+      const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+      const website = await websiteOn(theme, { version: '1.0.0' });
+
+      await withUnreadableContract(async function (contractId) {
+        await expectCoreError(
+          core.destinations.keepVersion({ projectId, id: website.id }),
+          'PreconditionFailed',
+          `"${contractId}" (Internal)`,
+          'unreadable_objects'
+        );
+        expect(
+          (await core.destinations.read({ projectId, id: website.id })).waiting
+        ).toBeNull();
+      });
+    });
+  });
+
   describe('two websites on one theme', function () {
     it('each keep their own version, and switching one leaves the other', async function () {
       const theme = await themeWith([at('1.0.0'), at('1.1.0')]);

@@ -762,8 +762,8 @@ export class CollectionService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts the Collection folders on disk while `list` holds only
-   * those that read and validate, so a `collection.json` failing its schema
-   * is dropped with a warning and the two numbers disagree.
+   * those that read and validate. A `collection.json` failing its schema goes
+   * into `unreadable` with its error instead, so the two numbers disagree.
    */
   public async list<T extends Collection = Collection>(
     props: ListCollectionsProps
@@ -786,20 +786,17 @@ export class CollectionService
             ? collectionReferences.slice(offset)
             : collectionReferences.slice(offset, offset + limit);
 
-        const collections = await this.collectResults(
-          partialCollectionReferences.map((reference) =>
-            this.read<T>({
-              projectId: validatedProps.projectId,
-              id: reference.id,
-            })
-          )
+        const { list, unreadable } = await this.collectResults(
+          partialCollectionReferences.map(({ id }) => id),
+          (id) => this.read<T>({ projectId: validatedProps.projectId, id })
         );
 
         return {
           total: collectionReferences.length,
           limit,
           offset,
-          list: collections,
+          list,
+          unreadable,
         };
       }
     );
@@ -808,7 +805,8 @@ export class CollectionService
   /**
    * Counts the UUID-named folders under `collections/` without reading or
    * validating a single `collection.json`. Cheap, and higher than the length
-   * of what `list` returns whenever a file fails to parse.
+   * of what `list` returns whenever a file fails to parse, which `list`
+   * answers in `unreadable`.
    */
   public async count(props: CountCollectionsProps): Promise<number> {
     return this.validated(

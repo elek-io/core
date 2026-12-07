@@ -2,6 +2,7 @@ import type { CollectionFile } from '../schema/collectionSchema.js';
 import { contractSchema, type Contract } from '../schema/contractSchema.js';
 import type { Destination } from '../schema/destinationSchema.js';
 import { CoreError } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { readDeclaration, type ElekConfig } from './elekConfig.js';
 import type { getCore } from './core.js';
 
@@ -22,8 +23,8 @@ export interface SiteContract {
  *
  * Reads the Contract's name from the Project's own copy and never from the
  * theme's address, so a build needs no access to the theme. Throws `NotFound`
- * for a Destination the Project does not hold and `BadRequest` where the
- * site's Contract is another theme's than the Destination follows.
+ * for a Destination the Project does not hold, `BadRequest` where the site's
+ * Contract is another theme's, `PreconditionFailed` on any unreadable one.
  *
  * @see ../../docs/usage.md
  */
@@ -38,7 +39,11 @@ export async function readSiteContract(props: {
   }
   const projectId = declaration.id;
   const named = declaration.destination;
-  const { list } = await props.core.destinations.list({ projectId, limit: 0 });
+  const { list, unreadable } = await props.core.destinations.list({
+    projectId,
+    limit: 0,
+  });
+  refuseUnreadable(unreadable, `Destinations of Project "${props.alias}"`);
   const destination = list.find((candidate) => {
     return candidate.name === named || candidate.id === named;
   });

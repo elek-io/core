@@ -12,7 +12,7 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `BadRequest` | 400 | Invalid input, bad UUID, unsupported file type |
 | `Unauthorized` | 401 | No user configured, or the remote refused the credentials |
 | `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take |
-| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy |
+| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, an object a site's build, an export or a Release needs that cannot be read |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
 | `VersionSkew` | 422 | Content written by a newer Core than installed |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
@@ -63,6 +63,7 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 | `cloud_unreachable` | elek.io Cloud could not be reached, or did not answer in time |
 | `git_host_unreachable` | elek.io Cloud could not reach its git host |
 | `theme_without_version` | the theme's address has tagged no version to read its Contract from |
+| `unreadable_objects` | an object the call needs cannot be read, so going on would leave it out. The `cause` holds each as a `list()` answers it in `unreadable` |
 
 Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
 
@@ -101,13 +102,16 @@ So a command prints the actionable message rather than a stack trace, and its ex
 
 ### Astro integration
 
-Astro content loaders expect errors to be thrown, so service methods work naturally:
+Astro content loaders expect errors to be thrown, so service methods work naturally. A list answers what it could not read rather than throwing, so a loader refuses on it itself:
 
 ```typescript
-const { list: assets, total } = await core.assets.list({
+const { list: assets, unreadable } = await core.assets.list({
   projectId: props.projectId,
   limit: 0,
 });
+if (unreadable.length > 0) {
+  throw new Error(`${unreadable.length} Assets cannot be read`);
+}
 ```
 
 ## See also

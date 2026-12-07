@@ -118,17 +118,20 @@ Two `ProjectService` methods cannot use it:
 - `create` runs `ensureDir`, then `git init`, then the first commit, so for most of its window there is no `HEAD` to reach. It removes the folder it made instead.
 - `delete` wraps only the removal. Its guards run first, so a refused delete never resets a working tree it was not allowed to touch in the first place.
 
-### `collectResults` - partial failure tolerance for list operations
+### `collectResults` - a list answers what it could not read
 
-List operations use `collectResults` (`src/service/AbstractEntityService.ts`) with `Promise.allSettled` to tolerate individual read failures without failing the entire list:
+Every `list()` reads its ids through `collectResults` (`src/service/AbstractEntityService.ts`), which answers what read beside what did not, rather than failing the list:
 
 ```typescript
-const assets = await this.collectResults(
-  partialAssetReferences.map((ref) =>
-    this.read({ projectId: props.projectId, id: ref.id })
-  )
+const { list, unreadable } = await this.collectResults(ids, (id) =>
+  this.read({ projectId: props.projectId, id })
 );
 ```
+
+- **Nothing unreadable is dropped.** Dropping one with a warning let a site's build, an export and the Release check go on without an object the Project holds, so the person never learned it was missing.
+- **Answering is the default, refusing is the caller's.** Desktop and the local API show a broken object beside the ones that read, so the list itself never throws.
+- **A caller that would ship or check content without it refuses.** A site's build, `elek export`, both generators, `elek website:update`, keeping a Contract and the Release check call `refuseUnreadable()` from `src/util/unreadable.ts`, which throws `PreconditionFailed` with the reason `unreadable_objects`.
+- **The log carries ids and error types only.** An item's `message` is the error's own, and a validation message can hold the Value it rejected, see [`logging.md`](./logging.md).
 
 ### API error handling
 

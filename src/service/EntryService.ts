@@ -443,8 +443,8 @@ export class EntryService
    *
    * `limit` defaults to 15 and `limit: 0` returns every Entry from `offset`.
    * `total` counts the Entry files in the Collection rather than the page,
-   * and an Entry that fails to read is dropped with a logged warning instead
-   * of failing the call, so `list` can be shorter than both.
+   * and an Entry that fails to read goes into `unreadable` with its error
+   * instead of failing the call, so `list` can be shorter than both.
    */
   public list<T extends Entry = Entry>(
     props: ListEntriesProps
@@ -463,20 +463,21 @@ export class EntryService
           ? entryReferences.slice(offset)
           : entryReferences.slice(offset, offset + limit);
 
-      const entries = await this.collectResults(
-        partialEntryReferences.map((reference) => {
-          return this.read<T>({
+      const { list, unreadable } = await this.collectResults(
+        partialEntryReferences.map(({ id }) => id),
+        (id) =>
+          this.read<T>({
             projectId: props.projectId,
             collectionId: props.collectionId,
-            id: reference.id,
-          });
-        })
+            id,
+          })
       );
       return {
         total: entryReferences.length,
         limit,
         offset,
-        list: entries,
+        list,
+        unreadable,
       };
     });
   }
@@ -484,7 +485,7 @@ export class EntryService
   /**
    * Counts the Entry files in the Collection folder, skipping
    * `collection.json`, without parsing any of them. One directory read, so it
-   * can exceed the number of Entries `list` manages to return.
+   * counts the Entries `list` answers in `unreadable` as well.
    *
    * Throws `NotFound` for a Collection that is not there, rather than
    * answering 0.

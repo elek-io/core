@@ -3,6 +3,7 @@ import type { Destination, WebsiteUpdateProps } from '../schema/index.js';
 import { issueCountsOf, isValueIssue } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
 import { CoreError } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { getCore } from './util.js';
 
 /**
@@ -135,14 +136,19 @@ function whatIsLeft(unmapped: number, entries: number): string {
  * the pair an `elek.config.ts` names a Destination by too.
  *
  * Throws `NotFound` listing the names the Project holds, because a name
- * matching none would otherwise read as a Project without a website.
+ * matching none would otherwise read as a Project without a website, and
+ * `PreconditionFailed` while any website of the Project cannot be read.
  */
 async function websiteOf(
   core: ElekIoCore,
   projectId: string,
   named: string
 ): Promise<Destination> {
-  const { list } = await core.destinations.list({ projectId, limit: 0 });
+  const { list, unreadable } = await core.destinations.list({
+    projectId,
+    limit: 0,
+  });
+  refuseUnreadable(unreadable, `websites of Project ${projectId}`);
   const website = list.find((candidate) => {
     return candidate.name === named || candidate.id === named;
   });

@@ -238,6 +238,12 @@ The returned `source` states where the content came from, and a refresh keeps bu
 
 See [Building offline](./provisioning.md#building-offline).
 
+A build reading the copy stops on an object of it that Core cannot read, rather than building without it:
+
+| What stopped it | `reason` | What gets past it |
+| --- | --- | --- |
+| An object the build lists cannot be read | `unreadable_objects` | repair or remove each object the `cause` names, then build again |
+
 **Provisioned copies are read-only for everyone.** Every `Project` carries a computed `isProvisioned` boolean, so applications like the Desktop app can recognize and label a provisioned copy. Without this guard, edits would be silently destroyed by the next provision run.
 
 - Any operation that would mutate one, content create, update or delete, synchronizing, setting a remote, switching branches, releasing, upgrading, throws a `CoreError` of type `PreconditionFailed`, also on a writable Core.

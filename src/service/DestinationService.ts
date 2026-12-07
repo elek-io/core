@@ -88,6 +88,7 @@ import type {
 } from '../util/destinationVersion.js';
 import type { PathTo } from '../util/node.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { isNewerVersion } from '../util/theme.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import { migrateDestinationFile } from './migrations/index.js';
@@ -153,9 +154,9 @@ export class DestinationService
    * tagged there or at the one given, and its Contract is kept once per
    * address.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, `Conflict` on a name in use, and whatever
-   * `ContractService.readFromTheme` throws, each before anything is written.
+   * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
+   * or while a kept Contract is unreadable, `Conflict` on a name in use, and
+   * what `ContractService.readFromTheme` throws, before anything is written.
    *
    * @see ../../docs/destinations.md
    */
@@ -409,7 +410,8 @@ export class DestinationService
    *
    * Every Destination is read before the page is cut, because the folder
    * order says nothing about when one was added, so `total` counts the
-   * folders while the page comes out of the ones that read.
+   * folders while the page comes out of the ones that read. `unreadable`
+   * holds every one that did not, whichever page is asked for.
    */
   public async list(
     props: ListDestinationsProps
@@ -422,10 +424,9 @@ export class DestinationService
         const limit = validatedProps.limit ?? 15;
         const offset = validatedProps.offset ?? 0;
         const ids = await this.destinationIds(validatedProps.projectId);
-        const destinations = await this.collectResults(
-          ids.map((id) =>
-            this.read({ projectId: validatedProps.projectId, id })
-          )
+        const { list: destinations, unreadable } = await this.collectResults(
+          ids,
+          (id) => this.read({ projectId: validatedProps.projectId, id })
         );
         const newestFirst = destinations.toSorted((a, b) => {
           return b.created.localeCompare(a.created);
@@ -438,12 +439,16 @@ export class DestinationService
             limit === 0
               ? newestFirst.slice(offset)
               : newestFirst.slice(offset, offset + limit),
+          unreadable,
         };
       }
     );
   }
 
-  /** How many Destinations the Project holds, without reading one */
+  /**
+   * How many Destinations the Project holds, without reading one, so it
+   * counts the ones `list` answers in `unreadable` as well
+   */
   public async count(props: CountDestinationsProps): Promise<number> {
     return this.validated(
       'count',
@@ -630,10 +635,10 @@ export class DestinationService
    * a Mapping of its own, and commits. The newest version tagged is taken
    * unless one is given, and the website stays on the version it uses.
    *
-   * Every version newer than the one in use replaces the one that waits, and
-   * one already waiting is built again. Both keep what was mapped and fill what
-   * the Project carries by id. Throws `PreconditionFailed` for an older version
-   * and `BadRequest` for one the theme or the Project's copy names differently.
+   * Every newer version replaces the one that waits, and one already waiting
+   * is built again, keeping what was mapped and filling what the Project
+   * carries by id. Throws `PreconditionFailed` for an older version, or for a
+   * new copy while a kept Contract is unreadable, `BadRequest` for a rename.
    *
    * @see ../../docs/destinations.md
    */
@@ -1446,10 +1451,16 @@ export class DestinationService
    *
    * Both callers read the origin with `readFromTheme()` first, which refuses
    * an address Core does not accept, so none is written into the Project.
+   * Throws `PreconditionFailed` while a Contract the Project keeps cannot be
+   * read, because it may be the one of this origin.
    */
   private async keepContract(props: ContractToKeep): Promise<KeptContract> {
     const { projectId, origin, contract, commit } = props;
-    const { list } = await this.contractService.list({ projectId, limit: 0 });
+    const { list, unreadable } = await this.contractService.list({
+      projectId,
+      limit: 0,
+    });
+    refuseUnreadable(unreadable, `Contracts of Project "${projectId}"`);
     const kept = list.find((candidate) => {
       return (
         candidate.origin.kind === origin.kind &&

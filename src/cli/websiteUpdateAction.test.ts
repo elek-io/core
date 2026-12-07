@@ -1,3 +1,4 @@
+import Fs from 'fs-extra';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type ElekIoCore from '../index.node.js';
 import type { StringFieldDefinition } from '../schema/index.js';
@@ -303,6 +304,40 @@ describe('websiteUpdateAction', function () {
       'NotFound',
       'has no website "nothing.example"'
     );
+  });
+
+  it('refuses while any website of the Project cannot be read, keeping nothing', async function () {
+    const named = await websiteOn('beside.example', [at('1.0.0'), at('1.1.0')]);
+    const broken = await websiteOn('unreadable.example', [at('1.0.0')]);
+    const projectPath = cli.util.pathTo.project(projectId);
+    const path = cli.util.pathTo.destinationFile(projectId, broken.id);
+    const original: unknown = await Fs.readJson(path);
+    // Committed through the action's own Core, whose reset after the commit
+    // drops what it cached of the file
+    const commit = async (content: unknown) => {
+      await Fs.writeJson(path, content);
+      await cli.git.add(projectPath, [path]);
+      await cli.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'destination', id: broken.id },
+      });
+      await cli.git.reset(projectPath, 'hard', 'HEAD');
+    };
+    await commit({ ...(original as object), id: 42 });
+
+    try {
+      await expectCoreError(
+        websiteUpdateAction({ project: projectId, name: 'beside.example' }),
+        'PreconditionFailed',
+        `"${broken.id}" (Internal)`,
+        'unreadable_objects'
+      );
+      expect(
+        (await cli.destinations.read({ projectId, id: named.id })).waiting
+      ).toBeNull();
+    } finally {
+      await commit(original);
+    }
   });
 
   it('names the Entry, the field and the language of a Value that does not fit', async function () {

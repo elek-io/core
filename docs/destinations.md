@@ -122,6 +122,8 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 
 Either way it reads the theme, keeps the Contract in the Project and writes the website, on the Project's `draft` branch, and a Project off it is refused like every other write, see [the branch model](./git-and-sync.md#the-branch-model). That is a commit for the Contract, where the Project does not keep it yet, and one for the website. Synchronize the Project to take it to its remote.
 
+A Contract the Project keeps that Core cannot read refuses the website with `PreconditionFailed`, reason `unreadable_objects`, because it may be the one of this theme.
+
 A second website on the same address shares the Contract the Project already keeps rather than a copy of its own, and removing one leaves that Contract to the others.
 
 - The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from this Project gives. Nothing is guessed.
@@ -346,12 +348,13 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 | The version named is older than the one the website uses | `PreconditionFailed` |
 | The Contract at that version carries another name than the version the website uses, at the theme or in the copy the Project keeps of it | `BadRequest` |
 | No version waits, for a switch, a waiting Mapping or a check of one | `PreconditionFailed` |
+| The version is one the Project keeps no copy of, while a Contract the Project keeps cannot be read | `PreconditionFailed`, reason `unreadable_objects` |
 
 Each of these is refused before anything is written, so the Project stays as it was and the website keeps the version it uses.
 
 `keepVersion()` reads which copies the Project keeps before it writes, and a call running at the same time can save a copy of that version in between, through another website's `create()`. Another name in such a copy is not refused, and the waiting Mapping is read against what the theme answers rather than that copy. A caller that writes to one Project in parallel serializes those calls itself.
 
-The CLI does both steps in one command. While anything is left it prints each item, leaves the website on the version it uses and exits non-zero:
+The CLI does both steps in one command. While anything is left it prints each item, leaves the website on the version it uses and exits non-zero. A website of the Project that Core cannot read refuses it before anything is kept:
 
 ```bash
 elek website:update --project <id> --name autohaus-ebersfelde.de

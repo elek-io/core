@@ -1562,9 +1562,12 @@ describe('Releasing a Project that has a website', function () {
       await ensureCleanGitStatus(task, project.id);
     });
 
-    it('reports both by their presence alone, and never as gone or renamed', async function () {
-      // Both files as a Core that wrote another shape left them: a kind of
-      // Destination and an origin of a Contract this Core does not know
+    /**
+     * Commits both files as a Core that wrote another shape left them: a
+     * kind of Destination and an origin of a Contract this Core does not
+     * know. The reset drops what Core cached of either.
+     */
+    async function breakBoth(): Promise<void> {
       const projectPath = core.util.pathTo.project(project.id);
       const destinationFilePath = core.util.pathTo.destinationFile(
         project.id,
@@ -1589,23 +1592,60 @@ describe('Releasing a Project that has a website', function () {
         method: 'update',
         reference: { objectType: 'project', id: project.id },
       });
+      await core.git.reset(projectPath, 'hard', 'HEAD');
+    }
 
-      // Neither file is one this Core reads, so the website is not among
-      // the ones it lists and the check reads nothing about it
-      expect(
-        (await core.destinations.list({ projectId: project.id, limit: 0 })).list
-      ).toEqual([]);
+    it('refuses a Release and a preview while a website cannot be read, naming its id', async function () {
+      await breakBoth();
+      const projectPath = core.util.pathTo.project(project.id);
+      const tagsBefore = await core.git.tags.list({ path: projectPath });
 
-      const prepared = await core.releases.prepare({ projectId: project.id });
-      const released = await core.releases.create({ projectId: project.id });
+      for (const refused of [
+        core.releases.prepare({ projectId: project.id }),
+        core.releases.create({ projectId: project.id }),
+        core.releases.createPreview({ projectId: project.id }),
+      ]) {
+        const error = await refused.then(
+          () => null,
+          (caught: unknown) => caught
+        );
+        expect(error).toBeInstanceOf(CoreError);
+        expect(error).toMatchObject({
+          type: 'PreconditionFailed',
+          reason: 'unreadable_objects',
+          cause: [{ id: website.id, type: 'Internal' }],
+        });
+        expect(error instanceof CoreError && error.message).toContain(
+          `"${website.id}" (Internal)`
+        );
+      }
+      expect(await core.git.tags.list({ path: projectPath })).toEqual(
+        tagsBefore
+      );
+      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+    });
 
-      // Which part of either changed cannot be read, so the Release reports
-      // no change inside them, and never that one is gone
-      expect(prepared.destinationIssues).toEqual([]);
-      expect(prepared.destinationChanges).toEqual([]);
-      expect(prepared.contractChanges).toEqual([]);
-      expect(prepared.bump).toEqual('patch');
-      expect(released.version).toEqual('0.1.1');
+    it('reports both by their presence alone in what a Release cut before them changed, and never as gone or renamed', async function () {
+      // A preview cut while both files were in this shape, as a Core that
+      // did not refuse one left it. Which part of either changed cannot be
+      // read, so the Release reports no change inside them
+      const projectPath = core.util.pathTo.project(project.id);
+      await core.git.tags.create({
+        path: projectPath,
+        message: { type: 'preview', version: '0.2.0-preview.1' },
+      });
+      const { list: releases } = await core.releases.list({
+        projectId: project.id,
+      });
+      const preview = releases.find((release) => release.type === 'preview');
+
+      const changed = await core.releases.changes({
+        projectId: project.id,
+        tagId: preview?.tagId ?? '',
+      });
+
+      expect(changed.destinationChanges).toEqual([]);
+      expect(changed.contractChanges).toEqual([]);
     });
   });
 });

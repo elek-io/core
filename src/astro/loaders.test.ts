@@ -9,8 +9,10 @@ import core, { uuid, type Collection } from '../test/setup.js';
 import {
   createAsset,
   createCollection,
+  createComponent,
   createEntry,
   createProject,
+  expectCoreError,
   createSingleEntryCollection,
   singleEntryValues,
   tmpDirPath,
@@ -311,6 +313,82 @@ describe('the Entries loader on a Single Entry', function () {
     // The warning is all a developer has to go on, so it says how a second
     // Entry gets there rather than denying that one can
     expect(warnings[0]).toContain("a sync of two editors' work can leave two");
+  });
+});
+
+describe('a build on content Core cannot read', function () {
+  /** Writes a file no schema of Core reads, the way a broken edit leaves it */
+  async function breakFile(path: string): Promise<void> {
+    await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+  }
+
+  /** A Project with one Entry, Asset and Component, all readable */
+  async function readableProject() {
+    const project = await createProject();
+    onTestFinished(() => project.destroy());
+    const collection = await createCollection(project.id);
+    const asset = await createAsset(project.id);
+    const entry = await createEntry(project.id, collection.id, asset.id);
+    const component = await createComponent(project.id);
+    return { project, collection, asset, entry, component };
+  }
+
+  it('stops the Entries loader on an Entry it cannot read, storing nothing', async function () {
+    const { project, collection, entry } = await readableProject();
+    await breakFile(
+      core.util.pathTo.entryFile(project.id, collection.id, entry.id)
+    );
+
+    const loaded = loadOnce(project.id, collection.id);
+
+    await expectCoreError(
+      loaded,
+      'PreconditionFailed',
+      `"${entry.id}" (Internal)`,
+      'unreadable_objects'
+    );
+  });
+
+  it('stops the Entries loader on a Component it cannot read', async function () {
+    const { project, collection, component } = await readableProject();
+    await breakFile(core.util.pathTo.componentFile(project.id, component.id));
+
+    await expectCoreError(
+      loadOnce(project.id, collection.id),
+      'PreconditionFailed',
+      `"${component.id}" (Internal)`,
+      'unreadable_objects'
+    );
+  });
+
+  it('stops the Assets loader on an Asset it cannot read', async function () {
+    const { project, asset } = await readableProject();
+    await breakFile(core.util.pathTo.assetFile(project.id, asset.id));
+    const loader = elekAssetsLoader({
+      config: { projects: { website: { id: project.id } } },
+      project: 'website',
+    });
+    const { context, store } = createLoaderContext({ root: tmpDirPath() });
+
+    await expectCoreError(
+      loader.load(context),
+      'PreconditionFailed',
+      `"${asset.id}" (Internal)`,
+      'unreadable_objects'
+    );
+    expect([...store.keys()]).toEqual([]);
+  });
+
+  it('stops deriving the collections on a Collection it cannot read', async function () {
+    const { project, collection } = await readableProject();
+    await breakFile(core.util.pathTo.collectionFile(project.id, collection.id));
+
+    await expectCoreError(
+      elekCollections({ projects: { website: { id: project.id } } }),
+      'PreconditionFailed',
+      `"${collection.id}" (Internal)`,
+      'unreadable_objects'
+    );
   });
 });
 

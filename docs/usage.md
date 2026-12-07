@@ -369,8 +369,8 @@ const one = await core.entries.read({
   id: entry.id,
 });
 
-// List returns { list, total }. Pass limit: 0 to return everything.
-const { list, total } = await core.entries.list({
+// List returns { list, total, unreadable }. Pass limit: 0 to return everything.
+const { list, total, unreadable } = await core.entries.list({
   projectId: project.id,
   collectionId: collection.id,
   limit: 0,
@@ -381,6 +381,11 @@ const count = await core.entries.count({
   collectionId: collection.id,
 });
 ```
+
+Every `list()` answers what it could not read in `unreadable`, beside the page, rather than failing the call. Each item is an `UnreadableObject`, the object's `id` with the `type`, `reason` and `message` of the `CoreError` reading it raised. `count()` counts those too.
+
+- The Assets, Collections, Components, Entries and Projects lists name the unreadable objects of the page they cut.
+- The Contracts and Destinations lists read every object before they sort and cut, so they name every unreadable one, whichever page is asked for.
 
 ### Reading from history
 
@@ -469,7 +474,7 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
   - It writes and commits in the Project of the data directory, on its `draft` branch, and refuses a Project off it, see [the branch model](./git-and-sync.md#the-branch-model). Synchronize the Project to take it to its remote.
   - It exits non-zero while anything is unmapped or any Entry does not fit, naming each. The website stays, so you can map the rest.
   - Core reads the address with your own git access, see [reading an address with your own git access](./git-and-sync.md#reading-an-address-with-your-own-git-access).
-- `elek website:update --project <id> --name <website>` - bring the theme's newest version to a website and switch to it. `<website>` is the name the website was given, or its ID.
+- `elek website:update --project <id> --name <website>` - bring the theme's newest version to a website and switch to it. `<website>` is the name the website was given, or its ID. A website of the Project that Core cannot read refuses it with `PreconditionFailed`, reason `unreadable_objects`.
   - `--theme-version` switches to that version instead of the newest tagged one. It is not `--version`, which answers with the CLI's own version.
   - It keeps the version beside the one in use first, so a run that cannot switch leaves it waiting with whatever is mapped for it. Every run fills what the Project has gained into that Mapping, so a field definition carrying the id the new version's Contract names covers what an earlier run left unmapped and the next run switches.
   - It exits non-zero while anything the new version needs is unmapped or any Entry does not fit, naming each. The website keeps the version it uses, so the site goes on building.
@@ -537,6 +542,7 @@ A Project aliased `website` with a `products` and a `blog-posts` Collection prod
 
 - Keys are always alias-prefixed, also when a single Project is declared, so adding a second Project later never renames the first one's collections.
 - Two Collections that would derive the same key fail the build naming both sides rather than one silently winning.
+- An Asset, Collection, Component, Entry or Destination of a declared Project that Core cannot read stops the build rather than building the site without it. What a loader lists stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id.
 
 Called like that, with no second argument, it derives **everything** and says so in a warning. That is the shape to start with, before you know what a Project holds. Replace it with a selection before you ship, see [Choosing what to derive](#choosing-what-to-derive).
 
@@ -884,8 +890,8 @@ All loaders share one Core instance, and the loaders themselves take no options 
 - **Every warning Core raises goes with them**, and that list is open too.
   - A build that uses `elek()` reaches one for every `project.json` provisioning reads before it has validated it, which is how it migrates a Project an older Core wrote.
   - A build also reaches the one `elekCollections()` raises when it is called without a selection.
-- Three more of those warnings are about content Core dropped rather than read: an Entry Core could not read, which is why a loader can report more Entries than it stored, a Collection skipped while the slug index is rebuilt, and a file or folder skipped because its name does not parse.
-  - The last two name what they skipped. The first carries only what the read failed with, which names the file when the JSON is broken and names the failing field alone when the file parses but does not validate.
+- Three more of those warnings are about content Core did not read: the objects a list could not read, before the loader stops the build on them, a Collection skipped while the slug index is rebuilt, and a file or folder skipped because its name does not parse.
+  - The last two name what they skipped. The first names ids and error types only, and the error that stops the build carries what each read failed with on its `cause`.
 - The level governs Core's [log files](#log-files) too, so at `error` the log file holds nothing about the build but what failed.
 - The `[elek]`, `[elek-assets]` and `[elek-entries]` lines stay, because the integration and the loaders report through Astro's logger. That covers what each one provisioned, read and wrote, the line [every loader logs about the content state it read](#provisioning-in-ci-with-elek), and their own warnings.
 - [`astro build --silent`](https://docs.astro.build/en/reference/cli-reference/#--silent) silences those lines, and everything else Astro's own logger writes with them. It does not reach Core's logger, so a build that prints nothing needs `ELEK_IO_LOG_LEVEL=error` as well.

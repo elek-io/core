@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**A Release is refused while a website of the Project cannot take one of its Entries.** Every Destination whose `destination.json` this Core can read is checked against what `draft` holds before a Release is tagged, and `prepare()` answers the same items before the editor starts one. One this Core cannot read is left out of the check, as `list()` leaves it out.
+**A Release is refused while a website of the Project cannot take one of its Entries.** Every Destination is checked against what `draft` holds before a Release is tagged, and `prepare()` answers the same items before the editor starts one. A Destination this Core cannot read refuses the Release, and `prepare()` with it, as `PreconditionFailed` with the reason `unreadable_objects`.
 
 ```typescript
 const prepared = await core.releases.prepare({ projectId: project.id });

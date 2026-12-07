@@ -830,9 +830,9 @@ export class ComponentService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Component folder in the Project rather than the
-   * page, and a Component whose file fails to read or validate is logged and
-   * dropped while still counted in `total`, so one broken Component never
-   * fails the call.
+   * page, and a Component whose file fails to read or validate goes into
+   * `unreadable` with its error while still counted in `total`, so one broken
+   * Component never fails the call.
    */
   public async list<T extends Component = Component>(
     props: ListComponentsProps
@@ -851,20 +851,17 @@ export class ComponentService
           ? componentReferences.slice(offset)
           : componentReferences.slice(offset, offset + limit);
 
-      const components = await this.collectResults(
-        partialComponentReferences.map((reference) =>
-          this.read<T>({
-            projectId: props.projectId,
-            id: reference.id,
-          })
-        )
+      const { list, unreadable } = await this.collectResults(
+        partialComponentReferences.map(({ id }) => id),
+        (id) => this.read<T>({ projectId: props.projectId, id })
       );
 
       return {
         total: componentReferences.length,
         limit,
         offset,
-        list: components,
+        list,
+        unreadable,
       };
     });
   }
@@ -872,8 +869,8 @@ export class ComponentService
   /**
    * Counts the folders under `components/` whose name parses as a UUID,
    * without opening `component.json`. So it counts a Component whose file is
-   * missing or unreadable, can exceed the length of what `list` returns, and
-   * can disagree with `listAllIds`, which reads the slug index instead.
+   * missing or unreadable, which `list` answers in `unreadable`, and can
+   * disagree with `listAllIds`, which reads the slug index instead.
    */
   public async count(props: CountComponentsProps): Promise<number> {
     return this.validated('count', countComponentsSchema, props, async () => {

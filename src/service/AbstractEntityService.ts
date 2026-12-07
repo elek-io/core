@@ -22,6 +22,7 @@ import {
   type ProjectFile,
   type ProjectLanguages,
   type ServiceType,
+  type UnreadableObject,
   type Uuid,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
@@ -43,7 +44,7 @@ import type { LogService } from './LogService.js';
  * folders on disk. It hands them three things:
  *
  * - git-backed writes that roll the working tree back when the body throws
- * - list reads that tolerate a single unreadable file rather than failing
+ * - list reads that answer what they could not read beside what they read
  * - reference listing over a Project's folders
  */
 export abstract class AbstractEntityService extends AbstractService {
@@ -314,26 +315,53 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
-   * Runs multiple promises, logs rejected results, returns fulfilled values.
+   * Reads every id, keeping their order, and answers what read beside what
+   * did not, each by its id and the `CoreError` its read raised.
+   *
+   * Nothing unreadable fails the call. It logs one warning naming the ids
+   * and the error types, never a message, because a validation message can
+   * hold the Value it rejected.
    */
-  protected async collectResults<T>(promises: Promise<T>[]): Promise<T[]> {
-    const settled = await Promise.allSettled(promises);
-    const values: T[] = [];
-    for (const r of settled) {
-      if (r.status === 'fulfilled') {
-        values.push(r.value);
-      } else {
-        this.logService.warn({
-          source: 'core',
-          message: `collectResults: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`,
-          meta: {
-            'exception.message':
-              r.reason instanceof Error ? r.reason.message : String(r.reason),
-          },
-        });
+  protected async collectResults<T>(
+    ids: readonly string[],
+    read: (id: string) => Promise<T>
+  ): Promise<{ list: T[]; unreadable: UnreadableObject[] }> {
+    const results = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return { id, isRead: true as const, value: await read(id) };
+        } catch (error) {
+          return { id, isRead: false as const, error };
+        }
+      })
+    );
+    const list: T[] = [];
+    const unreadable: UnreadableObject[] = [];
+    for (const result of results) {
+      if (result.isRead) {
+        list.push(result.value);
+        continue;
       }
+      const error =
+        result.error instanceof CoreError
+          ? result.error
+          : CoreError.fromUnknown(result.error);
+      unreadable.push({
+        id: result.id,
+        type: error.type,
+        ...(error.reason === undefined ? {} : { reason: error.reason }),
+        message: error.message,
+      });
     }
-    return values;
+    if (unreadable.length > 0) {
+      this.logService.warn({
+        source: 'core',
+        message: `Could not read ${unreadable.length} of ${ids.length} ${this.type} objects: ${unreadable
+          .map(({ id, type }) => `"${id}" (${type})`)
+          .join(', ')}`,
+      });
+    }
+    return { list, unreadable };
   }
 
   /**

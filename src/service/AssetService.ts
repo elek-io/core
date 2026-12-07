@@ -387,7 +387,7 @@ export class AssetService extends AbstractEntityService {
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Asset in the Project rather than the page, and an
-   * Asset whose sidecar cannot be read is left out with a logged warning
+   * Asset whose sidecar cannot be read goes into `unreadable` with its error
    * rather than failing the call, so `list` can be shorter than both.
    */
   public list(props: ListAssetsProps): Promise<PaginatedList<Asset>> {
@@ -404,27 +404,24 @@ export class AssetService extends AbstractEntityService {
           ? assetReferences.slice(offset)
           : assetReferences.slice(offset, offset + limit);
 
-      const assets = await this.collectResults(
-        partialAssetReferences.map((assetReference) =>
-          this.read({
-            projectId: props.projectId,
-            id: assetReference.id,
-          })
-        )
+      const { list, unreadable } = await this.collectResults(
+        partialAssetReferences.map(({ id }) => id),
+        (id) => this.read({ projectId: props.projectId, id })
       );
       return {
         total: assetReferences.length,
         limit,
         offset,
-        list: assets,
+        list,
+        unreadable,
       };
     });
   }
 
   /**
    * Counts the JSON sidecars in `assets/` without opening one, so it equals
-   * the `total` a `list` reports. It still counts an Asset `list` had to drop
-   * as unreadable, and one whose binary was never fetched.
+   * the `total` a `list` reports. It still counts an Asset `list` answers in
+   * `unreadable`, and one whose binary was never fetched.
    */
   public count(props: CountAssetsProps): Promise<number> {
     return this.validated('count', countAssetsSchema, props, async () => {

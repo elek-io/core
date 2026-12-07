@@ -45,7 +45,9 @@ A Project's first Release compares against the commit `core.projects.create()` m
 
 ## The check before a Release
 
-Before a Release is tagged, every Destination of the Project whose `destination.json` this Core can read is checked against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what such a website can take. One it cannot read is left out, as `list()` leaves it out.
+Before a Release is tagged, every Destination of the Project is checked against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what its websites can take.
+
+- A Destination whose `destination.json` this Core cannot read refuses the Release. `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`, each such Destination on the `cause` by its id and why, and the message names each id.
 
 - `prepare()` returns what the check found as `destinationIssues`, so an app names each Entry and each unmapped field before the editor starts the Release.
 - `create()` and `createPreview()` run the same check and throw `Conflict` while anything is left. Every item is on the error's `cause`, in the shape `checkAll()` answers, and the message names each website by its id, with the counts.

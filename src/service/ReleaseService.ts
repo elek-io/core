@@ -51,6 +51,7 @@ import { issueCountsOf } from '../util/destinationCheck.js';
 import { notOnDraftError } from '../util/git.js';
 import type { ReleasePreparation } from '../util/releasePreparation.js';
 import { CoreError, datetime } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { AbstractService } from './AbstractService.js';
 import {
   migrateAssetFile,
@@ -221,14 +222,14 @@ export class ReleaseService extends AbstractService {
   }
 
   /**
-   * Diffs `draft` against the released `main`, the remote's as last fetched
-   * when there is one, since this call never fetches. Returns the changes,
-   * the next version and what stops the Release, `bump` and `nextVersion`
-   * null when nothing changed and `patch` when `draft` is merely ahead in
-   * commits. Writes nothing.
+   * Diffs `draft` against the released `main`, the remote's as last fetched,
+   * since this call never fetches. Returns the changes, the next version and
+   * what stops the Release, `bump` and `nextVersion` null when nothing changed
+   * and `patch` when `draft` is merely ahead in commits. Writes nothing.
    *
-   * Throws `PreconditionFailed` off `draft`, with no `main` anywhere, or
-   * where a branch lacks another's commits, exactly as `create()` would.
+   * Throws `PreconditionFailed` off `draft`, with no `main` anywhere, where a
+   * branch lacks another's commits or a Destination is unreadable, as
+   * `create()` would.
    *
    * @see ../../docs/releases.md
    */
@@ -637,6 +638,7 @@ export class ReleaseService extends AbstractService {
   /**
    * What every Destination of the Project cannot take about the working
    * copy, which is `draft`, each issue the way `checkAll()` reports it.
+   * Throws `PreconditionFailed` while a Destination cannot be read.
    *
    * Empty for a Project without a Destination, which costs one look at the
    * folder and reads nothing, so such a Project releases as it did before
@@ -648,10 +650,11 @@ export class ReleaseService extends AbstractService {
   private async destinationIssues(
     projectId: string
   ): Promise<DestinationIssue[]> {
-    const { list } = await this.destinationService.list({
+    const { list, unreadable } = await this.destinationService.list({
       projectId,
       limit: 0,
     });
+    refuseUnreadable(unreadable, `Destinations of Project "${projectId}"`);
     const issues: DestinationIssue[] = [];
     for (const destination of list) {
       issues.push(

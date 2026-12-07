@@ -1535,8 +1535,8 @@ export class ProjectService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Project folder while `list` holds only those that
-   * could be read, so a Project whose `project.json` is missing or fails
-   * validation is logged and dropped and a page can be short.
+   * could be read. A Project whose `project.json` is missing or fails
+   * validation goes into `unreadable` with its error, so a page can be short.
    */
   public async list(
     props?: ListProjectsProps
@@ -1560,24 +1560,24 @@ export class ProjectService
         ? projectReferences.slice(offset)
         : projectReferences.slice(offset, offset + limit);
 
-    const projects = await this.collectResults(
-      partialProjectReferences.map((reference) =>
-        this.read({ id: reference.id })
-      )
+    const { list, unreadable } = await this.collectResults(
+      partialProjectReferences.map(({ id }) => id),
+      (id) => this.read({ id })
     );
 
     return {
       total: projectReferences.length,
       limit,
       offset,
-      list: projects,
+      list,
+      unreadable,
     };
   }
 
   /**
    * Counts the Project folders in the data directory, so it matches the
-   * `total` a `list` reports and can exceed the number of Projects `list`
-   * manages to return. Touches no git and reads no `project.json`.
+   * `total` a `list` reports and counts the Projects `list` answers in
+   * `unreadable` as well. Touches no git and reads no `project.json`.
    */
   public async count(): Promise<number> {
     const refs = await this.listReferences(objectTypeSchema.enum.project);

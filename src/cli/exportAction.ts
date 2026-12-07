@@ -8,6 +8,7 @@ import type {
   ExportProps,
   Project,
 } from '../schema/index.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { getCore, runOnChange, watchProjects } from './index.js';
 
 async function exportFile({
@@ -45,20 +46,23 @@ async function exportProjectNested({
   }
 > {
   const core = getCore();
-  const { list: assets } = await core.assets.list({
-    projectId: projectToExport.id,
-    limit: 0,
-  });
+  const projectId = projectToExport.id;
+  const { list: assets, unreadable: unreadableAssets } = await core.assets.list(
+    { projectId, limit: 0 }
+  );
+  refuseUnreadable(unreadableAssets, `Assets of Project "${projectId}"`);
   let assetContent = {};
   for (const asset of assets) {
     assetContent = { ...assetContent, [asset.id]: { ...asset } };
   }
 
   let componentContent: Record<string, Component> = {};
-  const { list: components } = await core.components.list({
-    projectId: projectToExport.id,
-    limit: 0,
-  });
+  const { list: components, unreadable: unreadableComponents } =
+    await core.components.list({ projectId, limit: 0 });
+  refuseUnreadable(
+    unreadableComponents,
+    `Components of Project "${projectId}"`
+  );
   for (const component of components) {
     componentContent = {
       ...componentContent,
@@ -72,17 +76,23 @@ async function exportProjectNested({
       entries: Record<string, Entry>;
     }
   > = {};
-  const { list: collections } = await core.collections.list({
-    projectId: projectToExport.id,
-    limit: 0,
-  });
+  const { list: collections, unreadable: unreadableCollections } =
+    await core.collections.list({ projectId, limit: 0 });
+  refuseUnreadable(
+    unreadableCollections,
+    `Collections of Project "${projectId}"`
+  );
   for (const collection of collections) {
     let entryContent: Record<string, Entry> = {};
-    const { list: entries } = await core.entries.list({
-      projectId: projectToExport.id,
+    const { list: entries, unreadable } = await core.entries.list({
+      projectId,
       collectionId: collection.id,
       limit: 0,
     });
+    refuseUnreadable(
+      unreadable,
+      `Entries of Collection "${collection.id}" of Project "${projectId}"`
+    );
     for (const entry of entries) {
       entryContent = { ...entryContent, [entry.id]: { ...entry } };
     }
@@ -168,10 +178,9 @@ async function exportProjectsSeparate({
       content: project,
     });
 
-    const { list: tmpAssets } = await core.assets.list({
-      projectId: project.id,
-      limit: 0,
-    });
+    const { list: tmpAssets, unreadable: unreadableAssets } =
+      await core.assets.list({ projectId: project.id, limit: 0 });
+    refuseUnreadable(unreadableAssets, `Assets of Project "${project.id}"`);
     const assets: Asset[] = [];
     const assetOutDir = Path.join(projectOutDir, 'assets');
     await Fs.ensureDir(assetOutDir);
@@ -193,10 +202,12 @@ async function exportProjectsSeparate({
       content: assets,
     });
 
-    const { list: components } = await core.components.list({
-      projectId: project.id,
-      limit: 0,
-    });
+    const { list: components, unreadable: unreadableComponents } =
+      await core.components.list({ projectId: project.id, limit: 0 });
+    refuseUnreadable(
+      unreadableComponents,
+      `Components of Project "${project.id}"`
+    );
     const componentsOutDir = Path.join(projectOutDir, 'components');
     await Fs.ensureDir(componentsOutDir);
     for (const component of components) {
@@ -214,10 +225,12 @@ async function exportProjectsSeparate({
       content: components,
     });
 
-    const { list: collections } = await core.collections.list({
-      projectId: project.id,
-      limit: 0,
-    });
+    const { list: collections, unreadable: unreadableCollections } =
+      await core.collections.list({ projectId: project.id, limit: 0 });
+    refuseUnreadable(
+      unreadableCollections,
+      `Collections of Project "${project.id}"`
+    );
     const collectionsOutDir = Path.join(projectOutDir, 'collections');
     await Fs.ensureDir(collectionsOutDir);
     for (const collection of collections) {
@@ -233,11 +246,15 @@ async function exportProjectsSeparate({
 
         content: collection,
       });
-      const { list: entries } = await core.entries.list({
+      const { list: entries, unreadable } = await core.entries.list({
         projectId: project.id,
         collectionId: collection.id,
         limit: 0,
       });
+      refuseUnreadable(
+        unreadable,
+        `Entries of Collection "${collection.id}" of Project "${project.id}"`
+      );
       await exportFile({
         resolvedOutDir: collectionOutDir,
         options,
@@ -267,7 +284,8 @@ async function exportProjects({
   await Fs.ensureDir(resolvedOutDir);
 
   if (projects === 'all') {
-    const { list } = await core.projects.list({ limit: 0 });
+    const { list, unreadable } = await core.projects.list({ limit: 0 });
+    refuseUnreadable(unreadable, 'Projects');
     projectsToExport.push(...list);
   } else {
     for (const projectId of projects) {
@@ -300,8 +318,9 @@ async function exportProjects({
  * Project that also copies in every Asset binary and rewrites that Asset's
  * `absolutePath` to the copy. A re-run overwrites but never removes a file
  * for content that is gone, and references inside Entry values stay
- * unresolved ids. With `options.watch` it resolves after the first export
- * while a watcher goes on re-exporting, so the process stays alive.
+ * unresolved ids. Content it cannot read, and a Project under `all`, stop it
+ * with `PreconditionFailed`. With `options.watch` it resolves after the first
+ * export while a watcher goes on re-exporting, so the process stays alive.
  *
  * @see ../../docs/export.md
  */

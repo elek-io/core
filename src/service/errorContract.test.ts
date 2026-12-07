@@ -44,6 +44,7 @@ const reasons = {
   cloud_unreachable: true,
   git_host_unreachable: true,
   theme_without_version: true,
+  unreadable_objects: true,
 } satisfies Record<CoreErrorReason, true>;
 
 let projectId = '';

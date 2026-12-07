@@ -267,7 +267,9 @@ async function generateApiClientAs({
   const resolvedOutDir = Path.resolve(outDir);
   await Fs.ensureDir(resolvedOutDir);
 
-  // Generate types first, then import them in the client
+  // Generate types first, then import them in the client. They read every
+  // Project, Collection and Component and stop on one that cannot be read,
+  // so the client below reads nothing they did not
   const typesMap = await generateTypes({ outDir, projects: 'all' });
 
   const outFileTs = Path.join(resolvedOutDir, 'client.ts');
@@ -323,9 +325,9 @@ async function generateApiClientAs({
  * every run without removing files of Projects that are gone.
  *
  * `language: 'js'` compiles those through the lazily imported optional peer
- * `tsdown` and deletes the `.ts` sources, so an install without `tsdown` and
- * `typescript` throws `PreconditionFailed`. With `options.watch` it resolves
- * after the first generation and leaves a watcher running.
+ * `tsdown` and deletes the `.ts` sources. An install without `tsdown` and
+ * `typescript`, and anything Core cannot read, throw `PreconditionFailed`.
+ * With `options.watch` it resolves after the first run, leaving a watcher.
  *
  * @see ../../docs/api-clients.md
  */

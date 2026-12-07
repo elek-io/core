@@ -45,6 +45,7 @@ import {
 import { getCore, ensureProjectAvailable, logReadingProject } from './core.js';
 import { watchContent } from './watch.js';
 import { toPascalCase } from '../cli/util.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 
 export interface ElekAssetsLoaderProps<T extends ElekConfig> {
   /** The elek config, also imported by astro.config */
@@ -181,7 +182,8 @@ function toRelativePosix(from: string, path: string): string | null {
  * serves it. Both default to a directory named after the Project's alias.
  *
  * An Asset landing outside those directories is still stored, with `src` or
- * `href` null and a warning, rather than failing the build.
+ * `href` null and a warning, rather than failing the build. An Asset that
+ * cannot be read stops it with `PreconditionFailed`.
  *
  * @see ../../docs/usage.md
  */
@@ -219,10 +221,15 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       `Loading elek.io Assets of Project "${alias}", saving images to "${imageDir}" and every other file to "${publicDir}"`
     );
 
-    const { list: assets, total } = await core.assets.list({
+    const {
+      list: assets,
+      total,
+      unreadable,
+    } = await core.assets.list({
       projectId,
       limit: 0,
     });
+    refuseUnreadable(unreadable, `Assets of Project "${alias}"`);
     if (total === 0) {
       context.logger.warn('No Assets found');
     } else {
@@ -397,9 +404,9 @@ interface EntriesPlan {
  * from the content model once, when Astro loads the content config. A Single
  * Entry's one Entry goes under `single`, nothing while it holds none. A
  * Project declared with a `destination` is read in the shape of the site's
- * own Contract, and whatever does not fit it stops the build. In dev it
- * reloads Entries as they change, and a model change asks for a restart of
- * the dev server instead.
+ * own Contract, and whatever does not fit it stops the build, as does an
+ * Entry or a Component Core cannot read. In dev it reloads Entries as they
+ * change, and a model change asks for a restart of the dev server instead.
  *
  * @see ../../docs/usage.md
  */
@@ -512,10 +519,11 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       projectId,
       id: resolvedId,
     });
-    const { list: components } = await core.components.list({
+    const { list: components, unreadable } = await core.components.list({
       projectId,
       limit: 0,
     });
+    refuseUnreadable(unreadable, `Components of Project "${alias}"`);
     const fieldDefinitions = flattenFieldDefinitions(
       collection.fieldDefinitions
     );
@@ -555,11 +563,15 @@ export function elekEntriesLoader<const T extends ElekConfig>(
         if (collection === undefined) {
           return null;
         }
-        const { list } = await core.entries.list({
+        const { list, unreadable } = await core.entries.list({
           projectId,
           collectionId: sourceId,
           limit: 0,
         });
+        refuseUnreadable(
+          unreadable,
+          `Entries of Collection "${sourceId}" of Project "${alias}"`
+        );
         return { collection, entries: list };
       },
     });
@@ -707,12 +719,18 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     const source = plan.source;
     const all =
       source === undefined
-        ? { list: [], total: 0 }
+        ? { list: [], total: 0, unreadable: [] }
         : await core.entries.list({
             projectId,
             collectionId: source.id,
             limit: 0,
           });
+    if (source !== undefined) {
+      refuseUnreadable(
+        all.unreadable,
+        `Entries of Collection "${source.id}" of Project "${alias}"`
+      );
+    }
     const read = all.list;
     if (all.total === 0) {
       context.logger.warn('No Entries found');

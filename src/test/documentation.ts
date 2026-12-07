@@ -298,18 +298,21 @@ function statusCodesOf(): Map<string, string> {
 
 /**
  * Every value `CoreErrorReason` holds, read out of the given source of
- * `src/util/shared.ts`.
+ * `src/schema/serviceSchema.ts`.
  *
  * Two consumer docs restate the list as a table an app maps, and a table
- * maintained by hand drifts from the union it copies. Parsed rather than
+ * maintained by hand drifts from the enum it copies. Parsed rather than
  * imported, because a rule reads the repository as text, and the source is
  * an argument so a self-test can feed it a declaration that moved.
  */
 export function errorReasonsOf(source: string): Set<string> {
-  const block = /export type CoreErrorReason =([^;]*);/s.exec(source)?.[1];
+  const block =
+    /export const coreErrorReasonSchema = z\.enum\(\[([^\]]*)\]/s.exec(
+      source
+    )?.[1];
   if (block === undefined) {
     throw new Error(
-      'CoreErrorReason is not declared as expected in src/util/shared.ts'
+      'CoreErrorReason is not declared as expected in src/schema/serviceSchema.ts'
     );
   }
   return new Set(
@@ -1255,7 +1258,7 @@ export const rules: Rule[] = [
         exists(file)
       ),
     check: (file, content) => {
-      const declared = errorReasonsOf(readFile('src/util/shared.ts'));
+      const declared = errorReasonsOf(readFile('src/schema/serviceSchema.ts'));
       const documented = new Set<string>();
       const violations: Violation[] = [];
       for (const line of linesOf(content)) {

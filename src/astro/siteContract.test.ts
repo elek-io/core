@@ -945,6 +945,99 @@ describe('a site reading its Entries through its own Contract', function () {
     );
   });
 
+  /**
+   * Runs the body with a file no schema of Core reads in place of the given
+   * one, the way a broken edit leaves it, and puts the file back afterwards.
+   * The build's own Core caches nothing, so it reads the broken one.
+   */
+  async function withBrokenFile(path: string, run: () => Promise<void>) {
+    const original: unknown = await Fs.readJson(path);
+    await Fs.writeJson(path, { ...(original as object), id: 42 });
+    try {
+      await run();
+    } finally {
+      await Fs.writeJson(path, original);
+    }
+  }
+
+  it('stops the build while a website of the Project cannot be read', async function () {
+    await withBrokenFile(
+      core.util.pathTo.destinationFile(siteProjectId, websiteId),
+      async function () {
+        await expectCoreError(
+          buildSite({
+            collectionIdOrSlug: 'posts',
+            contract,
+            destination: 'autohaus-ebersfelde.de',
+          }),
+          'PreconditionFailed',
+          `"${websiteId}" (Internal)`,
+          'unreadable_objects'
+        );
+      }
+    );
+  });
+
+  it('stops the build while an Entry it reads through the website cannot be read', async function () {
+    await withBrokenFile(
+      core.util.pathTo.entryFile(siteProjectId, siteArticles.id, firstEntryId),
+      async function () {
+        const site = await buildSite({
+          collectionIdOrSlug: 'posts',
+          contract,
+          destination: 'autohaus-ebersfelde.de',
+        });
+        await expectCoreError(
+          site.load(),
+          'PreconditionFailed',
+          `"${firstEntryId}" (Internal)`,
+          'unreadable_objects'
+        );
+        expect([...site.store.keys()]).toEqual([]);
+      }
+    );
+  });
+
+  it('stops the build while an Entry another condition of the website weighs cannot be read', async function () {
+    const imprint = await core.entries.list({
+      projectId: siteProjectId,
+      collectionId: siteImprint.id,
+    });
+    const imprintEntryId = imprint.list[0]?.id ?? '';
+    // A condition on the imprint, so building the posts weighs which
+    // imprint Entries the website takes
+    const mapping = fullMapping();
+    const contacts = mapping.collections[themeContacts.id];
+    if (contacts === undefined) {
+      throw new Error('The Mapping does not fill the contacts of the Contract');
+    }
+    contacts.from.where = [
+      { fieldDefinitionId: siteTelephone.id, equals: ['030 123456'] },
+    ];
+    await withMapping(mapping, async function () {
+      await withBrokenFile(
+        core.util.pathTo.entryFile(
+          siteProjectId,
+          siteImprint.id,
+          imprintEntryId
+        ),
+        async function () {
+          const site = await buildSite({
+            collectionIdOrSlug: 'posts',
+            contract,
+            destination: 'autohaus-ebersfelde.de',
+          });
+          await expectCoreError(
+            site.load(),
+            'PreconditionFailed',
+            `"${imprintEntryId}" (Internal)`,
+            'unreadable_objects'
+          );
+        }
+      );
+    });
+  });
+
   it('stops the build when the Mapping names a Collection the Project dropped', async function () {
     const caption = textField('caption', true);
     const offers = await createCollectionOf({

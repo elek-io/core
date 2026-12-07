@@ -2,11 +2,11 @@ import type { ZodError, ZodType } from 'zod';
 import { cloudErrorResponseSchema } from '../schema/cloudSchema.js';
 import type { LogService } from '../service/LogService.js';
 import { redactUrlCredentials } from './git.js';
-import {
-  CoreError,
-  type CoreErrorReason,
-  type CoreErrorType,
-} from './shared.js';
+import type {
+  CoreErrorReason,
+  CoreErrorType,
+} from '../schema/serviceSchema.js';
+import { CoreError } from './shared.js';
 
 /**
  * A refusal one call reads differently from the shared mapping, such as the

@@ -352,7 +352,8 @@ export class ContractService extends AbstractEntityService {
    *
    * Every Contract is read before the page is cut, because the folder order
    * says nothing about when one was kept, so `total` counts the folders
-   * while the page comes out of the ones that read.
+   * while the page comes out of the ones that read. `unreadable` holds every
+   * one that did not, whichever page is asked for.
    */
   public async list(
     props: ListContractsProps
@@ -365,10 +366,9 @@ export class ContractService extends AbstractEntityService {
         const limit = validatedProps.limit ?? 15;
         const offset = validatedProps.offset ?? 0;
         const ids = await this.contractIds(validatedProps.projectId);
-        const kept = await this.collectResults(
-          ids.map((id) =>
-            this.read({ projectId: validatedProps.projectId, id })
-          )
+        const { list: kept, unreadable } = await this.collectResults(
+          ids,
+          (id) => this.read({ projectId: validatedProps.projectId, id })
         );
         const newestFirst = kept.toSorted((a, b) => {
           return b.created.localeCompare(a.created);
@@ -381,12 +381,16 @@ export class ContractService extends AbstractEntityService {
             limit === 0
               ? newestFirst.slice(offset)
               : newestFirst.slice(offset, offset + limit),
+          unreadable,
         };
       }
     );
   }
 
-  /** How many Contracts the Project keeps, without reading one */
+  /**
+   * How many Contracts the Project keeps, without reading one, so it counts
+   * the ones `list` answers in `unreadable` as well
+   */
   public async count(props: CountContractsProps): Promise<number> {
     return this.validated(
       'count',

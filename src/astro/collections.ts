@@ -1,5 +1,6 @@
 import { defineCollection } from 'astro/content/config';
 import { CoreError } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { toPascalCase } from '../cli/util.js';
 import {
   flattenFieldDefinitions,
@@ -218,8 +219,9 @@ async function assertMappingFills(props: {
  * `destination`. The options are the complete list, and without them it
  * derives everything and warns. Keys are the alias plus the plural slug in
  * PascalCase (`websitePosts`), Assets `${alias}Assets`. Throws `Conflict` on
- * a key two sources derive and `BadRequest` on a selection or a Mapping that
- * leaves a derived collection unreadable.
+ * a key two sources derive, `BadRequest` on a selection or a Mapping that
+ * leaves a derived collection unreadable, and `PreconditionFailed` while it
+ * cannot read a Destination, or a Collection it derives from a Project.
  *
  * @see ../../docs/usage.md
  */
@@ -260,12 +262,7 @@ export async function elekCollections<const T extends ElekConfig>(
         : `the Contract "${site.contract.name}" of Project "${alias}"`;
     const list =
       site === undefined
-        ? (
-            await core.collections.list({
-              projectId: declaration.id,
-              limit: 0,
-            })
-          ).list
+        ? await readCollectionsOf(core, declaration.id, alias)
         : site.contract.collections;
     // No options at all derives everything, which is the exploration
     // step. Any options object is the complete list instead.
@@ -343,4 +340,22 @@ export async function elekCollections<const T extends ElekConfig>(
   }
 
   return collections;
+}
+
+/**
+ * Every Collection of a Project declared without a Destination, refusing
+ * while one cannot be read, because a derived collection would go missing
+ * from the site without a word.
+ */
+async function readCollectionsOf(
+  core: ReturnType<typeof getCore>,
+  projectId: string,
+  alias: string
+): Promise<CollectionFile[]> {
+  const { list, unreadable } = await core.collections.list({
+    projectId,
+    limit: 0,
+  });
+  refuseUnreadable(unreadable, `Collections of Project "${alias}"`);
+  return list;
 }

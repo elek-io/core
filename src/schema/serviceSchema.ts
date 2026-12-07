@@ -22,11 +22,80 @@ export const serviceTypeSchema = z.enum([
 ]);
 export type ServiceType = z.infer<typeof serviceTypeSchema>;
 
+/**
+ * What kind of failure a `CoreError` is, the discriminant to branch on.
+ *
+ * @see ../../docs/error-handling.md
+ */
+export const coreErrorTypeSchema = z.enum([
+  'NotFound',
+  'BadRequest',
+  'Unauthorized',
+  'Conflict',
+  'PreconditionFailed',
+  'UpgradeFailed',
+  'VersionSkew',
+  'RateLimited',
+  'Internal',
+]);
+export type CoreErrorType = z.infer<typeof coreErrorTypeSchema>;
+
+/**
+ * What Core refused for, beside the `type` saying that it refused.
+ *
+ * A closed list an app maps to a sentence per value, with the compiler
+ * naming the value it misses. Every `PreconditionFailed` of
+ * `projects.synchronize()` carries one. Each value names the state rather
+ * than the call, so it also reaches every other call that can meet it.
+ *
+ * @see ../../docs/git-and-sync.md
+ */
+export const coreErrorReasonSchema = z.enum([
+  'uncommitted_changes',
+  'remote_holds_something_else',
+  'remote_main_without_draft',
+  'remote_without_atomic_push',
+  'git_lfs_endpoint_unusable',
+  'textual_conflict',
+  'remote_advanced',
+  'read_only_mode',
+  'provisioned_copy',
+  'not_on_draft',
+  'git_library_missing',
+  'remote_names_no_project',
+  'project_on_another_host',
+  'cloud_unreachable',
+  'git_host_unreachable',
+  'theme_without_version',
+  'unreadable_objects',
+]);
+export type CoreErrorReason = z.infer<typeof coreErrorReasonSchema>;
+
+/**
+ * An object a list could not read, by its id and the `CoreError` reading it
+ * raised, in the shape the local API answers an error with.
+ *
+ * `message` is the error's own and can hold a Value a schema rejected, so it
+ * is for the person repairing the file and never for a log.
+ */
+export const unreadableObjectSchema = z.object({
+  id: uuidSchema,
+  type: coreErrorTypeSchema,
+  reason: coreErrorReasonSchema.optional(),
+  message: z.string(),
+});
+export type UnreadableObject = z.infer<typeof unreadableObjectSchema>;
+
+/**
+ * One page of a list, with what it could not read beside it. `unreadable`
+ * is empty when every object read.
+ */
 export interface PaginatedList<T> {
   total: number;
   limit: number;
   offset: number;
   list: T[];
+  unreadable: UnreadableObject[];
 }
 
 /**
@@ -44,6 +113,7 @@ export function paginatedListOf<T extends z.ZodTypeAny>(schema: T) {
     limit: z.number(),
     offset: z.number(),
     list: z.array(schema),
+    unreadable: z.array(unreadableObjectSchema),
   });
 }
 
@@ -76,15 +146,15 @@ export interface CrudServiceWithListCount<T> extends CrudService<T> {
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts the references on disk rather than the page. Anything that
-   * fails to read, a missing file, an IO error or a schema rejection, is
-   * dropped with a logged warning instead of failing the call, so `list` can
-   * be shorter than both `limit` and `total`.
+   * fails to read, a missing file, an IO error or a schema rejection, goes
+   * into `unreadable` by its id and its error instead of failing the call, so
+   * `list` can be shorter than both `limit` and `total`.
    */
   list: (...props: never[]) => Promise<PaginatedList<T>>;
   /**
    * Counts file references without reading or validating one, so it reports
-   * the same number `list` returns as `total` and includes objects `list`
-   * silently skips. The two can therefore disagree.
+   * the same number `list` returns as `total` and includes the objects `list`
+   * answers in `unreadable`.
    */
   count: (...props: never[]) => Promise<number>;
 }
