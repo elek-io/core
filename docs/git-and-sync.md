@@ -6,7 +6,7 @@ For the data model, see [`concepts.md`](./concepts.md). For how history is read,
 
 ## Change a Project only through Core
 
-A Project is a git repository you can read with any tool, but change only through Core. Git run by hand in a Project, another git client, or an editor writing its files is not supported, and Core does not guard against it. What goes wrong otherwise:
+A Project is a git repository you can read with any tool, but change only through Core. Git run by hand in a Project, another git client, or an editor writing its files is not supported, and Core does not guard against it. Repairing a file Core cannot read is an exception, see [A file Core cannot read](#a-file-core-cannot-read). What goes wrong otherwise:
 
 - A commit Core did not make carries none of Core's trailers, so `history()` and the log of `core.git` skip it.
 - Core checks references, unique fields and the field definitions on its own writes only, so a file changed by hand can hold content Core refuses or skips when it reads it.
@@ -198,12 +198,19 @@ There is no pre-check for an `origin`. Without one the underlying git command fa
 
 ### A file Core cannot read
 
-Core's update reads the file it replaces, so it refuses a file Core cannot read. A sync refused over one is cleared another way:
+Core's update reads the file it replaces, so it refuses a file Core cannot read. Clear a sync refused over one in this order, then synchronize again:
 
-- Delete an Entry, Asset, Collection or Component Core cannot read through Core, Entries first and Components last. Deleting an Entry Core cannot read skips the other Entries Core cannot read. Deleting an Asset, a Collection or an Entry Core can read fails while an Entry it does not delete cannot be read, and deleting a Component fails while a Collection cannot be read.
-- Repair a website, a Contract or any other file by hand and commit the repair, through `core.git` for one, because a sync refuses uncommitted changes.
+1. Delete each Entry Core cannot read through Core, or repair it by hand. A readable Entry pointing at one blocks its delete until that reference is removed.
+2. Delete each Asset and Collection Core cannot read through Core, or repair it by hand. Deleting a Collection deletes its Entries too, the readable ones included, so repair it to keep them.
+3. Delete each Component Core cannot read through Core, or repair it by hand.
+4. Repair each website and Contract Core cannot read by hand.
 
-A skipped Entry still holds its references. Once its file reads again, the sync names each that points at a deleted Entry.
+A repair by hand is an exception to [changing a Project only through Core](#change-a-project-only-through-core):
+
+- Make it while no app has the Project open, because a running Core keeps the files and slugs it read, and a hand edit does not clear them.
+- Commit it, through `core.git` for one, because a sync refuses uncommitted changes.
+
+Deleting an Entry Core cannot read skips the other Entries Core cannot read when it looks for references. Once a skipped one reads again, the sync names each reference it holds to a deleted Entry.
 
 ## Cloning an existing Project
 

@@ -1490,7 +1490,7 @@ export class ProjectService
         return `the ${objectType} "${id}" (${type})`;
       });
       throw CoreError.conflict(
-        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Delete each Entry, Asset, Collection or Component among them through Core, Entries first and Components last, or repair the file by hand and commit it, then synchronize again.`,
+        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Delete them through Core in this order: each Entry, then each Asset and Collection, then each Component. A readable Entry pointing at one blocks its delete until that reference is removed, and deleting a Collection deletes its readable Entries too. To keep a file, and for a website or a Contract, repair it by hand instead, an exception to changing a Project only through Core: do it while no app has the Project open, because a running Core keeps what it read, and commit it. Then synchronize again.`,
         unreadable
       );
     }
