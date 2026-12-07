@@ -632,14 +632,14 @@ export class DestinationService
   }
 
   /**
-   * Keeps a newer version of the theme's Contract beside the one in use, with
-   * a Mapping of its own, and commits. The newest version tagged is taken
-   * unless one is given, and the website stays on the version it uses.
+   * Keeps a newer version of the theme's Contract beside the one in use, the
+   * newest tagged unless one is given, with a Mapping of its own, and commits.
    *
-   * The new Mapping is the one it replaces, every row as it is. Another
-   * version replaces the one that waits only where `replacing` names it.
-   * Throws `PreconditionFailed` otherwise, for an older version, and for a
-   * new copy while a kept Contract is unreadable, `BadRequest` for a rename.
+   * Its Mapping is the one it replaces, with what the version in use lacks
+   * filled by matching id. It replaces a waiting version only where
+   * `replacing` names it. Throws `PreconditionFailed` otherwise, for an older
+   * version and a new copy while a kept Contract is unreadable, `BadRequest`
+   * for a version whose Contract carries another name.
    *
    * @see ../../docs/destinations.md
    */
@@ -745,11 +745,14 @@ export class DestinationService
           version: theme.version,
           mapping: mappingForVersion({
             contract: copy,
+            inUse: inUse.contract,
             replaced: destination.waiting?.mapping ?? destination.mapping,
+            collections: await this.readCollections(validatedProps.projectId),
           }),
         };
-        // Keeping the version that already waits carries its own Mapping, so
-        // nothing is written
+        // Keeping the version that already waits again fills only what the
+        // Project gained under an id the version in use does not hold, so
+        // nothing is written while it fills the same
         if (
           destination.waiting?.version === waiting.version &&
           isDeepStrictEqual(destination.waiting.mapping, waiting.mapping)

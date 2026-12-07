@@ -231,7 +231,7 @@ describe('a theme that tagged a new version', function () {
       expect(await isCommitted()).toBe(true);
     });
 
-    it('leaves a field the new version added unmapped, even where the Project carries its id', async function () {
+    it('fills a field the new version added whose id the Project carries', async function () {
       // The reference field leaves the Contract and comes back at 2.0.0,
       // which is a theme adding a field the Project already has
       const first = at('1.0.0');
@@ -250,13 +250,12 @@ describe('a theme that tagged a new version', function () {
       expect(
         website.mapping.collections[collection.id]?.fields[dropped.id]
       ).toBeUndefined();
-      // The new version's Mapping is the one it replaces, so the editor maps
-      // what the version added
+      // The version in use does not hold it, so it fills by matching id
       expect(
         kept.destination.waiting?.mapping.collections[collection.id]?.fields[
           dropped.id
         ]
-      ).toBeUndefined();
+      ).toEqual({ fill: 'field', fieldDefinitionId: dropped.id });
     });
 
     it('keeps the version it is given instead', async function () {
@@ -495,7 +494,36 @@ describe('a theme that tagged a new version', function () {
       expect(kept.destination.waiting?.version).toEqual('2.0.0');
     });
 
-    it('keeps the Mapping of the version that already waits as it is, whatever the Project gained', async function () {
+    it('keeps a field the version in use holds as unfilled as the editor left it', async function () {
+      const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+      const website = await websiteOn(theme, { version: '1.0.0' });
+      // The editor removes the row of a field whose id the Project carries
+      const removed = structuredClone(website.mapping);
+      const own = removed.collections[collection.id];
+      const fieldId = Object.keys(own?.fields ?? {})[0];
+      if (own === undefined || fieldId === undefined) {
+        throw new Error('The Mapping fills no field');
+      }
+      delete own.fields[fieldId];
+      await core.destinations.update({
+        projectId,
+        id: website.id,
+        mapping: removed,
+      });
+
+      const kept = await core.destinations.keepVersion({
+        projectId,
+        id: website.id,
+      });
+
+      expect(
+        kept.destination.waiting?.mapping.collections[collection.id]?.fields[
+          fieldId
+        ]
+      ).toBeUndefined();
+    });
+
+    it('fills what the Project gained for the version that already waits', async function () {
       const second = withRequiredField('2.0.0');
       // Its own slug, because the Project's Collection keeps the field
       // definition this test adds to it
@@ -533,13 +561,18 @@ describe('a theme that tagged a new version', function () {
           second.field.id
         ]
       ).toBeUndefined();
-      expect(after.destination.waiting).toEqual(before.destination.waiting);
-      // The field still waits for the editor to map it, so the switch is
-      // refused as the run before was
+      expect(after.destination.waiting?.version).toEqual('2.0.0');
+      expect(
+        after.destination.waiting?.mapping.collections[collection.id]?.fields[
+          second.field.id
+        ]
+      ).toEqual({ fill: 'field', fieldDefinitionId: second.field.id });
+      // So the switch the run before was refused goes through, without the
+      // theme tagging anything else
       expect(
         (await core.destinations.switchVersion({ projectId, id: website.id }))
           .outcome
-      ).toEqual('kept');
+      ).toEqual('switched');
     });
 
     it('refuses another version while one waits, naming it, and keeps nothing', async function () {

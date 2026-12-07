@@ -69,35 +69,66 @@ export function mappingByMatchingIds(props: {
 }
 
 /**
- * The Mapping a new version of a Contract starts out with, which is the one
- * it replaces, every row as it is: the conditions, a row whose source is
- * gone, which the check then reports, and a field left unfilled.
+ * The Mapping a new version of a Contract starts out with: the one it
+ * replaces, every row as it is, the conditions and a row whose source is
+ * gone included, which the check then reports.
  *
- * A row for a Collection or field the new version does not hold fills
- * nothing of it, so it is left out. Nothing else is added, because what
- * fills the new version is the editor's to decide.
+ * A field or Collection the version in use holds keeps exactly the row it
+ * had, or none. One the version in use does not hold is filled by matching
+ * id where the Project carries it and no row fills it yet. A row for what the
+ * new version does not hold fills nothing of it, so it is left out.
  */
 export function mappingForVersion(props: {
   contract: Contract;
+  inUse: Contract;
   replaced: Mapping;
+  collections: readonly CollectionFile[];
 }): Mapping {
+  const projectCollections = new Map(
+    props.collections.map((collection) => [collection.id, collection])
+  );
   const mapping: Mapping = { collections: {} };
   for (const contractCollection of props.contract.collections) {
+    const inUseCollection = props.inUse.collections.find(({ id }) => {
+      return id === contractCollection.id;
+    });
     const entry = props.replaced.collections[contractCollection.id];
-    if (entry === undefined) {
+    const from =
+      entry?.from ??
+      (inUseCollection === undefined &&
+      projectCollections.has(contractCollection.id)
+        ? { collectionId: contractCollection.id, where: [] }
+        : undefined);
+    if (from === undefined) {
       continue;
     }
-    const held = new Set(
-      flattenFieldDefinitions(contractCollection.fieldDefinitions).map(
+    const contractFields = flattenFieldDefinitions(
+      contractCollection.fieldDefinitions
+    );
+    const held = new Set(contractFields.map(({ id }) => id));
+    const fields: Record<Uuid, FieldMapping> = Object.fromEntries(
+      Object.entries(entry?.fields ?? {}).filter(([id]) => held.has(id))
+    );
+    const inUseFieldIds = new Set(
+      flattenFieldDefinitions(inUseCollection?.fieldDefinitions ?? []).map(
         ({ id }) => id
       )
     );
-    mapping.collections[contractCollection.id] = {
-      from: entry.from,
-      fields: Object.fromEntries(
-        Object.entries(entry.fields).filter(([id]) => held.has(id))
-      ),
-    };
+    const sourceFieldIds = new Set(
+      flattenFieldDefinitions(
+        projectCollections.get(from.collectionId)?.fieldDefinitions ?? []
+      ).map(({ id }) => id)
+    );
+    for (const { id } of contractFields) {
+      if (
+        fields[id] === undefined &&
+        inUseFieldIds.has(id) === false &&
+        sourceFieldIds.has(id)
+      ) {
+        fields[id] = { fill: 'field', fieldDefinitionId: id };
+      }
+    }
+    mapping.collections[contractCollection.id] = { from, fields };
   }
   return mapping;
 }

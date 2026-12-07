@@ -424,7 +424,7 @@ describe('websiteUpdateAction', function () {
     expect(logFile).not.toContain('Too big');
   });
 
-  it('keeps refusing once the Project holds the field the version needs, which only the Mapping fills', async function () {
+  it('switches on the next run once the Project holds the field the version needs', async function () {
     // Its own slug, because the Project's Collection keeps the field
     // definition this test adds to it
     const added = requiredField('gained-subtitle');
@@ -438,11 +438,9 @@ describe('websiteUpdateAction', function () {
       'keeps using'
     );
 
-    // The field definition the refusal named, with the id the Contract
-    // carries, which a new website's Mapping would match. The version that
-    // waits keeps its own Mapping, so the editor maps it
-    const waiting = (await cli.destinations.read({ projectId, id: website.id }))
-      .waiting;
+    // No CLI command writes a Mapping, so what a developer with the CLI
+    // alone does is add the field definition the refusal named, with the id
+    // the Contract carries, which the version in use does not hold
     await cli.collections.update({
       ...collection,
       projectId,
@@ -457,15 +455,15 @@ describe('websiteUpdateAction', function () {
         },
       },
     });
-    await expectCoreError(
-      websiteUpdateAction({ project: projectId, name: 'gained.example' }),
-      'PreconditionFailed',
-      'keeps using'
-    );
+    await websiteUpdateAction({ project: projectId, name: 'gained.example' });
 
     const after = await cli.destinations.read({ projectId, id: website.id });
-    expect(after.contract.version).toEqual('1.0.0');
-    expect(after.waiting).toEqual(waiting);
+    expect(after.contract.version).toEqual('2.0.0');
+    expect(after.waiting).toBeNull();
+    expect(after.mapping.collections[collection.id]?.fields[added.id]).toEqual({
+      fill: 'field',
+      fieldDefinitionId: added.id,
+    });
   });
 
   it('refuses a newer version while another waits, until --replace-waiting names it', async function () {

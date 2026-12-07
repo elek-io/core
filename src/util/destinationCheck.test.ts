@@ -2076,7 +2076,9 @@ describe('mappingForVersion, what a new version carries over', function () {
     expect(
       mappingForVersion({
         contract: contractOf({ collections: [contractCars] }),
+        inUse: contractOf({ collections: [contractCars] }),
         replaced,
+        collections: [projectCars],
       })
     ).toEqual(replaced);
   });
@@ -2084,6 +2086,8 @@ describe('mappingForVersion, what a new version carries over', function () {
   it('carries a condition the Project leaves nothing to read, so it is reported', function () {
     const carried = mappingForVersion({
       contract: contractOf({ collections: [contractCars] }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [projectCars],
       replaced: {
         collections: {
           [ids.cars]: {
@@ -2113,6 +2117,8 @@ describe('mappingForVersion, what a new version carries over', function () {
   it('carries a row whose source the Project no longer holds, so it is reported', function () {
     const carried = mappingForVersion({
       contract: contractOf({ collections: [contractCars] }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [projectCars],
       replaced: {
         collections: {
           [ids.cars]: {
@@ -2141,11 +2147,15 @@ describe('mappingForVersion, what a new version carries over', function () {
     ]);
   });
 
-  it('fills nothing the Mapping it replaces leaves unfilled, even where the Project carries the id', function () {
+  it('keeps a field the version in use holds as unfilled as it was, even where the Project carries the id', function () {
     // The editor removed the title's row, and the Project's own field
     // carries the Contract's id, which a new website's Mapping would match
     const carried = mappingForVersion({
       contract: contractOf({ collections: [contractCars] }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [
+        collection(ids.cars, [textFieldOf(ids.titleField, 'title')]),
+      ],
       replaced: {
         collections: {
           [ids.cars]: {
@@ -2162,6 +2172,8 @@ describe('mappingForVersion, what a new version carries over', function () {
   it('leaves out a row for a field or a Collection the new version does not hold', function () {
     const carried = mappingForVersion({
       contract: contractOf({ collections: [contractCars] }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [projectCars],
       replaced: {
         collections: {
           [ids.cars]: {
@@ -2199,6 +2211,8 @@ describe('mappingForVersion, what a new version carries over', function () {
     };
     const carried = mappingForVersion({
       contract: contractOf({ collections: [contractCars] }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [projectCars],
       replaced: {
         collections: {
           [ids.cars]: {
@@ -2212,5 +2226,80 @@ describe('mappingForVersion, what a new version carries over', function () {
     expect(carried.collections[ids.cars]?.fields[ids.titleField]).toEqual(
       fixed
     );
+  });
+
+  it('fills a field the version in use does not hold by matching id', function () {
+    const added = textFieldOf(more.statusField, 'status');
+    const carried = mappingForVersion({
+      contract: contractOf({
+        collections: [
+          collection(ids.cars, [textFieldOf(ids.titleField, 'title'), added]),
+        ],
+      }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [collection(ids.cars, [added])],
+      replaced: {
+        collections: {
+          [ids.cars]: {
+            from: { collectionId: ids.cars, where: [] },
+            fields: { [ids.titleField]: joined },
+          },
+        },
+      },
+    });
+
+    expect(carried.collections[ids.cars]?.fields).toEqual({
+      [ids.titleField]: joined,
+      [more.statusField]: {
+        fill: 'field',
+        fieldDefinitionId: more.statusField,
+      },
+    });
+  });
+
+  it('keeps the row an editor gave a field the version in use does not hold', function () {
+    const added = textFieldOf(more.statusField, 'status');
+    const own = { fill: 'field' as const, fieldDefinitionId: more.makeField };
+    const carried = mappingForVersion({
+      contract: contractOf({
+        collections: [collection(ids.cars, [added])],
+      }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [
+        collection(ids.cars, [added, textFieldOf(more.makeField, 'make')]),
+      ],
+      replaced: {
+        collections: {
+          [ids.cars]: {
+            from: { collectionId: ids.cars, where: [] },
+            fields: { [more.statusField]: own },
+          },
+        },
+      },
+    });
+
+    expect(carried.collections[ids.cars]?.fields).toEqual({
+      [more.statusField]: own,
+    });
+  });
+
+  it('maps a Collection the version in use does not hold by matching id', function () {
+    const carried = mappingForVersion({
+      contract: contractOf({
+        collections: [contractCars, collection(ids.dealers, [textField()])],
+      }),
+      inUse: contractOf({ collections: [contractCars] }),
+      collections: [projectCars, collection(ids.dealers, [textField()])],
+      replaced: { collections: {} },
+    });
+
+    expect(carried.collections[ids.dealers]).toEqual({
+      from: { collectionId: ids.dealers, where: [] },
+      fields: {
+        [ids.titleField]: { fill: 'field', fieldDefinitionId: ids.titleField },
+      },
+    });
+    // The version in use holds the cars, which the Mapping left unfilled
+    expect(carried.collections[ids.cars]).toBeUndefined();
   });
 });

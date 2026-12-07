@@ -480,7 +480,8 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
   - `--theme-version` switches to that version instead of the newest tagged one. It is not `--version`, which answers with the CLI's own version.
   - `--replace-waiting <version>` names the version that waits, which keeping another version replaces along with its Mapping. Another version is refused while one waits and this does not name it.
   - A name two websites of the Project share refuses with `Conflict` naming both ids, so name the website by its id or rename one.
-  - It keeps the version beside the one in use first, so a run that cannot switch leaves it waiting with whatever is mapped for it. A run keeping that version again keeps its Mapping as it is, so the next run switches once the editor mapped the rest, in elek.io Desktop or through `core.destinations.update()`.
+  - It keeps the version beside the one in use first, so a run that cannot switch leaves it waiting with whatever is mapped for it.
+  - A run keeping that version again fills what the Project has gained under an id the version in use does not hold, so a field definition carrying the id the new version's Contract names covers what an earlier run left unmapped and the next run switches. Anything else the editor maps, in elek.io Desktop or through `core.destinations.update()`.
   - It exits non-zero while anything the new version needs is unmapped or any Entry does not fit, naming each. The website keeps the version it uses, so the site goes on building.
   - A website already on the version asked for is left alone. It writes and commits in the data directory and reads the theme's address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#following-a-themes-new-version).
 - `elek api:start [port]` - start the local REST API (default port `31310`).
