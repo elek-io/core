@@ -660,6 +660,38 @@ describe('a Mapping with an editor’s options', function () {
       expect((await valuesOf(golf))['teaser']).toEqual(text('Golf GTI, 5'));
     });
 
+    it('refuses fields put together without the separator between them', async function () {
+      const before = await core.destinations.read({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+
+      await expectCoreError(
+        withMapping(
+          mappingOf({
+            // @ts-expect-error a combined fill names its separator
+            fields: {
+              [themeTeaser.id]: {
+                fill: 'combined',
+                fieldDefinitionIds: [siteHeadline.id, siteSitze.id],
+              },
+            },
+          })
+        ),
+        'BadRequest',
+        'separator'
+      );
+
+      expect(
+        (
+          await core.destinations.read({
+            projectId: siteProjectId,
+            id: websiteId,
+          })
+        ).mapping
+      ).toEqual(before.mapping);
+    });
+
     it('fills a field by matching the options of one field', async function () {
       await withMapping(
         mappingOf({
@@ -951,6 +983,50 @@ describe('a Mapping with an editor’s options', function () {
   });
 
   describe('a stored Mapping that leaves out what it says', function () {
+    it('is refused for fields put together without their separator', async function () {
+      const website = await core.destinations.read({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+      // Written as a second website of the same theme, so nothing of it was
+      // ever parsed
+      const id = uuid();
+      await Fs.outputJson(core.util.pathTo.destinationFile(siteProjectId, id), {
+        objectType: 'destination',
+        id,
+        coreVersion: website.coreVersion,
+        created: website.created,
+        updated: null,
+        name: 'without-separator.example',
+        kind: 'website',
+        contract: website.contract,
+        mapping: {
+          collections: {
+            [themePosts.id]: {
+              from: { collectionId: articles.id, where: [] },
+              fields: {
+                [themeTeaser.id]: {
+                  fill: 'combined',
+                  fieldDefinitionIds: [siteHeadline.id, siteSitze.id],
+                },
+              },
+            },
+          },
+        },
+        waiting: null,
+        createdFromTheme: { collectionIds: [], componentIds: [] },
+      });
+      onTestFinished(async function () {
+        await Fs.remove(core.util.pathTo.destination(siteProjectId, id));
+      });
+
+      await expectCoreError(
+        core.destinations.read({ projectId: siteProjectId, id }),
+        'Internal',
+        'separator'
+      );
+    });
+
     it('is refused when it is read, rather than read with a default', async function () {
       const website = await core.destinations.read({
         projectId: siteProjectId,

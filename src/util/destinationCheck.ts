@@ -780,7 +780,10 @@ function sourceValueOf(props: {
         ? undefined
         : props.entry.values[props.sourceFields[0].slug];
     case 'combined':
-      return combinedValueOf(props);
+      return combinedValueOf({
+        ...props,
+        separator: props.fieldMapping.separator,
+      });
     case 'options':
       return matchedValueOf({ ...props, matches: props.fieldMapping.options });
   }
@@ -796,17 +799,15 @@ function combinedValueOf(props: {
   sourceFields: readonly FieldDefinition[];
   entry: EntryFile;
   languages: ProjectLanguages;
-  fieldMapping: FieldMapping;
+  separator: string;
 }): Value {
-  const separator =
-    props.fieldMapping.fill === 'combined' ? props.fieldMapping.separator : ' ';
   const content: Partial<Record<SupportedLanguage, string | null>> = {};
   for (const language of props.languages) {
     const parts = props.sourceFields.flatMap((field) => {
       const text = textOf(props.entry.values[field.slug], language);
       return text === undefined ? [] : [text];
     });
-    content[language] = parts.length === 0 ? null : parts.join(separator);
+    content[language] = parts.length === 0 ? null : parts.join(props.separator);
   }
   return { objectType: 'value', valueType: 'string', content };
 }

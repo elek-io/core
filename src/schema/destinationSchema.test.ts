@@ -130,17 +130,24 @@ describe('fieldMappingSchema', function () {
     ).toEqual(false);
   });
 
-  it('joins two fields or more, with a space between them by default', function () {
+  it('joins two fields or more by the separator it names', function () {
     expect(
       fieldMappingSchema.parse({
         fill: 'combined',
         fieldDefinitionIds: [ids.headline, ids.title],
+        separator: ' - ',
       })
     ).toEqual({
       fill: 'combined',
       fieldDefinitionIds: [ids.headline, ids.title],
-      separator: ' ',
+      separator: ' - ',
     });
+    expect(
+      fieldMappingSchema.safeParse({
+        fill: 'combined',
+        fieldDefinitionIds: [ids.headline, ids.title],
+      }).success
+    ).toEqual(false);
     expect(
       fieldMappingSchema.safeParse({
         fill: 'combined',

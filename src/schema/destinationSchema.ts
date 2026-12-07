@@ -79,7 +79,7 @@ export const fieldMappingSchema = z.discriminatedUnion('fill', [
   z.object({
     fill: z.literal('combined'),
     fieldDefinitionIds: z.array(uuidSchema).min(2),
-    separator: z.string().max(16).default(' '),
+    separator: z.string().max(16),
     language: mappingLanguagesSchema.optional(),
   }),
   z.object({

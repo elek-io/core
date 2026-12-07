@@ -66,7 +66,7 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 - `read()`, `update()`, `delete()`, `list()` and `count()` complete the set, the calls and shapes `core.collections` has. An update replaces the Mapping, renames the website, or both, and never changes the version in use.
 - `read()` takes a `commitHash` to read a website as it was then, `history()` lists the commits that wrote it, and `isDestination()` says whether an object is one. A `destination.json` and a `contract.json` an older Core wrote both migrate, with every other file of a Project.
 - A name another Destination already carries throws `Conflict`, a `kind` Core does not know `BadRequest`, and every refusal happens before anything is written.
-- A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves only `separator` and a `language` order to Core.
+- A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves only a `language` order to Core.
 
 **`check()` and `checkAll()` say what a website cannot take**, one Entry or every Entry of every mapped Collection, as an array that is empty when it fits.
 
