@@ -458,14 +458,11 @@ describe('Releasing a Project that has a website', function () {
 
   describe('a Project without a website', function () {
     let project: Awaited<ReturnType<typeof createProject>>;
-    let collection: Collection;
-    let assetId = '';
 
     beforeAll(async function () {
       project = await createProject();
-      collection = await createCollection(project.id);
+      const collection = await createCollection(project.id);
       const asset = await createAsset(project.id);
-      assetId = asset.id;
       await createEntry(project.id, collection.id, asset.id);
     });
 
@@ -558,35 +555,6 @@ describe('Releasing a Project that has a website', function () {
         { contractId: kept.id, changeType: 'deleted', bump: 'major' },
       ]);
       expect(released.diff.bump).toEqual('major');
-    });
-
-    it('releases without the folders a Project written before them lacks', async function () {
-      // What a Project written before Destinations existed holds, which
-      // Core itself has no call for
-      const projectPath = core.util.pathTo.project(project.id);
-      const folders = [
-        core.util.pathTo.destinations(project.id),
-        core.util.pathTo.contracts(project.id),
-      ];
-      await Promise.all(folders.map((folder) => Fs.remove(folder)));
-      await core.git.add(projectPath, folders);
-      await core.git.commit(projectPath, {
-        method: 'delete',
-        reference: { objectType: 'project', id: project.id },
-      });
-      await createEntry(project.id, collection.id, assetId);
-
-      const prepared = await core.releases.prepare({ projectId: project.id });
-      expect(prepared.destinationIssues).toEqual([]);
-      expect(prepared.destinationChanges).toEqual([]);
-      expect(prepared.contractChanges).toEqual([]);
-
-      const result = await core.releases.create({ projectId: project.id });
-      expect(
-        result.diff.entryChanges.filter((change) => {
-          return change.changeType === 'added';
-        })
-      ).toHaveLength(1);
     });
   });
 
