@@ -1,7 +1,11 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { contractSchema, CONTRACT_FILE_NAME } from '../schema/index.js';
+import {
+  contractSchema,
+  CONTRACT_FILE_NAME,
+  exportContractSchema,
+} from '../schema/index.js';
 import core, { CoreError, uuid, type Collection } from '../test/setup.js';
 import {
   createCollection,
@@ -69,12 +73,20 @@ describe('exportContractAction', function () {
     expect((await written(fresh)).name).toEqual('@acme/fresh-site');
   });
 
-  it('keeps the name and the version of the Contract already there', async function () {
+  it('keeps the name of the Contract already there', async function () {
     await exportImpliedRerun();
 
     const contract = await written();
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.0.0');
+  });
+
+  it('takes the version from every run, never from the file', function () {
+    // A Project never rewrites the copy of a version it keeps, so a changed
+    // Contract under the version already there would never reach it
+    expect(
+      exportContractSchema.safeParse({ project: projectId, outDir }).success
+    ).toEqual(false);
   });
 
   it('follows the Project when it is run again', async function () {
@@ -127,11 +139,9 @@ describe('exportContractAction', function () {
     });
   });
 
-  it('needs both a name and a version on a first run', async function () {
+  it('needs a name on a first run', async function () {
     const first = Path.join(core.options.dataDir, 'first-theme');
 
-    // The option the command registers, not `--version`, which answers with
-    // the CLI's own version and writes nothing
     await expectCoreError(
       exportContractAction({
         project: projectId,
@@ -139,16 +149,7 @@ describe('exportContractAction', function () {
         version: '1.0.0',
       }),
       'BadRequest',
-      'Pass --name and --contract-version.'
-    );
-    await expectCoreError(
-      exportContractAction({
-        project: projectId,
-        outDir: first,
-        name: '@acme/first-site',
-      }),
-      'BadRequest',
-      'Pass --name and --contract-version.'
+      'Pass --name.'
     );
 
     expect(await Fs.pathExists(Path.join(first, CONTRACT_FILE_NAME))).toEqual(
@@ -166,6 +167,7 @@ describe('exportContractAction', function () {
     const error = await exportContractAction({
       project: projectId,
       outDir: foreign,
+      version: '1.0.0',
     }).then(
       () => undefined,
       (caught: unknown) => caught
@@ -173,10 +175,10 @@ describe('exportContractAction', function () {
 
     expect(error).toBeInstanceOf(CoreError);
     expect(error instanceof CoreError && error.message).toContain(
-      'carries no Contract name and version to keep'
+      'carries no Contract name and version.'
     );
-    // Passing the two options does not get past this, because the file is
-    // read before they are, so the message does not offer them
+    // Passing a name does not get past this, because the file is read
+    // before it is, so the message does not offer one
     expect(error instanceof CoreError && error.message).not.toContain('--name');
     expect(
       await Fs.readFile(Path.join(foreign, CONTRACT_FILE_NAME), 'utf8')
@@ -189,7 +191,7 @@ describe('exportContractAction', function () {
         version: '1.0.0',
       }),
       'BadRequest',
-      'carries no Contract name and version to keep'
+      'carries no Contract name and version.'
     );
   });
 
@@ -245,6 +247,10 @@ describe('exportContractAction', function () {
 
   /** A rerun the way the command runs it with neither option given */
   async function exportImpliedRerun() {
-    await exportContractAction({ project: projectId, outDir });
+    await exportContractAction({
+      project: projectId,
+      outDir,
+      version: '1.0.0',
+    });
   }
 });

@@ -130,7 +130,11 @@ export const exportContractSchema = z.object({
    * first run has none of
    */
   name: contractNameSchema.optional(),
-  version: versionSchema.optional(),
+  /**
+   * Given on every run, because a Project never rewrites the copy of a
+   * version it keeps, so a changed Contract is a new version
+   */
+  version: versionSchema,
 });
 export type ExportContractProps = z.infer<typeof exportContractSchema>;
 

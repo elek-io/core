@@ -246,6 +246,7 @@ const issues = await core.destinations.checkAll({
 - The Mapping is read against the Collections the Project holds now. An entry of it naming a Collection or field definition that is gone fills nothing, so it is reported rather than taken as mapped, which is what a Project changing under a Mapping leaves behind.
 - A field the Mapping fills in a way that cannot work is reported once as `does_not_fit` and left out of every Entry's check, so one wrong row of a Mapping is one issue rather than one per Entry.
 - Values are read the way the Mapping fills them and against the Contract's own field definitions. An Entry reference is moved onto the Contract's Collection ids through the Mapping first, and one pointing into a Collection of the Project that fills nothing is refused, whatever the Contract's field allows.
+- A reference lands in the Collection of the Contract whose conditions take the Entry it points at, where one Collection of the Project fills several. One the website takes into no Collection the field allows, or into more than one, is refused as `constraint_violation`, rather than landing in whichever the Mapping lists first.
 - An Entry the website does not take raises nothing of its own, and neither does an optional field of the Contract nothing fills.
 - A `dynamic` field is checked by the Components its items name, their count and whether one is there at all, never inside an item, because no Mapping maps a Component's own fields yet. A Value holding something other than Component items is refused, required or not.
 

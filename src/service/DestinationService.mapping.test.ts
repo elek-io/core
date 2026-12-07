@@ -903,6 +903,159 @@ describe('a Mapping with an editor’s options', function () {
     });
   });
 
+  describe('where a reference lands', function () {
+    /**
+     * The Contract's posts and an archive of the same shape, both of which
+     * the related field allows, so a reference to an article lands in
+     * whichever of the two takes it
+     */
+    function withArchive(): { archived: Contract; archiveId: string } {
+      const archived = structuredClone(contract);
+      archived.name = '@acme/archive-site';
+      const posts = archived.collections.find(({ id }) => id === themePosts.id);
+      if (posts === undefined) {
+        throw new Error('The Contract holds no posts');
+      }
+      const archive = structuredClone(posts);
+      archive.id = uuid();
+      archive.slug = { singular: 'archived', plural: 'archive' };
+      for (const collection of [posts, archive]) {
+        for (const field of collection.fieldDefinitions) {
+          if ('ofCollections' in field) {
+            field.ofCollections = [posts.id, archive.id];
+          }
+        }
+      }
+      archived.collections.push(archive);
+      return { archived, archiveId: archive.id };
+    }
+
+    /** The posts take what is for sale and the archive what is sold */
+    function splitBy(archiveId: string): Mapping {
+      const fields: Mapping['collections'][string]['fields'] = {
+        [themeTitle.id]: { fill: 'field', fieldDefinitionId: siteHeadline.id },
+        [themeRelated.id]: {
+          fill: 'field',
+          fieldDefinitionId: siteSeeAlso.id,
+        },
+      };
+      return {
+        collections: {
+          [themePosts.id]: {
+            from: {
+              collectionId: articles.id,
+              where: [{ fieldDefinitionId: siteZustand.id, equals: ['frei'] }],
+            },
+            fields,
+          },
+          [archiveId]: {
+            from: {
+              collectionId: articles.id,
+              where: [
+                { fieldDefinitionId: siteZustand.id, equals: ['verkauft'] },
+              ],
+            },
+            fields,
+          },
+        },
+      };
+    }
+
+    it('lands in the Collection whose conditions take the Entry it points at', async function () {
+      const { archived, archiveId } = withArchive();
+      const { website } = await createWebsite({
+        projectId: siteProjectId,
+        name: `archive-${uuid()}.example`,
+        contract: archived,
+      });
+      await core.destinations.update({
+        projectId: siteProjectId,
+        id: website.id,
+        mapping: splitBy(archiveId),
+      });
+
+      // Golf is for sale and points at Polo, which is sold
+      const values = await core.destinations.values({
+        projectId: siteProjectId,
+        id: website.id,
+        contractCollectionId: themePosts.id,
+        entryId: golf,
+      });
+      expect(values['related']).toEqual(references(archiveId, [polo]));
+      const issues = await core.destinations.check({
+        projectId: siteProjectId,
+        id: website.id,
+        collectionId: articles.id,
+        entryId: golf,
+      });
+      expect(
+        issues.filter(
+          (issue) => issue.contractFieldDefinitionId === themeRelated.id
+        )
+      ).toEqual([]);
+    });
+
+    it('names a reference no Collection the field allows takes', async function () {
+      // The posts take what is for sale, and the Single Entry of contact
+      // details takes what is sold, which the related field does not allow
+      await withMapping({
+        collections: {
+          [themePosts.id]: {
+            from: {
+              collectionId: articles.id,
+              where: [{ fieldDefinitionId: siteZustand.id, equals: ['frei'] }],
+            },
+            fields: {
+              [themeTitle.id]: {
+                fill: 'field',
+                fieldDefinitionId: siteHeadline.id,
+              },
+              [themeRelated.id]: {
+                fill: 'field',
+                fieldDefinitionId: siteSeeAlso.id,
+              },
+            },
+          },
+          [themeContacts.id]: {
+            from: {
+              collectionId: articles.id,
+              where: [
+                { fieldDefinitionId: siteZustand.id, equals: ['verkauft'] },
+              ],
+            },
+            fields: {
+              [themePhone.id]: {
+                fill: 'field',
+                fieldDefinitionId: siteHeadline.id,
+              },
+            },
+          },
+        },
+      });
+
+      const issues = await core.destinations.checkAll({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+      expect(
+        issues.filter(
+          (issue) => issue.contractFieldDefinitionId === themeRelated.id
+        )
+      ).toMatchObject([
+        {
+          issue: 'constraint_violation',
+          entryId: golf,
+          message: `The field "related" points at the Entry "${polo}" of the Collection "${articles.id}" of the Project, which the website takes into no Collection of the Contract the field allows`,
+        },
+        {
+          issue: 'constraint_violation',
+          entryId: golf,
+          language: 'de',
+        },
+      ]);
+    });
+  });
+
   describe('checking a Mapping before it is saved', function () {
     it('says why an option, a field and a missing field do not fit', async function () {
       const saved = await withMapping(

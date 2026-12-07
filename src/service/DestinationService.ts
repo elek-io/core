@@ -72,7 +72,7 @@ import {
 } from '../util/contractCreate.js';
 import {
   contractValuesOf,
-  entryIdsNotTaken,
+  entryTakers,
   entryIssuesOf,
   mappingByMatchingIds,
   mappingForVersion,
@@ -549,7 +549,7 @@ export class DestinationService
             collection,
             entry,
             languages,
-            entryIdsNotTaken: await this.readEntryIdsNotTaken({
+            entryTakers: await this.readEntryTakers({
               projectId: validatedProps.projectId,
               mapping,
               collections,
@@ -939,6 +939,12 @@ export class DestinationService
           collection,
           entry,
           languages: await this.readProjectLanguages(validatedProps.projectId),
+          entryTakers: await this.readEntryTakers({
+            projectId: validatedProps.projectId,
+            mapping,
+            collections: await this.readCollections(validatedProps.projectId),
+            among: entryReferencesOf(entry),
+          }),
         });
       }
     );
@@ -1328,7 +1334,7 @@ export class DestinationService
       collections,
       languages,
     });
-    const notTaken = await this.readEntryIdsNotTaken({
+    const takers = await this.readEntryTakers({
       projectId,
       mapping: through.mapping,
       collections,
@@ -1364,7 +1370,7 @@ export class DestinationService
             collection,
             entry,
             languages,
-            entryIdsNotTaken: notTaken,
+            entryTakers: takers,
           })
         );
       }
@@ -1631,22 +1637,22 @@ export class DestinationService
   }
 
   /**
-   * The Entries of the Project the website does not take, by id, among the
-   * ones named or every Entry of the Collections it takes a part of.
+   * Which Collections of the Contract take each Entry of the Project, by id,
+   * among the ones named or every Entry of the Collections it takes a part of.
    *
    * Reads the Entry files of a Collection the Mapping reads through a
-   * condition and weighs them with `entryIdsNotTaken`, which a site's build
-   * reads through as well. An Entry that is gone is left out, which a
-   * reference pointing at it is reported for elsewhere.
+   * condition and weighs them with `entryTakers`, which a site's build reads
+   * through as well. An Entry that is gone is left out, which a reference
+   * pointing at it is reported for elsewhere.
    */
-  private async readEntryIdsNotTaken(props: {
+  private async readEntryTakers(props: {
     projectId: Uuid;
     mapping: Mapping;
     collections: readonly CollectionFile[];
     among?: ReadonlyArray<{ collectionId: Uuid; id: Uuid }>;
-  }): Promise<Set<Uuid>> {
+  }): Promise<Map<Uuid, Uuid[]>> {
     const byId = new Map(props.collections.map((one) => [one.id, one]));
-    return entryIdsNotTaken({
+    return entryTakers({
       mapping: props.mapping,
       read: async (collectionId) => {
         const collection = byId.get(collectionId);

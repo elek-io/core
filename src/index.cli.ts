@@ -133,16 +133,16 @@ program
     'The name of the Contract, such as "@acme/dealer-site". Kept from the Contract already in the directory when left out, which the first run has none of.'
   )
   // Not `--version`, which the program's own version option answers first
-  .option(
+  .requiredOption(
     '--contract-version <version>',
-    'The version of the Contract, such as "1.2.0". Kept from the Contract already in the directory when left out, which the first run has none of.'
+    'The version of the Contract, such as "1.2.0", on every run, because a Project never rewrites a version it keeps.'
   )
   .action(async (outDir, options) => {
     const { contractVersion, ...rest } = options;
     const props = exportContractSchema.parse({
       outDir,
       ...rest,
-      ...(contractVersion === undefined ? {} : { version: contractVersion }),
+      version: contractVersion,
     });
 
     await exportContractAction(props);

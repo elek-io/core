@@ -19,7 +19,7 @@ import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
   contractValuesOf,
-  entryIdsNotTaken,
+  entryTakers,
   entryIssuesOf,
   isValueIssue,
   mappingIssuesOf,
@@ -540,16 +540,16 @@ export function elekEntriesLoader<const T extends ElekConfig>(
   };
 
   /**
-   * The Entries of the Project the website does not take, by id, read
-   * through Core's own calls and weighed by `entryIdsNotTaken`, which Core's
-   * own check reads through as well. So the build and the check name the
-   * same Entries.
+   * Which Collections of the Contract take each Entry of the Project, read
+   * through Core's own calls and weighed by `entryTakers`, which Core's own
+   * check reads through as well. So the build and the check name the same
+   * Entries, and land a reference in the same Collection.
    */
-  const readEntryIdsNotTaken = async (
+  const readEntryTakers = async (
     core: ReturnType<typeof getCore>,
     through: NonNullable<EntriesPlan['through']>
-  ): Promise<Set<string>> => {
-    return entryIdsNotTaken({
+  ): Promise<Map<string, string[]>> => {
+    return entryTakers({
       mapping: through.destination.mapping,
       read: async (sourceId) => {
         const collection = await core.collections
@@ -592,7 +592,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     source: CollectionFile | undefined,
     entries: readonly Entry[],
     languages: ProjectLanguages,
-    notTaken: ReadonlySet<string>
+    takers: ReadonlyMap<string, readonly string[]>
   ): void => {
     const mine = (issue: DestinationIssue): boolean => {
       return issue.contractCollectionId === through.collection.id;
@@ -614,7 +614,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
             collection: source,
             entry,
             languages,
-            entryIdsNotTaken: notTaken,
+            entryTakers: takers,
           }).filter(mine)
         );
       }
@@ -761,14 +761,10 @@ export function elekEntriesLoader<const T extends ElekConfig>(
 
     // Before anything is stored, so a site never goes live with half a
     // Collection the website cannot take
-    if (through !== undefined) {
-      assertFits(
-        through,
-        source,
-        entries,
-        plan.languages,
-        await readEntryIdsNotTaken(core, through)
-      );
+    const takers =
+      through === undefined ? undefined : await readEntryTakers(core, through);
+    if (through !== undefined && takers !== undefined) {
+      assertFits(through, source, entries, plan.languages, takers);
     }
 
     // A Single Entry holds one Entry, which the site reads without knowing
@@ -798,6 +794,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
               collection: source,
               entry,
               languages: plan.languages,
+              ...(takers === undefined ? {} : { entryTakers: takers }),
             }),
         componentsContext,
         entry.id

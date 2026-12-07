@@ -13,9 +13,10 @@ import { getCore } from './util.js';
  * a theme states what it needs without anyone writing the file by hand.
  *
  * Run it again after the Project changed and the Contract follows, keeping
- * the name and the version the file already carries unless new ones are
- * given. The first run has no file to read them from, so it needs both.
- * Throws on failure, the binary entry presents the error.
+ * the name the file already carries unless a new one is given. Every run
+ * names the version, because a Project never rewrites a version it keeps.
+ * The first run has no file to take the name from, so it needs one. Throws
+ * on failure, the binary entry presents the error.
  */
 export const exportContractAction = async ({
   project,
@@ -29,17 +30,16 @@ export const exportContractAction = async ({
   const previous = await readPrevious(filePath);
 
   const resolvedName = name ?? previous?.name;
-  const resolvedVersion = version ?? previous?.version;
-  if (resolvedName === undefined || resolvedVersion === undefined) {
+  if (resolvedName === undefined) {
     throw CoreError.badRequest(
-      `No ${CONTRACT_FILE_NAME} at "${filePath}" to take a name and a version from, so both have to be given. Pass --name and --contract-version.`
+      `No ${CONTRACT_FILE_NAME} at "${filePath}" to take a name from, so it has to be given. Pass --name.`
     );
   }
 
   const contract = await core.contracts.export({
     projectId: project,
     name: resolvedName,
-    version: resolvedVersion,
+    version,
   });
 
   await Fs.ensureDir(resolvedOutDir);
@@ -62,8 +62,8 @@ export const exportContractAction = async ({
 
 /**
  * The Contract already at the path, or undefined when there is none, so a
- * rerun keeps the name and the version. A file that is no Contract throws,
- * rather than being overwritten on the strength of a typo in the path.
+ * rerun keeps the name. A file that is no Contract throws, rather than being
+ * overwritten on the strength of a typo in the path.
  */
 async function readPrevious(
   filePath: string
@@ -76,7 +76,7 @@ async function readPrevious(
     .safeParse(await Fs.readJson(filePath).catch(() => undefined));
   if (parsed.success === false) {
     throw CoreError.badRequest(
-      `The file at "${filePath}" carries no Contract name and version to keep. Move it aside and run this again, which writes a Contract of its own.`
+      `The file at "${filePath}" carries no Contract name and version. Move it aside and run this again, which writes a Contract of its own.`
     );
   }
   return parsed.data;

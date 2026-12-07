@@ -584,7 +584,7 @@ describe('CLI', function () {
     ).toContain(collection.id);
   });
 
-  it('should keep the name and the version on a second export:contract run', async function () {
+  it('should keep the name on a second export:contract run, and refuse one without --contract-version', async function () {
     const themeDir = out('contract-theme-again');
     const args = [
       cliBinary,
@@ -604,13 +604,19 @@ describe('CLI', function () {
         '2.3.4',
       ],
     });
-    await execCommand({ command: 'node', args });
+    await expect(execCommand({ command: 'node', args })).rejects.toThrow(
+      '--contract-version'
+    );
+    await execCommand({
+      command: 'node',
+      args: [...args, '--contract-version', '2.3.5'],
+    });
 
     const contract = JSON.parse(
       await fs.readFile(Path.join(themeDir, 'elek.contract.json'), 'utf-8')
     );
     expect(contract.name).toEqual('@acme/dealer-site');
-    expect(contract.version).toEqual('2.3.4');
+    expect(contract.version).toEqual('2.3.5');
   });
 
   it('should add a website via the website:add command', async function () {

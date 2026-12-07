@@ -8,7 +8,7 @@
 elek export:contract --project <id> --name @acme/dealer-site --contract-version 1.0.0
 ```
 
-It writes `elek.contract.json` into the directory you name, which defaults to the current one, so it lands in the theme's own repository next to the code it describes. Run it again after the Project changed and the Contract follows, keeping the name and the version the file already carries unless you pass new ones. The first run has no file to read them from and needs both. The option is `--contract-version`, because `--version` answers with the CLI's own version.
+It writes `elek.contract.json` into the directory you name, which defaults to the current one, so it lands in the theme's own repository next to the code it describes. Run it again after the Project changed and the Contract follows, keeping the name the file already carries unless you pass a new one. The first run has no file to read it from and needs `--name`. `--contract-version` is required on every run, because a Project never rewrites the copy of a version it keeps, so a changed Contract is a new version. The option is `--contract-version`, because `--version` answers with the CLI's own version.
 
 - A field definition pointing at a Collection or Component the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 - A Contract carries the Collections and Components whole: their names, slugs and descriptions, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
@@ -82,6 +82,7 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 - The last two name both sides, the Contract's field and the Project's own `collectionId`, `fieldDefinitionId` and `fieldSlug`, so an app can open the Entry at the field that raised it. They are spelled like the issues a field definition change raises, so an app words both the same way.
 - The Mapping is read against the Collections the Project holds now, so an entry of it naming a Collection or a field definition that is gone is reported rather than taken as mapped. That is what a Project changing under a Mapping leaves behind.
 - Values are read against the Contract's own field definitions, with every Entry reference moved onto the Contract's Collection ids through the Mapping first, so one pointing into a Collection of the Project that fills nothing is refused, whatever the Contract's field allows.
+- A reference lands in the Collection of the Contract whose conditions take the Entry it points at. One the website takes into no Collection the field allows, or into more than one, is refused.
 - A `dynamic` field is checked by the Components its items name, their count and whether one is there at all, never inside an item. A Value holding something other than Component items is refused, required or not.
 
 **A Project without a website is unchanged.** Neither file gets a migration step. A new Project adds an empty `contracts/` and `destinations/` folder beside `collections/` and `components/`. An older Project needs an empty `contracts/` and `destinations/` folder, each with a `.gitkeep`, committed on `draft`. See `docs/destinations.md`.

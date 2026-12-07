@@ -290,27 +290,28 @@ export function mappingIssuesOf(props: {
 }
 
 /**
- * The conditions each Collection of the Project is read through, one list
- * per Collection of the Contract it fills, so its keys are the Collections
- * whose Entries a caller has to read to tell which ones the website takes.
+ * A Collection of the Contract that one Collection of the Project fills, and
+ * the conditions it takes an Entry of it on, an empty list taking every one
+ */
+export interface ConditionedFill {
+  contractCollectionId: Uuid;
+  where: EntryCondition[];
+}
+
+/**
+ * The Collections of the Contract each Collection of the Project fills, with
+ * their conditions, so its keys are the Collections whose Entries a caller
+ * reads to tell which Collection of the Contract takes each of them.
  *
- * A Collection one entry of the Mapping reads without a condition is left
- * out, because the website then takes every Entry of it whatever the other
- * entries ask for.
+ * A Collection every entry of the Mapping reads without a condition is left
+ * out, because each of its Entries then goes everywhere it is read.
  */
 export function conditionsBySource(
   mapping: Mapping
-): Map<Uuid, EntryCondition[][]> {
-  const bySource = new Map<Uuid, EntryCondition[][]>();
-  for (const collectionMapping of Object.values(mapping.collections)) {
-    const source = collectionMapping.from.collectionId;
-    bySource.set(source, [
-      ...(bySource.get(source) ?? []),
-      collectionMapping.from.where,
-    ]);
-  }
-  for (const [source, lists] of bySource) {
-    if (lists.some((where) => where.length === 0)) {
+): Map<Uuid, ConditionedFill[]> {
+  const bySource = fillsBySource(mapping);
+  for (const [source, fills] of bySource) {
+    if (fills.every(({ where }) => where.length === 0)) {
       bySource.delete(source);
     }
   }
@@ -318,38 +319,55 @@ export function conditionsBySource(
 }
 
 /**
- * The Entries of the Project the website does not take, by id, over every
- * Collection its Mapping reads through a condition, so an Entry pointing at
- * one of them is named rather than left pointing at nothing.
+ * Which Collections of the Contract take each Entry of the Project, by the
+ * Entry's id, over every Collection its Mapping reads through a condition.
+ * An Entry none takes is one the website does not take, and a reference to
+ * an Entry lands in the one Collection the field allows that takes it.
  *
  * `read` answers with one such Collection and the Entries of it to weigh,
  * or null for a Collection that is not there. That is what lets the service
  * read the files and a site's build read through Core's own calls, with one
  * rule about which Entries a website takes.
  */
-export async function entryIdsNotTaken(props: {
+export async function entryTakers(props: {
   mapping: Mapping;
   read: (collectionId: Uuid) => Promise<{
     collection: CollectionFile;
     entries: readonly EntryFile[];
   } | null>;
-}): Promise<Set<Uuid>> {
-  const notTaken = new Set<Uuid>();
-  for (const [sourceId, lists] of conditionsBySource(props.mapping)) {
+}): Promise<Map<Uuid, Uuid[]>> {
+  const takers = new Map<Uuid, Uuid[]>();
+  for (const [sourceId, fills] of conditionsBySource(props.mapping)) {
     const source = await props.read(sourceId);
     if (source === null) {
       continue;
     }
     for (const entry of source.entries) {
-      const isTaken = lists.some((where) => {
+      const taking = fills.filter(({ where }) => {
         return takesEntry({ where, collection: source.collection, entry });
       });
-      if (isTaken === false) {
-        notTaken.add(entry.id);
-      }
+      takers.set(
+        entry.id,
+        taking.map(({ contractCollectionId }) => contractCollectionId)
+      );
     }
   }
-  return notTaken;
+  return takers;
+}
+
+/** Every Collection of the Contract each Collection of the Project fills */
+function fillsBySource(mapping: Mapping): Map<Uuid, ConditionedFill[]> {
+  const bySource = new Map<Uuid, ConditionedFill[]>();
+  for (const [contractCollectionId, collectionMapping] of Object.entries(
+    mapping.collections
+  )) {
+    const source = collectionMapping.from.collectionId;
+    bySource.set(source, [
+      ...(bySource.get(source) ?? []),
+      { contractCollectionId, where: collectionMapping.from.where },
+    ]);
+  }
+  return bySource;
 }
 
 /**
@@ -406,8 +424,8 @@ export function entryIssuesOf(props: {
   collection: CollectionFile;
   entry: EntryFile;
   languages: ProjectLanguages;
-  /** The Entries of the Project the website does not take, by id */
-  entryIdsNotTaken?: ReadonlySet<Uuid>;
+  /** Which Collections of the Contract take each Entry, as `entryTakers` reads it */
+  entryTakers?: ReadonlyMap<Uuid, readonly Uuid[]>;
 }): DestinationValueIssue[] {
   const issues: DestinationValueIssue[] = [];
   const projectFields = new Map(
@@ -471,6 +489,9 @@ export function entryIssuesOf(props: {
       collectionId: Uuid;
       language: string;
     }> = [];
+    const referencesUnplaced: Array<
+      UnplacedReference & { field: FieldDefinition }
+    > = [];
 
     for (const contractField of contractFields) {
       const fieldMapping = collectionMapping.fields[contractField.id];
@@ -490,6 +511,7 @@ export function entryIssuesOf(props: {
         entry: props.entry,
         languages: props.languages,
         contractCollectionsOf,
+        entryTakers: props.entryTakers,
       });
       if (filled.value !== undefined) {
         values[contractField.slug] = filled.value;
@@ -498,9 +520,12 @@ export function entryIssuesOf(props: {
         unfilledReferences.push({ field: contractField, collectionId });
       }
       for (const reference of filled.references) {
-        if (props.entryIdsNotTaken?.has(reference.entryId) === true) {
+        if (props.entryTakers?.get(reference.entryId)?.length === 0) {
           referencesNotTaken.push({ field: contractField, ...reference });
         }
+      }
+      for (const unplaced of filled.unplaced) {
+        referencesUnplaced.push({ field: contractField, ...unplaced });
       }
     }
 
@@ -537,6 +562,24 @@ export function entryIssuesOf(props: {
         field,
         'constraint_violation',
         `The field "${field.slug}" points at an Entry of the Collection "${collectionId}" of the Project, which fills no Collection of the Contract`
+      );
+    }
+
+    // Where the reference lands is the Collection of the Contract taking its
+    // Entry, so one taken into none the field allows, or into several, is
+    // named rather than landing wherever the Mapping happens to list first
+    for (const {
+      field,
+      entryId,
+      collectionId,
+      language,
+      landsIn,
+    } of referencesUnplaced) {
+      place(
+        field,
+        'constraint_violation',
+        `The field "${field.slug}" points at the Entry "${entryId}" of the Collection "${collectionId}" of the Project, which the website takes into ${landingOf(landsIn)}`,
+        props.languages.find((supported) => supported === language)
       );
     }
 
@@ -623,6 +666,8 @@ export function contractValuesOf(props: {
   collection: CollectionFile;
   entry: EntryFile;
   languages: ProjectLanguages;
+  /** Which Collections of the Contract take each Entry, as `entryTakers` reads it */
+  entryTakers?: ReadonlyMap<Uuid, readonly Uuid[]>;
 }): Record<string, Value> {
   const contractCollection = props.contract.collections.find(({ id }) => {
     return id === props.contractCollectionId;
@@ -658,6 +703,7 @@ export function contractValuesOf(props: {
             entry: props.entry,
             languages: props.languages,
             contractCollectionsOf,
+            entryTakers: props.entryTakers,
           }).value;
     values[contractField.slug] =
       filled ?? emptyValueOf(contractField, props.languages);
@@ -710,6 +756,30 @@ interface FilledField {
     collectionId: Uuid;
     language: string;
   }>;
+  /** The references whose Entry lands in no one Collection the field allows */
+  unplaced: UnplacedReference[];
+}
+
+/**
+ * A reference whose Entry the website takes into no Collection of the
+ * Contract the field allows, or into more than one, `landsIn` naming those
+ */
+interface UnplacedReference {
+  entryId: Uuid;
+  collectionId: Uuid;
+  language: string;
+  landsIn: Uuid[];
+}
+
+/** The Collections of the Contract a reference could land in, in words */
+function landingOf(landsIn: readonly Uuid[]): string {
+  const named = landsIn.map((id) => `"${id}"`);
+  const last = named.pop();
+  if (last === undefined) {
+    return 'no Collection of the Contract the field allows';
+  }
+  const all = named.length === 1 ? 'both' : 'all';
+  return `the Collections ${named.join(', ')} and ${last} of the Contract, ${all} of which the field allows`;
 }
 
 /** The field definitions of the Project one field mapping reads */
@@ -737,7 +807,8 @@ function filledFieldOf(props: {
   projectFields: ReadonlyMap<Uuid, FieldDefinition>;
   entry: EntryFile;
   languages: ProjectLanguages;
-  contractCollectionsOf: ReadonlyMap<Uuid, Uuid[]>;
+  contractCollectionsOf: ReadonlyMap<Uuid, ConditionedFill[]>;
+  entryTakers: ReadonlyMap<Uuid, readonly Uuid[]> | undefined;
 }): FilledField {
   const sourceIds = sourceFieldIdsOf(props.fieldMapping);
   const sourceFields = sourceIds.flatMap((id) => {
@@ -747,22 +818,18 @@ function filledFieldOf(props: {
   // A row one of whose sources is gone fills nothing, rather than what is
   // left of it, which the Mapping's check reports as unfilled
   if (sourceFields.length < sourceIds.length) {
-    return { value: undefined, unfilled: [], references: [] };
+    return { value: undefined, unfilled: [], references: [], unplaced: [] };
   }
   const source = sourceValueOf({ ...props, sourceFields });
   if (source === undefined) {
-    return { value: undefined, unfilled: [], references: [] };
+    return { value: undefined, unfilled: [], references: [], unplaced: [] };
   }
-  const moved = onContractCollections(
+  return onContractCollections(
     source,
     props.contractField,
-    props.contractCollectionsOf
+    props.contractCollectionsOf,
+    props.entryTakers
   );
-  return {
-    value: moved.value,
-    unfilled: moved.unfilled,
-    references: moved.references,
-  };
 }
 
 /** The Value a field mapping reads from one Entry */
@@ -1123,9 +1190,10 @@ function referencedCollectionIdsOf(field: FieldDefinition): Uuid[] {
 }
 
 /**
- * The Collections of the Contract each Collection of the Project fills. A
- * Mapping may fill two Collections of the Contract from one of the Project,
- * so a reference into it is deliverable as either of them.
+ * The Collections of the Contract each Collection of the Project fills, with
+ * their conditions. A Mapping may fill two Collections of the Contract from
+ * one of the Project, so a reference into it lands in the one taking its
+ * Entry.
  *
  * A key the Contract does not hold fills nothing, so it is left out rather
  * than becoming a Collection a reference could be moved onto.
@@ -1133,54 +1201,45 @@ function referencedCollectionIdsOf(field: FieldDefinition): Uuid[] {
 function contractCollectionsBySource(
   mapping: Mapping,
   contract: Contract
-): Map<Uuid, Uuid[]> {
+): Map<Uuid, ConditionedFill[]> {
   const held = new Set(contract.collections.map(({ id }) => id));
-  const bySource = new Map<Uuid, Uuid[]>();
-  for (const [contractCollectionId, collectionMapping] of Object.entries(
-    mapping.collections
-  )) {
-    if (held.has(contractCollectionId) === false) {
-      continue;
+  const bySource = new Map<Uuid, ConditionedFill[]>();
+  for (const [source, fills] of fillsBySource(mapping)) {
+    const kept = fills.filter(({ contractCollectionId }) => {
+      return held.has(contractCollectionId);
+    });
+    if (kept.length > 0) {
+      bySource.set(source, kept);
     }
-    const source = collectionMapping.from.collectionId;
-    bySource.set(source, [
-      ...(bySource.get(source) ?? []),
-      contractCollectionId,
-    ]);
   }
   return bySource;
 }
 
 /**
  * The Value with every Entry reference moved onto the Collection of the
- * Contract its own Collection fills, so the Contract's own `ofCollections`
- * can be read against it, the Collections of the Project it points at that
- * fill nothing, and the Entries it points at as the Project names them.
+ * Contract that takes its Entry, so the Contract's own `ofCollections` can be
+ * read against it, and what it points at as the Project names it.
  *
- * Where two Collections of the Contract are filled from one of the Project,
- * the reference becomes the one its field allows. A reference that fills
- * nothing is named in `unfilled` and takes a Collection the field allows, so
- * the issue reported for it is the one these words can explain.
+ * Every Collection of the Contract its Entry's Collection fills without a
+ * condition takes it, and `takers` says which conditioned ones do. A
+ * reference taken into no Collection the field allows, or into several, is
+ * named in `unplaced`, and one into a Collection filling nothing in
+ * `unfilled`. Each takes a Collection the field allows, so the issue
+ * reported for it is the one these words can explain.
  */
 function onContractCollections(
   value: Value,
   field: FieldDefinition,
-  contractCollectionsOf: ReadonlyMap<Uuid, Uuid[]>
-): {
-  value: Value;
-  unfilled: Uuid[];
-  references: Array<{ entryId: Uuid; collectionId: Uuid; language: string }>;
-} {
+  contractCollectionsOf: ReadonlyMap<Uuid, ConditionedFill[]>,
+  takers: ReadonlyMap<Uuid, readonly Uuid[]> | undefined
+): FilledField {
   if (value.valueType !== 'reference') {
-    return { value, unfilled: [], references: [] };
+    return { value, unfilled: [], references: [], unplaced: [] };
   }
   const allowed = 'ofCollections' in field ? field.ofCollections : [];
   const unfilled: Uuid[] = [];
-  const references: Array<{
-    entryId: Uuid;
-    collectionId: Uuid;
-    language: string;
-  }> = [];
+  const unplaced: UnplacedReference[] = [];
+  const references: FilledField['references'] = [];
   const content = Object.fromEntries(
     Object.entries(value.content).map(([language, entries]) => [
       language,
@@ -1194,20 +1253,51 @@ function onContractCollections(
           language,
         });
         const targets = contractCollectionsOf.get(reference.collectionId) ?? [];
-        const onContract =
-          targets.find((id) => allowed.includes(id)) ?? targets[0];
-        if (onContract === undefined) {
+        const targetIds = targets.map(({ contractCollectionId }) => {
+          return contractCollectionId;
+        });
+        if (targets.length === 0) {
           unfilled.push(reference.collectionId);
           const substitute = allowed[0];
           return substitute === undefined
             ? reference
             : { ...reference, collectionId: substitute };
         }
-        return { ...reference, collectionId: onContract };
+        const taking = (
+          takers?.get(reference.id) ??
+          targets
+            .filter(({ where }) => where.length === 0)
+            .map(({ contractCollectionId }) => contractCollectionId)
+        ).filter((id) => targetIds.includes(id));
+        const landsIn =
+          allowed.length === 0
+            ? taking
+            : taking.filter((id) => allowed.includes(id));
+        const [only] = landsIn;
+        if (landsIn.length === 1 && only !== undefined) {
+          return { ...reference, collectionId: only };
+        }
+        // An Entry the website takes nowhere is named as not taken instead
+        if (taking.length > 0) {
+          unplaced.push({
+            entryId: reference.id,
+            collectionId: reference.collectionId,
+            language,
+            landsIn,
+          });
+        }
+        const substitute =
+          landsIn[0] ??
+          targetIds.find((id) => allowed.includes(id)) ??
+          allowed[0] ??
+          targetIds[0];
+        return substitute === undefined
+          ? reference
+          : { ...reference, collectionId: substitute };
       }),
     ])
   );
-  return { value: { ...value, content }, unfilled, references };
+  return { value: { ...value, content }, unfilled, references, unplaced };
 }
 
 /**

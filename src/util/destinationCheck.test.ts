@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   CollectionFile,
   ComponentFile,
@@ -12,6 +12,7 @@ import type {
 } from '../schema/index.js';
 import {
   conditionsBySource,
+  entryTakers,
   contractValuesOf,
   entryIssuesOf,
   isValueIssue,
@@ -536,6 +537,137 @@ describe('entryIssuesOf, references through the Mapping', function () {
         languages,
       })
     ).toEqual([]);
+  });
+
+  describe('two Collections of the Contract filled from one through conditions', function () {
+    const both = collection(ids.cars, [entryField([ids.dealers, ids.gallery])]);
+    const dealersOnly = collection(ids.cars, [entryField([ids.dealers])]);
+    const status = { fieldDefinitionId: ids.titleField, equals: ['frei'] };
+
+    /** The Contract's cars point at dealers and gallery, both filled from elsewhere */
+    function sharedMapping(): Mapping {
+      const mapping = mappingOf({
+        [ids.cars]: { from: ids.cars, fields: [ids.dealerField] },
+        [ids.dealers]: { from: ids.elsewhere, fields: [] },
+        [ids.gallery]: { from: ids.elsewhere, fields: [] },
+      });
+      const dealers = mapping.collections[ids.dealers];
+      if (dealers !== undefined) {
+        dealers.from.where = [status];
+      }
+      return mapping;
+    }
+
+    function contractWith(pointing: CollectionFile): Contract {
+      return contractOf({
+        collections: [
+          pointing,
+          collection(ids.dealers, []),
+          collection(ids.gallery, []),
+        ],
+      });
+    }
+
+    it('lands a reference in the Collection whose conditions take its Entry', function () {
+      const values = contractValuesOf({
+        contract: contractWith(both),
+        mapping: sharedMapping(),
+        contractCollectionId: ids.cars,
+        collection: projectCars,
+        entry: entryOf({ dealer: referenceTo(ids.elsewhere) }),
+        languages,
+        entryTakers: new Map([[ids.other, [ids.gallery]]]),
+      });
+
+      expect(values['dealer']).toEqual(referenceTo(ids.gallery));
+    });
+
+    it('names a reference no Collection the field allows takes', function () {
+      const issues = entryIssuesOf({
+        destinationId: ids.destination,
+        contract: contractWith(dealersOnly),
+        mapping: sharedMapping(),
+        collection: projectCars,
+        entry: entryOf({ dealer: referenceTo(ids.elsewhere) }),
+        languages,
+        entryTakers: new Map([[ids.other, [ids.gallery]]]),
+      });
+
+      expect(issues).toMatchObject([
+        {
+          issue: 'constraint_violation',
+          contractFieldDefinitionId: ids.dealerField,
+          entryId: ids.entry,
+          language: 'en',
+          message: `The field "dealer" points at the Entry "${ids.other}" of the Collection "${ids.elsewhere}" of the Project, which the website takes into no Collection of the Contract the field allows`,
+        },
+      ]);
+    });
+
+    it('names a reference more than one Collection the field allows takes', function () {
+      const issues = entryIssuesOf({
+        destinationId: ids.destination,
+        contract: contractWith(both),
+        mapping: sharedMapping(),
+        collection: projectCars,
+        entry: entryOf({ dealer: referenceTo(ids.elsewhere) }),
+        languages,
+        entryTakers: new Map([[ids.other, [ids.dealers, ids.gallery]]]),
+      });
+
+      expect(issues).toMatchObject([
+        {
+          issue: 'constraint_violation',
+          contractFieldDefinitionId: ids.dealerField,
+          message: `The field "dealer" points at the Entry "${ids.other}" of the Collection "${ids.elsewhere}" of the Project, which the website takes into the Collections "${ids.dealers}" and "${ids.gallery}" of the Contract, both of which the field allows`,
+        },
+      ]);
+    });
+
+    it('names a reference two Collections without conditions both take', function () {
+      const mapping = mappingOf({
+        [ids.cars]: { from: ids.cars, fields: [ids.dealerField] },
+        [ids.dealers]: { from: ids.elsewhere, fields: [] },
+        [ids.gallery]: { from: ids.elsewhere, fields: [] },
+      });
+
+      expect(
+        entryIssuesOf({
+          destinationId: ids.destination,
+          contract: contractWith(both),
+          mapping,
+          collection: projectCars,
+          entry: entryOf({ dealer: referenceTo(ids.elsewhere) }),
+          languages,
+        })
+      ).toMatchObject([{ issue: 'constraint_violation' }]);
+    });
+
+    it('reads which Collections take each Entry of a source a condition reads', async function () {
+      const frei = { ...entryOf({ title: stringValue({ en: 'frei' }) }) };
+      const sold = {
+        ...entryOf({ title: stringValue({ en: 'verkauft' }) }),
+        id: ids.other,
+      };
+      const read = vi.fn(() =>
+        Promise.resolve({
+          collection: collection(ids.elsewhere, [
+            textFieldOf(ids.titleField, 'title'),
+          ]),
+          entries: [frei, sold],
+        })
+      );
+
+      const takers = await entryTakers({ mapping: sharedMapping(), read });
+
+      expect(read).toHaveBeenCalledWith(ids.elsewhere);
+      expect(takers).toEqual(
+        new Map([
+          [ids.entry, [ids.dealers, ids.gallery]],
+          [ids.other, [ids.gallery]],
+        ])
+      );
+    });
   });
 
   it('says nothing about an Entry whose Collection fills nothing', function () {
@@ -1748,9 +1880,14 @@ describe('which Entries a website takes', function () {
           },
         },
       })
-    ).toEqual(new Map([[ids.cars, [forSale]]]));
+    ).toEqual(
+      new Map([
+        [ids.cars, [{ contractCollectionId: ids.cars, where: forSale }]],
+      ])
+    );
     // One Collection of the Contract reading it without a condition takes
-    // every Entry of it, so nothing has to be read
+    // every Entry of it, while the other still decides where a reference
+    // to one lands, so it is read all the same
     expect(
       conditionsBySource({
         collections: {
@@ -1759,6 +1896,28 @@ describe('which Entries a website takes', function () {
             fields: {},
           },
           [ids.dealers]: {
+            from: { collectionId: ids.cars, where: [] },
+            fields: {},
+          },
+        },
+      })
+    ).toEqual(
+      new Map([
+        [
+          ids.cars,
+          [
+            { contractCollectionId: ids.cars, where: forSale },
+            { contractCollectionId: ids.dealers, where: [] },
+          ],
+        ],
+      ])
+    );
+    // Without any condition every Entry goes everywhere it is read, so
+    // nothing has to be read
+    expect(
+      conditionsBySource({
+        collections: {
+          [ids.cars]: {
             from: { collectionId: ids.cars, where: [] },
             fields: {},
           },
@@ -1818,7 +1977,7 @@ describe('which Entries a website takes', function () {
         },
       }),
       languages,
-      entryIdsNotTaken: new Set([ids.other]),
+      entryTakers: new Map([[ids.other, []]]),
     });
 
     expect(issues).toMatchObject([
@@ -1875,7 +2034,7 @@ describe('which Entries a website takes', function () {
         },
       }),
       languages: ['en', 'de'],
-      entryIdsNotTaken: new Set([ids.other]),
+      entryTakers: new Map([[ids.other, []]]),
     });
 
     // The German Value is the one to open, and the English one raises
