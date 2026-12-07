@@ -35,11 +35,9 @@ const collectionFileShapeSchema = baseFileSchema.extend({
    * Whether the Collection is limited to one Entry, a Single Entry, which is
    * what one-off content such as contact details is kept in.
    *
-   * Set when the Collection is created and never changed afterwards. It
-   * defaults to false, so a Collection written before Single Entries existed
-   * reads as the list it is.
+   * Set when the Collection is created and never changed afterwards.
    */
-  isSingleEntry: z.boolean().default(false),
+  isSingleEntry: z.boolean(),
   fieldDefinitions: z
     .array(fieldDefinitionOrGroupSchema)
     .superRefine(fieldDefinitionSlugUniquenessSuperRefinement)

@@ -1,6 +1,6 @@
 import Fs from 'fs-extra';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import core, { uuid, type Value } from '../test/setup.js';
+import core, { uuid } from '../test/setup.js';
 import {
   createAsset,
   createCollection,
@@ -18,17 +18,6 @@ import {
  * the Collection is created and never again.
  */
 describe('A Collection limited to one Entry', function () {
-  /** The one Value an Entry of `writeOlderCollection` holds. */
-  function titleValues(title: string): Record<string, Value> {
-    return {
-      title: {
-        objectType: 'value',
-        valueType: 'string',
-        content: { en: title, de: title },
-      },
-    };
-  }
-
   /**
    * Writes and commits a Collection folder the way a Core before Single
    * Entries wrote one: a `collection.json` with no `isSingleEntry` key at
@@ -144,6 +133,11 @@ describe('A Collection limited to one Entry', function () {
     const asset = await createAsset(project.id);
 
     expect(collection.isSingleEntry).toBe(false);
+    expect(
+      await Fs.readJson(
+        core.util.pathTo.collectionFile(project.id, collection.id)
+      )
+    ).toMatchObject({ isSingleEntry: false });
     await createEntry(project.id, collection.id, asset.id);
     await createEntry(project.id, collection.id, asset.id);
 
@@ -230,44 +224,15 @@ describe('A Collection limited to one Entry', function () {
     ).toEqual([{ id: single.id, isSingleEntry: true }]);
   });
 
-  it('reads a Collection written before Single Entries existed as the list it is', async function () {
+  it('refuses a collection.json that leaves isSingleEntry out', async function () {
     const project = await createProject();
     onTestFinished(project.destroy);
     const older = await writeOlderCollection(project.id);
 
-    const collection = await core.collections.read({
-      projectId: project.id,
-      id: older.id,
-    });
-    expect(collection.isSingleEntry).toBe(false);
-
-    // Reading it writes nothing, so the file is still the one the older
-    // Core left behind
-    const file: unknown = await Fs.readJson(older.filePath);
-    expect(file).not.toHaveProperty('isSingleEntry');
-
-    // And it takes as many Entries as it did before
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: older.id,
-      values: titleValues('First'),
-    });
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: older.id,
-      values: titleValues('Second'),
-    });
-    expect(
-      await core.entries.count({
-        projectId: project.id,
-        collectionId: older.id,
-      })
-    ).toBe(2);
-
-    // Upgrading the Project, which is what opening one an older Core wrote
-    // does, writes the Collection back as the list it is
-    await core.projects.upgrade({ id: project.id, force: true });
-    const upgraded: unknown = await Fs.readJson(older.filePath);
-    expect(upgraded).toMatchObject({ isSingleEntry: false });
+    await expectCoreError(
+      core.collections.read({ projectId: project.id, id: older.id }),
+      'Internal',
+      'isSingleEntry'
+    );
   });
 });

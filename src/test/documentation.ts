@@ -1531,6 +1531,43 @@ export const rules: Rule[] = [
     },
   },
   {
+    id: 'layout/schema-defaults',
+    summary:
+      'no schema calls `.default()`, but the CLI options in src/schema/cliSchema.ts',
+    files: () =>
+      productionSourceFiles().filter(
+        (file) => file !== 'src/schema/cliSchema.ts'
+      ),
+    check: (file, content) => {
+      const source = ts.createSourceFile(
+        file,
+        content,
+        ts.ScriptTarget.Latest,
+        true
+      );
+      const violations: Violation[] = [];
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === 'default'
+        ) {
+          violations.push({
+            file,
+            line:
+              source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+              1,
+            message:
+              '.default() fills a value nobody wrote, require the key or make it .optional() and write the value in the service',
+          });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return violations;
+    },
+  },
+  {
     id: 'jsdoc/documented-export',
     summary: 'every exported function, class and public member carries a block',
     files: productionSourceFiles,

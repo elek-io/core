@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**A Collection can be limited to one Entry, a Single Entry, which is where one-off content such as contact details or the logo belongs.** Pass `isSingleEntry: true` to `core.collections.create()`. Left out, the Collection holds a list, and so does every Collection created before this option, whose `collection.json` carries no `isSingleEntry` and needs no migration.
+**A Collection can be limited to one Entry, a Single Entry, which is where one-off content such as contact details or the logo belongs.** Pass `isSingleEntry: true` to `core.collections.create()`. Left out, the Collection holds a list. Every `collection.json` a Core before this release wrote needs `"isSingleEntry": false` added by hand, or reading it throws.
 
 ```typescript
 const contactDetails = await core.collections.create({

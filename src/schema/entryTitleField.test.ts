@@ -158,6 +158,7 @@ function makeCollectionFile(
     slug: { singular: 'product', plural: 'products' },
     description: { en: 'The products' },
     icon: 'home',
+    isSingleEntry: false,
     entryTitleFieldDefinitionId,
     fieldDefinitions,
   };
