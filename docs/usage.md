@@ -441,7 +441,7 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 - `disposeStepNames` holds the words Core itself uses for each step, so what you show a person reads like Core's own log record.
 - A stalled step leaves a `warn` record naming it in the log file, except the logger, whose own stream has ended by the time Core knows.
 - A stalled step is given up on rather than undone. `api` and `relay` stop accepting, which releases their port, and then wait for the connections still open. `api` first waits for a start still in progress, so one given up on there closes its listener only once that start finishes.
-- A stalled `logger` means winston never confirmed its flush, so a record still in a transport's buffer never reaches the log file.
+- A stalled `logger` means winston did not confirm its flush within its 5,000ms, so the last records may not have reached the log file when `dispose()` resolved.
 - So read a step in `stalledSteps` as something to report rather than to retry.
 
 `loggerStall` says what that close never got through, because no record of Core's own can name it. It is `null` when the logger closed.

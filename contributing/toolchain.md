@@ -20,20 +20,23 @@ Four of the five are already VoidZero projects. That happened one decision at a 
 
 Cost is not the question. Vite+ is MIT licensed and free. VoidZero [dropped the planned paid tier](https://voidzero.dev/posts/announcing-vite-plus) in October 2025 and has since joined Cloudflare. The reasons below are all technical.
 
-### It would move the toolchain backwards and take the pins
+### It takes the pins and sets the cadence
 
-`vite-plus` depends on its tools with exact pins, not ranges. As of 1.8.0:
+`vite-plus` depends on its tools with exact pins, not ranges. As of 1.9.0:
 
 | Tool              | Pinned by vite-plus | Available standalone |
 | ----------------- | ------------------- | -------------------- |
-| `oxlint`          | `=1.94.0`           | 1.95.0               |
-| `oxfmt`           | `=0.79.0`           | 0.80.0               |
-| `vitest`          | `5.1.1`             | 5.1.2                |
-| `oxlint-tsgolint` | not a dependency    | 7.0.2008             |
+| `oxlint`          | `=1.96.0`           | 1.96.0               |
+| `oxfmt`           | `=0.81.0`           | 0.81.0               |
+| `vitest`          | `5.1.2`             | 5.1.2                |
+| `oxlint-tsgolint` | not a dependency    | 7.0.2009             |
 
-Adopting it today downgrades oxlint, oxfmt and vitest, and which tool the downgrade lands on moves with every release on either side. It also stopped pinning `oxlint-tsgolint`, which 1.5.1 held at `=7.0.2005`, so the type-aware half of `pnpm lint` would be Core's own install either way.
+This release pins the newest release of each tool, so adopting it today downgrades nothing. That is a property of the release rather than of the arrangement:
 
-More importantly it hands the upgrade cadence of the whole toolchain to vite-plus releases. Core pins every dependency exactly and records why each range was chosen, which is the point of [`peer-dependencies.md`](./peer-dependencies.md). Putting a wrapper between Core and those versions gives that up for nothing.
+- 1.8.0 held `oxlint` at `=1.94.0`, `oxfmt` at `=0.79.0` and `vitest` at `5.1.1` while 1.95.0, 0.80.0 and 5.1.2 were out. Which tool a downgrade lands on moves with every release on either side.
+- It stopped pinning `oxlint-tsgolint` at all, which 1.5.1 held at `=7.0.2005`, so the type-aware half of `pnpm lint` would be Core's own install either way.
+
+What stays either way is that it hands the upgrade cadence of the whole toolchain to vite-plus releases. Core pins every dependency exactly and records why each range was chosen, which is the point of [`peer-dependencies.md`](./peer-dependencies.md). Putting a wrapper between Core and those versions gives that up for nothing.
 
 ### It wants the package manager and the Node runtime
 
@@ -57,7 +60,7 @@ For dependency work, `pnpm outdated`, `pnpm dedupe` and `pnpm why` already cover
 
 ### Verdict
 
-No. Adopting Vite+ would regress a tool version, surrender pin control, and wrap a pnpm configuration that has to keep working, in exchange for monorepo and application features Core has no use for.
+No. Adopting Vite+ would surrender pin control, and wrap a pnpm configuration that has to keep working, in exchange for monorepo and application features Core has no use for.
 
 The individual tools are the right unit of adoption, and Core already takes them that way. Re-check that if Core ever becomes a workspace with the Desktop or Cloud packages beside it, because that is the shape Vite+ is built for.
 
@@ -78,7 +81,7 @@ On defaults it wanted to rewrite 202 files. After `--migrate=prettier` that fell
 +  | AssetMimeMismatchIssue;
 ```
 
-So it was one prettier minor behind, measured on oxfmt 0.61.0. It is at 0.80.0 today and still before 1.0. Stable output is the entire value of a formatter, and a pre-1.0 one means repo-wide churn every time it converges or diverges. Formatting is also not slow enough to be worth risk. Re-check at 1.0, and specifically re-run the `--migrate=prettier` measurement above.
+So it was one prettier minor behind, measured on oxfmt 0.61.0. It is at 0.81.0 today and still before 1.0. Stable output is the entire value of a formatter, and a pre-1.0 one means repo-wide churn every time it converges or diverges. Formatting is also not slow enough to be worth risk. Re-check at 1.0, and specifically re-run the `--migrate=prettier` measurement above.
 
 ### oxlint `--type-check` instead of `tsc --noEmit`
 
@@ -93,11 +96,11 @@ Coverage matches too, because [`tsconfig.json`](../tsconfig.json) is `include: [
 
 | Command                                       | Time |
 | --------------------------------------------- | ---- |
-| `tsc --noEmit`                                | 6.3s |
-| `oxlint` (lint only, what `pnpm lint` runs)   | 1.7s |
-| `oxlint --type-check` (lint plus diagnostics) | 2.4s |
+| `tsc --noEmit`                                | 6.2s |
+| `oxlint` (lint only, what `pnpm lint` runs)   | 1.6s |
+| `oxlint --type-check` (lint plus diagnostics) | 2.2s |
 
-That is roughly 8.0s of `lint` plus `check-types` down to 2.4s, measured on oxlint 1.95.0 and typescript 6.0.3, where both report the same 0 errors over `src`.
+That is roughly 7.8s of `lint` plus `check-types` down to 2.2s, measured on oxlint 1.96.0 and typescript 6.0.3, where both report the same 0 errors over `src`. The three numbers are a property of the machine as much as of the pins, and what the comparison rests on is the order they come in.
 
 It was turned down over one word, which is gone:
 

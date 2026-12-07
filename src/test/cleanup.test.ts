@@ -1,4 +1,5 @@
 import Fs from 'fs-extra';
+import NodeFs from 'node:fs';
 import Os from 'node:os';
 import Path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,11 @@ import { LogService } from '../service/LogService.js';
 import { GitCredentialRelay } from '../util/gitCredentialRelay.js';
 import { uuid } from '../util/shared.js';
 import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
-import { cleanupTimeoutMs, hungTeardownMs } from './budgets.js';
+import {
+  cleanupTimeoutMs,
+  hungTeardownMs,
+  slowestLogDrainMs,
+} from './budgets.js';
 import sharedCore from './setup.js';
 import { removeTree } from './sweep.js';
 import { cleanUpTmpCore } from './util.js';
@@ -157,6 +162,22 @@ async function readRecords(dir: string): Promise<LogRecord[]> {
     .map((line) => logRecordSchema.parse(line));
 }
 
+/**
+ * Holds every write a file stream makes back for the slowest drain of a log
+ * record measured, so a record reaches its file well after the stream took
+ * it, which is what a slow runner does to the last ones. Restored with the
+ * other mocks once the test is done.
+ */
+function holdBackFileWrites(): void {
+  const { write, writev } = NodeFs;
+  vi.spyOn(NodeFs, 'write').mockImplementation((...args) => {
+    setTimeout(() => write(...args), slowestLogDrainMs);
+  });
+  vi.spyOn(NodeFs, 'writev').mockImplementation((...args) => {
+    setTimeout(() => writev(...args), slowestLogDrainMs);
+  });
+}
+
 describe('a step of dispose that never finishes', function () {
   it('names the local API, and leaves a record saying so', async function () {
     const dataDir = tmpDataDir();
@@ -191,6 +212,7 @@ describe('a step of dispose that never finishes', function () {
     vi.spyOn(GitCredentialRelay.prototype, 'close').mockReturnValue(
       neverFinishes()
     );
+    holdBackFileWrites();
 
     const disposing = stalling.dispose();
     expect(

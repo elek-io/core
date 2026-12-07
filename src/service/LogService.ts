@@ -454,6 +454,17 @@ export class LogService {
         format.json({ deterministic: false })
       ),
     });
+    // The transport is done with a record once it handed it to its file
+    // stream, so its `finish`, and winston's with it, would come while the
+    // stream is still writing the last ones. winston's own file transport
+    // holds its `finish` until its stream finished, and this one is given
+    // the same wait, so a close that finished within its bound has had the
+    // stream write everything it took. It goes once winston-daily-rotate-file
+    // gives its transport a `_final` of its own, which this assignment would
+    // otherwise replace unseen
+    rotatingFile._final = (callback) => {
+      rotatingFile.logStream.end(() => callback());
+    };
 
     const consoleTransport = new transports.Console({
       format: format.combine(

@@ -19,6 +19,7 @@
     "SuppressedError": "readonly"
   },
   "ignorePatterns": [
+    "node_modules/",
     "coverage/",
     "dist/",
     ".elek.io/",
