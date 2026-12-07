@@ -34,6 +34,16 @@ import { cleanUpTmpCore } from './util.js';
  */
 const log = { level: 'info' } as const;
 
+/**
+ * By when a step Core gave up on has to have been given up on.
+ *
+ * The bound itself plus the margin the suite's own cleanup measurement
+ * carries, because what is read here is the give-up rather than a wait for
+ * something hung. `hungTeardownMs` is three times the bound, so a bound that
+ * regressed to twice it would pass that.
+ */
+const gaveUpByMs = TEARDOWN_BOUND_MS + cleanupTimeoutMs;
+
 /** A never settling promise, standing in for a handle nothing releases. */
 function neverFinishes(): Promise<never> {
   return new Promise<never>(() => {});
@@ -55,22 +65,27 @@ function tmpDataDir(): string {
 }
 
 /**
- * A Core whose rotating log file never emits `finish`, which is what winston
- * waits for on every transport before it emits its own.
+ * A Core one of whose log transports never emits `finish`, which is what
+ * winston waits for on every transport before it emits its own, and the
+ * rotating file it writes through, which is where an `fs` error arrives.
  *
- * The transport is ended for real once the test is done, so removing the
+ * A stuck file is ended for real once the test is done, so removing the
  * data directory cannot meet a file another handle still holds.
  */
-function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
+function coreWithAStuckTransport(
+  dataDir: string,
+  stuck: 'file' | 'console'
+): { core: ElekIoCore; rotatingFile: DailyRotateFile } {
   const createTransports = LogService.createTransports.bind(LogService);
   let rotatingFile: DailyRotateFile | undefined;
   vi.spyOn(LogService, 'createTransports').mockImplementation(
     (options, pathTo) => {
       const built = createTransports(options, pathTo);
       rotatingFile = built.rotatingFile;
-      vi.spyOn(built.rotatingFile, 'end').mockImplementation(
-        () => built.rotatingFile
-      );
+      const transport = built.transportsByPart.get(stuck);
+      if (transport !== undefined) {
+        vi.spyOn(transport, 'end').mockImplementation(() => transport);
+      }
       return built;
     }
   );
@@ -79,7 +94,7 @@ function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
     const file = rotatingFile;
     await finishesWithin(
       new Promise<void>((resolve) => {
-        if (file === undefined) {
+        if (file === undefined || stuck !== 'file') {
           resolve();
           return;
         }
@@ -90,7 +105,39 @@ function coreWithAStuckLogFile(dataDir: string): ElekIoCore {
     );
   });
 
-  return new ElekIoCore({ dataDir, log });
+  const core = new ElekIoCore({ dataDir, log });
+  if (rotatingFile === undefined) {
+    throw new Error('the Core built no rotating log file to hand back');
+  }
+
+  return { core, rotatingFile };
+}
+
+/**
+ * Raises an error on the log file, the way a failed rotation does, and waits
+ * for the end that error causes.
+ *
+ * Node unpipes a transport that raised and winston bubbles the error onto a
+ * logger carrying no listener of its own, so the emit throws, once Core has
+ * recorded what it was. What is left is a part that ended long before the
+ * close, which is the ordinary shape of a failed rotation.
+ */
+function raiseAndAwaitTheFilesEnd(
+  transport: DailyRotateFile
+): Promise<boolean> {
+  const ended = new Promise<void>((resolve) => {
+    transport.once('finish', () => resolve());
+  });
+  try {
+    transport.emit(
+      'error',
+      Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+    );
+  } catch {
+    // What the logger rethrew, which is not what any of this asserts
+  }
+
+  return finishesWithin(ended, hungTeardownMs);
 }
 
 /** The records of a Core's log directory, in the order they were written. */
@@ -163,22 +210,31 @@ describe('a step of dispose that never finishes', function () {
     expect(messages).toContain('Disposing elek.io Core');
   });
 
-  it('names the logger, which no record of its own can name', async function () {
+  it('names the logger and the part of its close that never finished', async function () {
     const dataDir = tmpDataDir();
     // Other test files share this worker process, so the counts below are
     // read as deltas rather than as absolutes
     const uncaught = process.listenerCount('uncaughtException');
     const unhandled = process.listenerCount('unhandledRejection');
-    const stalling = coreWithAStuckLogFile(dataDir);
+    const { core: stalling } = coreWithAStuckTransport(dataDir, 'file');
 
     const disposing = stalling.dispose();
     expect(
       await finishesWithin(disposing, hungTeardownMs),
       'dispose() did not resolve, so nothing bounded the step'
     ).toBe(true);
-    expect((await disposing).stalledSteps).toEqual(['logger']);
-    // The same bounded promise every later caller of close() gets back
-    expect(await stalling.logger.close()).toBe(false);
+    // No record of its own can name this, so what dispose() hands back is
+    // the only place a host reads it
+    expect(await disposing).toEqual({
+      stalledSteps: ['logger'],
+      loggerStall: { waitingFor: ['file', 'logger'], errors: [] },
+    });
+    // The same bounded result every later caller of close() gets back
+    expect(await stalling.logger.close()).toEqual({
+      isFinished: false,
+      waitingFor: ['file', 'logger'],
+      errors: [],
+    });
     // close() unhandles before it ends the stream, so a flush nobody waits
     // for any more still hands the process-level handlers back
     expect([
@@ -188,8 +244,30 @@ describe('a step of dispose that never finishes', function () {
     // A host disposing on quit and again on a signal waits for nothing the
     // first call already gave up on
     const startedAt = Date.now();
-    expect(await stalling.dispose()).toEqual({ stalledSteps: ['logger'] });
+    expect((await stalling.dispose()).stalledSteps).toEqual(['logger']);
     expect(Date.now() - startedAt).toBeLessThan(TEARDOWN_BOUND_MS);
+  });
+
+  it('hands on every part and every error the close reported', async function () {
+    const dataDir = tmpDataDir();
+    // A rotation that failed while Core ran and a console nothing comes back
+    // from, which is a close given up on with an error behind it
+    const { core: stalling, rotatingFile } = coreWithAStuckTransport(
+      dataDir,
+      'console'
+    );
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
+
+    expect(await stalling.dispose()).toEqual({
+      stalledSteps: ['logger'],
+      // The log file ended on the unpipe its error caused, so what is named
+      // is the end nothing came back from rather than the part that raised
+      loggerStall: { waitingFor: ['console', 'logger'], errors: ['ENOSPC'] },
+    });
   });
 
   it('rejects when a step fails rather than reporting a stall', async function () {
@@ -202,7 +280,10 @@ describe('a step of dispose that never finishes', function () {
     await expect(failing.dispose()).rejects.toThrow('the port is gone');
 
     vi.restoreAllMocks();
-    expect(await failing.dispose()).toEqual({ stalledSteps: [] });
+    expect(await failing.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
   });
 });
 
@@ -288,18 +369,66 @@ describe("the cleanup of a test's Core", function () {
     expect(await Fs.pathExists(dataDir)).toBe(false);
   });
 
-  it('fails in seconds naming the logger', async function () {
+  it('fails in seconds naming the logger and what its close waited for', async function () {
     const dataDir = tmpDataDir();
-    const stalling = coreWithAStuckLogFile(dataDir);
+    const { core: stalling } = coreWithAStuckTransport(dataDir, 'file');
 
     const startedAt = Date.now();
-    await expect(
-      // The stuck transport still holds the log file, so the directory is
-      // left to the helper above, which ends the transport for real first
-      cleanUpTmpCore(stalling, dataDir, async () => {})
-    ).rejects.toThrow('gave up on: logger');
+    // The stuck transport still holds the log file, so the directory is
+    // left to the helper above, which ends the transport for real first
+    const failure = await cleanUpTmpCore(
+      stalling,
+      dataDir,
+      async () => {}
+    ).then(
+      () => 'the cleanup resolved, so nothing named the stalled step',
+      (error: unknown) => (error instanceof Error ? error.message : '')
+    );
 
-    expect(Date.now() - startedAt).toBeLessThan(hungTeardownMs);
+    expect(failure).toContain('gave up on: logger');
+    expect(failure).toContain(
+      'Closing the logger was waiting for: log file, logger.'
+    );
+    expect(
+      failure,
+      'Nothing here reads whether the close is still waiting, so the failure cannot say it is.'
+    ).not.toContain('still waiting');
+    expect(
+      Date.now() - startedAt,
+      'The cleanup has to fail at the bound Core gives a step, or it reports a bound that regressed as one that held.'
+    ).toBeLessThan(gaveUpByMs);
+  });
+
+  it('fails naming what the transports raised', async function () {
+    const dataDir = tmpDataDir();
+    const { core: stalling, rotatingFile } = coreWithAStuckTransport(
+      dataDir,
+      'console'
+    );
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
+    // The removal is not what this reads, so the directory is left to the
+    // helper above
+    const failure = await cleanUpTmpCore(
+      stalling,
+      dataDir,
+      async () => {}
+    ).then(
+      () => 'the cleanup resolved, so nothing named the stalled step',
+      (error: unknown) => (error instanceof Error ? error.message : '')
+    );
+
+    expect(failure).toContain('gave up on: logger');
+    expect(failure).toContain(
+      'Closing the logger was waiting for: console, logger.'
+    );
+    expect(
+      failure,
+      'A rotation that failed is the clue the record Core cannot write would have carried, so the failure has to name it.'
+    ).toContain('Its transports raised: ENOSPC.');
   });
 
   it('fails in seconds naming the data directory', async function () {
@@ -350,7 +479,10 @@ describe("the cleanup of a test's Core", function () {
     const held = new ElekIoCore({ dataDir, log });
     // Disposed first, so what the removal meets is the contention below
     // rather than whatever the steps before it cost on a slow runner
-    expect(await held.dispose()).toEqual({ stalledSteps: [] });
+    expect(await held.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
     // A file put back into the log directory stands in for whatever held the
     // one a cleanup on Windows could not remove, which was never recorded.
     // The window is a fraction of the bound, so retries are left inside it
@@ -377,7 +509,10 @@ describe("the cleanup of a test's Core", function () {
     const dataDir = tmpDataDir();
     const finishing = new ElekIoCore({ dataDir, log });
 
-    expect(await finishing.dispose()).toEqual({ stalledSteps: [] });
+    expect(await finishing.dispose()).toEqual({
+      stalledSteps: [],
+      loggerStall: null,
+    });
     await expect(cleanUpTmpCore(finishing, dataDir)).resolves.toBeUndefined();
     expect(await Fs.pathExists(dataDir)).toBe(false);
   });
