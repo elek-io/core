@@ -1230,6 +1230,75 @@ describe('a Mapping with an editor’s options', function () {
     });
   });
 
+  describe('a Mapping keyed by what its Contract does not hold', function () {
+    it('names every such row in one refusal, with the rows on the cause', async function () {
+      const saved = await core.destinations.read({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+      // A Collection and a field of the Project, where the Contract's belong
+      const mapping: Mapping = {
+        collections: {
+          ...mappingOf({
+            fields: {
+              [siteHeadline.id]: {
+                fill: 'field',
+                fieldDefinitionId: siteHeadline.id,
+              },
+            },
+          }).collections,
+          [articles.id]: {
+            from: { collectionId: articles.id, where: [] },
+            fields: {},
+          },
+        },
+      };
+      const rows = [
+        {
+          destinationId: websiteId,
+          version: saved.contract.version,
+          contractCollectionId: articles.id,
+        },
+        {
+          destinationId: websiteId,
+          version: saved.contract.version,
+          contractCollectionId: themePosts.id,
+          contractFieldDefinitionId: siteHeadline.id,
+        },
+      ];
+
+      for (const refused of [
+        () =>
+          core.destinations.update({
+            projectId: siteProjectId,
+            id: websiteId,
+            mapping,
+          }),
+        () =>
+          core.destinations.checkMapping({
+            projectId: siteProjectId,
+            id: websiteId,
+            mapping,
+          }),
+      ]) {
+        const error: unknown = await refused().then(
+          () => null,
+          (caught: unknown) => caught
+        );
+        expect(error).toMatchObject({ type: 'BadRequest' });
+        expect(error instanceof CoreError && error.cause).toEqual(rows);
+      }
+      expect(
+        (
+          await core.destinations.read({
+            projectId: siteProjectId,
+            id: websiteId,
+          })
+        ).mapping
+      ).toEqual(saved.mapping);
+    });
+  });
+
   describe('a stored Mapping that leaves out what it says', function () {
     it('is refused for fields put together without their separator', async function () {
       const website = await core.destinations.read({

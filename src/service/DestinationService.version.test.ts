@@ -6,6 +6,7 @@ import type {
   StringFieldDefinition,
 } from '../schema/index.js';
 import core, {
+  CoreError,
   flattenFieldDefinitions,
   uuid,
   type Collection,
@@ -431,6 +432,59 @@ describe('a theme that tagged a new version', function () {
         (await core.destinations.read({ projectId, id: website.id })).waiting
       ).toBeNull();
       expect(await isCommitted()).toBe(true);
+    });
+
+    it('names the rows of both Mappings their Contracts do not hold in one refusal', async function () {
+      const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+      const website = await websiteOn(theme, { version: '1.0.0' });
+      await core.destinations.keepVersion({
+        projectId,
+        id: website.id,
+        version: '2.0.0',
+      });
+      const foreignCollectionId = uuid();
+      const foreignFieldId = uuid();
+      const mapping = structuredClone(website.mapping);
+      mapping.collections[foreignCollectionId] = {
+        from: { collectionId: collection.id, where: [] },
+        fields: {},
+      };
+
+      const error: unknown = await core.destinations
+        .update({
+          projectId,
+          id: website.id,
+          mapping,
+          waitingMapping: mappingFilling(
+            website.mapping,
+            foreignFieldId,
+            textFieldId
+          ),
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
+
+      expect(error).toMatchObject({ type: 'BadRequest' });
+      expect(error instanceof CoreError && error.cause).toEqual([
+        {
+          destinationId: website.id,
+          version: '1.0.0',
+          contractCollectionId: foreignCollectionId,
+        },
+        {
+          destinationId: website.id,
+          version: '2.0.0',
+          contractCollectionId: collection.id,
+          contractFieldDefinitionId: foreignFieldId,
+        },
+      ]);
+      const saved = await core.destinations.read({ projectId, id: website.id });
+      expect([saved.mapping, saved.waiting?.mapping]).toEqual([
+        website.mapping,
+        website.mapping,
+      ]);
     });
 
     it('replaces the version that waits and keeps what was mapped for it', async function () {

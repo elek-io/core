@@ -128,7 +128,9 @@ A second website on the same address shares the Contract the Project already kee
 
 - The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from this Project gives. Nothing is guessed.
 - A name another Destination of the Project already carries throws `Conflict`.
-- `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold, with `BadRequest`.
+- `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps.
+  - It refuses a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold, with one `BadRequest` naming every such row of `mapping` and of `waitingMapping`.
+  - Each row is on the `cause` as `{ destinationId, version, contractCollectionId, contractFieldDefinitionId }`, the last left out for a Collection.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
 
 A Project with no website behaves exactly as one did before Destinations existed.
@@ -272,7 +274,7 @@ const values = await core.destinations.values({
 });
 ```
 
-- `checkMapping()` answers what the Mapping given leaves the Contract without, the first five issues of the table above, and reads no Entry. It saves nothing, and throws `BadRequest` for a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold.
+- `checkMapping()` answers what the Mapping given leaves the Contract without, the first five issues of the table above, and reads no Entry. It saves nothing, and throws `BadRequest` for a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold, with every such row on the `cause` the way `update()` carries them.
 - `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, which is the shape a site reads. Every way of filling a field is applied, whether or not the website takes that Entry.
 - A field of the Contract nothing fills is empty there rather than absent, so the shape is the Contract's whatever the Mapping holds.
 - Both take `isWaitingVersion: true` for the version that waits beside the one in use.

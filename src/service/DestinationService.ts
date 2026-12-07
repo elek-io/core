@@ -287,9 +287,9 @@ export class DestinationService
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
    * the `draft` branch and for a `waitingMapping` while no version waits,
    * `Conflict` on a name another Destination uses, `NotFound` for an unknown
-   * id, and `BadRequest` for a Mapping filling a Collection or a field its
-   * Contract does not hold. Whatever a Mapping leaves unfilled is saved, so an
-   * editor maps in steps, and `checkMapping()` says what is left.
+   * id, and one `BadRequest` naming every row of both Mappings its Contract
+   * does not hold, on the `cause`. What a Mapping leaves unfilled is saved,
+   * so an editor maps in steps, and `checkMapping()` says what is left.
    */
   public async update(props: UpdateDestinationProps): Promise<Destination> {
     this.assertNotReadOnly('update');
@@ -325,22 +325,23 @@ export class DestinationService
             `No version of its Contract waits beside the one Destination "${validatedProps.id}" uses, so there is no Mapping of a waiting version to replace`
           );
         }
-        if (validatedProps.mapping !== undefined) {
-          await this.assertMappingIsOfContract(
-            validatedProps.projectId,
-            previous,
-            validatedProps.mapping,
-            false
-          );
-        }
-        if (validatedProps.waitingMapping !== undefined) {
-          await this.assertMappingIsOfContract(
-            validatedProps.projectId,
-            previous,
-            validatedProps.waitingMapping,
-            true
-          );
-        }
+        await this.assertMappingsAreOfContract(
+          validatedProps.projectId,
+          previous,
+          [
+            ...(validatedProps.mapping === undefined
+              ? []
+              : [{ mapping: validatedProps.mapping, isWaitingVersion: false }]),
+            ...(validatedProps.waitingMapping === undefined
+              ? []
+              : [
+                  {
+                    mapping: validatedProps.waitingMapping,
+                    isWaitingVersion: true,
+                  },
+                ]),
+          ]
+        );
         const waiting =
           validatedProps.waitingMapping === undefined ||
           previous.waiting === null
@@ -847,9 +848,9 @@ export class DestinationService
    * saves it. No Entry is read.
    *
    * Empty when the Mapping fills every Collection and required field of the
-   * Contract from something that fits. Throws `BadRequest` for a Mapping
-   * filling a Collection or a field the Contract does not hold, and
-   * `PreconditionFailed` for `isWaitingVersion` while no version waits.
+   * Contract from something that fits. Throws `BadRequest` naming every row
+   * the Contract does not hold, on the `cause`, and `PreconditionFailed` for
+   * `isWaitingVersion` while no version waits.
    *
    * @see ../../docs/destinations.md
    */
@@ -866,11 +867,15 @@ export class DestinationService
           validatedProps.id,
           validatedProps.isWaitingVersion
         );
-        await this.assertMappingIsOfContract(
+        await this.assertMappingsAreOfContract(
           validatedProps.projectId,
           destination,
-          validatedProps.mapping,
-          validatedProps.isWaitingVersion === true
+          [
+            {
+              mapping: validatedProps.mapping,
+              isWaitingVersion: validatedProps.isWaitingVersion === true,
+            },
+          ]
         );
 
         return mappingIssuesOf({
@@ -1720,37 +1725,53 @@ export class DestinationService
   }
 
   /**
-   * Throws `BadRequest` naming the first Collection a Mapping fills that the
-   * Contract does not hold, or the first field one of its Collections does
-   * not hold, because such an entry fills nothing and no check reads it.
-   * What the Contract holds and the Mapping leaves out is saved as it is, so
-   * an editor maps in steps.
+   * Throws one `BadRequest` naming every row of the Mappings given that is
+   * keyed by a Collection the Contract at its version does not hold, or by a
+   * field that Collection does not hold, because such a row fills nothing and
+   * no check reads it. The rows are on the `cause` in the shape a sync's
+   * refusal carries. What the Contract holds and a Mapping leaves out is
+   * saved as it is, so an editor maps in steps.
    */
-  private async assertMappingIsOfContract(
+  private async assertMappingsAreOfContract(
     projectId: Uuid,
     destination: DestinationFile,
-    mapping: Mapping,
-    isWaitingVersion: boolean
+    mappings: Array<{ mapping: Mapping; isWaitingVersion: boolean }>
   ): Promise<void> {
-    const version = isWaitingVersion
-      ? destination.waiting?.version
-      : destination.contract.version;
-    if (version === undefined) {
+    const rows: Array<{
+      destinationId: Uuid;
+      version: string;
+      contractCollectionId: Uuid;
+      contractFieldDefinitionId?: Uuid;
+    }> = [];
+    for (const { mapping, isWaitingVersion } of mappings) {
+      const version = isWaitingVersion
+        ? destination.waiting?.version
+        : destination.contract.version;
+      if (version === undefined) {
+        continue;
+      }
+      const kept = await this.contractService.readVersion({
+        projectId,
+        id: destination.contract.id,
+        version,
+      });
+      for (const row of rowsNotOfContract(kept.contract, mapping)) {
+        rows.push({ destinationId: destination.id, version, ...row });
+      }
+    }
+    if (rows.length === 0) {
       return;
     }
-    const kept = await this.contractService.readVersion({
-      projectId,
-      id: destination.contract.id,
-      version,
+    const named = rows.map((row) => {
+      const field =
+        row.contractFieldDefinitionId === undefined
+          ? ''
+          : `the field "${row.contractFieldDefinitionId}" of `;
+      return `${field}the Collection "${row.contractCollectionId}" at version ${row.version}`;
     });
-    const [row] = rowsNotOfContract(kept.contract, mapping);
-    if (row === undefined) {
-      return;
-    }
     throw CoreError.badRequest(
-      row.contractFieldDefinitionId === undefined
-        ? `The Mapping fills the Collection "${row.contractCollectionId}", which the Contract at version ${version} does not hold. Key every Collection of a Mapping by the Contract's own Collection id.`
-        : `The Mapping fills the field "${row.contractFieldDefinitionId}" of the Collection "${row.contractCollectionId}", which the Contract at version ${version} does not hold there. Key every field of a Mapping by the Contract's own field definition id.`
+      `The Mapping of Destination "${destination.id}" fills what the Contract does not hold: ${named.join(', ')}. Key every Collection of a Mapping by the Contract's own Collection id, and every field by the Contract's own field definition id.`,
+      rows
     );
   }
 
