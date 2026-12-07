@@ -1581,41 +1581,40 @@ export class ProjectService
   }
 
   /**
-   * Walks every Project folder in the data directory and returns the
-   * in-memory migrated `ProjectFile` of each Project older than the installed
-   * Core. Writes nothing.
+   * Every Project in the data directory older than the installed Core, as
+   * the in-memory migrated `ProjectFile` an upgrade starts from, in the shape
+   * every list answers, never paged. Writes nothing.
    *
-   * A Project written by a newer Core is skew rather than outdated and is
-   * left out, and one whose file cannot be read or parsed is skipped silently
-   * rather than throwing.
+   * A Project whose version cannot be read, or which cannot be brought up to
+   * date, is named in `unreadable` with the error, so an app offers no
+   * upgrade it cannot run and says why. A Project a newer Core wrote is skew
+   * rather than outdated and stays out, which `list()` names instead.
    */
-  public async listOutdated(): Promise<ProjectFile[]> {
-    const projectReferences = await this.listReferences(
-      objectTypeSchema.enum.project
-    );
-
-    const results = await Promise.all(
-      projectReferences.map(async (reference) => {
-        try {
-          const json = await this.jsonFileService.unsafeRead(
-            this.pathTo.projectFile(reference.id)
-          );
-          const projectFile = migrateProjectSchema.parse(json);
-
-          // A Project newer than the installed Core is skewed, not outdated,
-          // so it must not be offered for an upgrade
-          if (Semver.lt(projectFile.coreVersion, this.coreVersion)) {
-            return this.migrate(projectFile);
-          }
-
-          return null;
-        } catch {
+  public async listOutdated(): Promise<PaginatedList<ProjectFile>> {
+    const references = await this.listReferences(objectTypeSchema.enum.project);
+    const { list, unreadable } = await this.collectResults(
+      references.map(({ id }) => id),
+      async (id) => {
+        const json = await this.jsonFileService.unsafeRead(
+          this.pathTo.projectFile(id)
+        );
+        const projectFile = migrateProjectSchema.parse(json);
+        // A Project newer than the installed Core is skewed, not outdated,
+        // so it must not be offered for an upgrade
+        if (Semver.lt(projectFile.coreVersion, this.coreVersion) === false) {
           return null;
         }
-      })
+        return this.migrate(projectFile);
+      }
     );
-
-    return results.filter(isNotEmpty);
+    const outdated = list.filter(isNotEmpty);
+    return {
+      total: outdated.length + unreadable.length,
+      limit: 0,
+      offset: 0,
+      list: outdated,
+      unreadable,
+    };
   }
 
   /**

@@ -223,7 +223,9 @@ describe('ProjectService', function () {
   it('should list outdated Projects but not ones newer than Core', async function () {
     // The previous test committed coreVersion 999.0.0. That Project is
     // skewed, not outdated, so it must not be offered for an upgrade
-    expect((await core.projects.listOutdated()).length).toEqual(0);
+    const before = await core.projects.listOutdated();
+    expect(before.list).toEqual([]);
+    expect(before.unreadable).toEqual([]);
 
     const readProject = await core.projects.read({ id: project.id });
     const newerCoreVersion = readProject.coreVersion;
@@ -241,9 +243,10 @@ describe('ProjectService', function () {
     });
 
     const outdatedProjects = await core.projects.listOutdated();
-    expect(outdatedProjects.length).toEqual(1);
+    expect(outdatedProjects.list.length).toEqual(1);
+    expect(outdatedProjects.total).toEqual(1);
     // The returned file is migrated in memory, never on disk
-    expect(outdatedProjects[0]?.coreVersion).toEqual(core.coreVersion);
+    expect(outdatedProjects.list[0]?.coreVersion).toEqual(core.coreVersion);
 
     // Restore the state the previous test left behind
     readProject.coreVersion = newerCoreVersion;
@@ -284,7 +287,57 @@ describe('ProjectService', function () {
   it('should be able to list no outdated Projects anymore', async function () {
     const outdatedProjects = await core.projects.listOutdated();
 
-    expect(outdatedProjects.length).toEqual(0);
+    expect(outdatedProjects.list.length).toEqual(0);
+  });
+
+  it('names an older Project it cannot bring up to date and one whose version it cannot read, leaving a newer one out', async function () {
+    const older = await createProject('older and broken');
+    const unknown = await createProject('version unknown');
+    const newer = await createProject('newer and broken');
+    try {
+      const write = async (id: string, content: unknown) => {
+        await Fs.writeJson(core.util.pathTo.projectFile(id), content);
+      };
+      const file = async (id: string) =>
+        Fs.readJson(core.util.pathTo.projectFile(id)) as Promise<object>;
+      // Older, with settings no migration brings up to date
+      await write(older.id, {
+        ...(await file(older.id)),
+        coreVersion: '0.0.1',
+        settings: 42,
+      });
+      await write(unknown.id, { id: unknown.id });
+      await write(newer.id, {
+        ...(await file(newer.id)),
+        coreVersion: '999.0.0',
+        settings: 42,
+      });
+
+      const outdated = await core.projects.listOutdated();
+
+      expect(outdated.list).toEqual([]);
+      expect(
+        outdated.unreadable.toSorted((a, b) => a.id.localeCompare(b.id))
+      ).toEqual(
+        [
+          {
+            id: older.id,
+            type: 'BadRequest',
+            message: expect.any(String) as string,
+          },
+          {
+            id: unknown.id,
+            type: 'Internal',
+            message: expect.any(String) as string,
+          },
+        ].toSorted((a, b) => a.id.localeCompare(b.id))
+      );
+      expect(outdated.total).toEqual(2);
+    } finally {
+      await older.destroy();
+      await unknown.destroy();
+      await newer.destroy();
+    }
   });
 
   it('should be able to list the branches of a Project', async function () {

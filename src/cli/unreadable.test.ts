@@ -125,24 +125,31 @@ describe('a command on content Core cannot read', function () {
     });
   }
 
-  it('writes nothing of a nested export it stopped', async function () {
-    const { project, collection, entry } = await readableProject();
-    await breakFile(
-      core.util.pathTo.entryFile(project.id, collection.id, entry.id)
-    );
-    const dir = outDir();
+  for (const template of ['nested', 'separate'] as const) {
+    it(`writes nothing of a ${template} export it stopped`, async function () {
+      // The Entry is the last thing an export reads, so everything before it
+      // was read and nothing of it may be on disk
+      const { project, collection, entry } = await readableProject();
+      await breakFile(
+        core.util.pathTo.entryFile(project.id, collection.id, entry.id)
+      );
+      const dir = outDir();
 
-    await expect(
-      exportAction({
-        outDir: dir,
-        projects: [project.id],
-        template: 'nested',
-        options: { watch: false },
-      })
-    ).rejects.toThrow();
+      await expectCoreError(
+        exportAction({
+          outDir: dir,
+          projects: [project.id],
+          template,
+          options: { watch: false },
+        }),
+        'PreconditionFailed',
+        `"${entry.id}" (Internal)`,
+        'unreadable_objects'
+      );
 
-    expect(await Fs.readdir(dir)).toEqual([]);
-  });
+      expect(await Fs.pathExists(dir)).toEqual(false);
+    });
+  }
 
   it('stops an export of every Project on a Project it cannot read', async function () {
     const { project } = await readableProject();

@@ -15,7 +15,7 @@ elek export [outDir] [projects] [template] [--watch]
 | `template` | `nested` | `nested` (one JSON file) or `separate` (a folder tree). |
 | `--watch` | off | Re-export automatically when Project content changes. |
 
-An Asset, Component, Collection or Entry that Core cannot read stops the export with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, rather than exporting without it. So does a Project under `all`. The `separate` template has written the files of what it read before by then.
+An Asset, Component, Collection or Entry that Core cannot read stops the export with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, rather than exporting without it. So does a Project under `all`. Every Project is read in full before the first file is written, so a stopped export writes nothing, not even `outDir`.
 
 ## What an export contains
 

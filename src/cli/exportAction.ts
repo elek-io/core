@@ -27,63 +27,39 @@ async function exportFile({
   );
 }
 
-async function exportProjectNested({
-  projectToExport,
-}: {
-  resolvedOutDir: string;
-  projectToExport: Project;
-  options: ExportProps['options'];
-}): Promise<
-  Project & {
-    assets: Record<string, Asset>;
-    components: Record<string, Component>;
-    collections: Record<
-      string,
-      Collection & {
-        entries: Record<string, Entry>;
-      }
-    >;
-  }
-> {
+/**
+ * Everything of one Project an export writes, read in full before anything
+ * is written, so an object Core cannot read stops the export with nothing
+ * of it on disk
+ */
+interface ProjectContent {
+  project: Project;
+  assets: Asset[];
+  components: Component[];
+  collections: Array<{ collection: Collection; entries: Entry[] }>;
+}
+
+async function readProjectContent(project: Project): Promise<ProjectContent> {
   const core = getCore();
-  const projectId = projectToExport.id;
+  const projectId = project.id;
   const { list: assets, unreadable: unreadableAssets } = await core.assets.list(
     { projectId, limit: 0 }
   );
   refuseUnreadable(unreadableAssets, `Assets of Project "${projectId}"`);
-  let assetContent = {};
-  for (const asset of assets) {
-    assetContent = { ...assetContent, [asset.id]: { ...asset } };
-  }
-
-  let componentContent: Record<string, Component> = {};
   const { list: components, unreadable: unreadableComponents } =
     await core.components.list({ projectId, limit: 0 });
   refuseUnreadable(
     unreadableComponents,
     `Components of Project "${projectId}"`
   );
-  for (const component of components) {
-    componentContent = {
-      ...componentContent,
-      [component.slug]: { ...component },
-    };
-  }
-
-  let collectionContent: Record<
-    string,
-    Collection & {
-      entries: Record<string, Entry>;
-    }
-  > = {};
   const { list: collections, unreadable: unreadableCollections } =
     await core.collections.list({ projectId, limit: 0 });
   refuseUnreadable(
     unreadableCollections,
     `Collections of Project "${projectId}"`
   );
+  const withEntries: ProjectContent['collections'] = [];
   for (const collection of collections) {
-    let entryContent: Record<string, Entry> = {};
     const { list: entries, unreadable } = await core.entries.list({
       projectId,
       collectionId: collection.id,
@@ -93,81 +69,82 @@ async function exportProjectNested({
       unreadable,
       `Entries of Collection "${collection.id}" of Project "${projectId}"`
     );
-    for (const entry of entries) {
-      entryContent = { ...entryContent, [entry.id]: { ...entry } };
-    }
-
-    collectionContent = {
-      ...collectionContent,
-      [collection.slug.plural]: { ...collection, entries: entryContent },
-    };
+    withEntries.push({ collection, entries });
   }
+  return { project, assets, components, collections: withEntries };
+}
 
+function nestedOf(content: ProjectContent): Project & {
+  assets: Record<string, Asset>;
+  components: Record<string, Component>;
+  collections: Record<
+    string,
+    Collection & {
+      entries: Record<string, Entry>;
+    }
+  >;
+} {
   return {
-    ...projectToExport,
-    assets: assetContent,
-    components: componentContent,
-    collections: collectionContent,
+    ...content.project,
+    assets: Object.fromEntries(
+      content.assets.map((asset) => [asset.id, { ...asset }])
+    ),
+    components: Object.fromEntries(
+      content.components.map((component) => [component.slug, { ...component }])
+    ),
+    collections: Object.fromEntries(
+      content.collections.map(({ collection, entries }) => [
+        collection.slug.plural,
+        {
+          ...collection,
+          entries: Object.fromEntries(
+            entries.map((entry) => [entry.id, { ...entry }])
+          ),
+        },
+      ])
+    ),
   };
 }
 
 async function exportProjectsNested({
   resolvedOutDir,
-  projectsToExport,
+  contents,
   options,
 }: {
   resolvedOutDir: string;
-  projectsToExport: Project[];
+  contents: ProjectContent[];
   options: ExportProps['options'];
 }) {
-  if (projectsToExport.length === 1) {
-    const projectToExport = projectsToExport[0]!;
-    const project = await exportProjectNested({
-      resolvedOutDir,
-      projectToExport,
-      options,
-    });
+  const [only] = contents;
+  if (contents.length === 1 && only !== undefined) {
     await exportFile({
       resolvedOutDir,
       options,
-      name: `project-${projectToExport.id}`,
-      content: project,
+      name: `project-${only.project.id}`,
+      content: nestedOf(only),
     });
-  } else {
-    let projects: Record<
-      string,
-      Awaited<ReturnType<typeof exportProjectNested>>
-    > = {};
-    for (const project of projectsToExport) {
-      projects = {
-        ...projects,
-        [project.id]: await exportProjectNested({
-          resolvedOutDir,
-          projectToExport: project,
-          options,
-        }),
-      };
-    }
-    await exportFile({
-      resolvedOutDir,
-      options,
-      name: 'projects',
-      content: projects,
-    });
+    return;
   }
+  await exportFile({
+    resolvedOutDir,
+    options,
+    name: 'projects',
+    content: Object.fromEntries(
+      contents.map((content) => [content.project.id, nestedOf(content)])
+    ),
+  });
 }
 
 async function exportProjectsSeparate({
   resolvedOutDir,
-  projectsToExport,
+  contents,
   options,
 }: {
   resolvedOutDir: string;
-  projectsToExport: Project[];
+  contents: ProjectContent[];
   options: ExportProps['options'];
 }) {
-  const core = getCore();
-  for (const project of projectsToExport) {
+  for (const { project, assets, components, collections } of contents) {
     const projectOutDir = Path.join(resolvedOutDir, `project-${project.id}`);
     await Fs.ensureDir(projectOutDir);
 
@@ -178,19 +155,16 @@ async function exportProjectsSeparate({
       content: project,
     });
 
-    const { list: tmpAssets, unreadable: unreadableAssets } =
-      await core.assets.list({ projectId: project.id, limit: 0 });
-    refuseUnreadable(unreadableAssets, `Assets of Project "${project.id}"`);
-    const assets: Asset[] = [];
+    const copied: Asset[] = [];
     const assetOutDir = Path.join(projectOutDir, 'assets');
     await Fs.ensureDir(assetOutDir);
-    for (const asset of tmpAssets) {
+    for (const asset of assets) {
       const assetDestination = Path.join(
         assetOutDir,
         `${asset.id}.${asset.extension}`
       );
       await Fs.copyFile(asset.absolutePath, assetDestination);
-      assets.push({
+      copied.push({
         ...asset,
         absolutePath: assetDestination,
       });
@@ -199,15 +173,9 @@ async function exportProjectsSeparate({
       resolvedOutDir: assetOutDir,
       options,
       name: `assets`,
-      content: assets,
+      content: copied,
     });
 
-    const { list: components, unreadable: unreadableComponents } =
-      await core.components.list({ projectId: project.id, limit: 0 });
-    refuseUnreadable(
-      unreadableComponents,
-      `Components of Project "${project.id}"`
-    );
     const componentsOutDir = Path.join(projectOutDir, 'components');
     await Fs.ensureDir(componentsOutDir);
     for (const component of components) {
@@ -225,15 +193,9 @@ async function exportProjectsSeparate({
       content: components,
     });
 
-    const { list: collections, unreadable: unreadableCollections } =
-      await core.collections.list({ projectId: project.id, limit: 0 });
-    refuseUnreadable(
-      unreadableCollections,
-      `Collections of Project "${project.id}"`
-    );
     const collectionsOutDir = Path.join(projectOutDir, 'collections');
     await Fs.ensureDir(collectionsOutDir);
-    for (const collection of collections) {
+    for (const { collection, entries } of collections) {
       const collectionOutDir = Path.join(
         collectionsOutDir,
         collection.slug.plural
@@ -243,18 +205,8 @@ async function exportProjectsSeparate({
         resolvedOutDir: collectionOutDir,
         options,
         name: `collection`,
-
         content: collection,
       });
-      const { list: entries, unreadable } = await core.entries.list({
-        projectId: project.id,
-        collectionId: collection.id,
-        limit: 0,
-      });
-      refuseUnreadable(
-        unreadable,
-        `Entries of Collection "${collection.id}" of Project "${project.id}"`
-      );
       await exportFile({
         resolvedOutDir: collectionOutDir,
         options,
@@ -266,8 +218,7 @@ async function exportProjectsSeparate({
       resolvedOutDir: collectionsOutDir,
       options,
       name: `collections`,
-
-      content: collections,
+      content: collections.map(({ collection }) => collection),
     });
   }
 }
@@ -281,7 +232,6 @@ async function exportProjects({
   const core = getCore();
   const projectsToExport: Project[] = [];
   const resolvedOutDir = Path.resolve(outDir);
-  await Fs.ensureDir(resolvedOutDir);
 
   if (projects === 'all') {
     const { list, unreadable } = await core.projects.list({ limit: 0 });
@@ -294,20 +244,20 @@ async function exportProjects({
     }
   }
 
+  // Everything is read before the first write, so a refusal leaves no part
+  // of an export behind
+  const contents: ProjectContent[] = [];
+  for (const project of projectsToExport) {
+    contents.push(await readProjectContent(project));
+  }
+
+  await Fs.ensureDir(resolvedOutDir);
   switch (template) {
     case 'nested':
-      await exportProjectsNested({
-        resolvedOutDir,
-        projectsToExport,
-        options,
-      });
+      await exportProjectsNested({ resolvedOutDir, contents, options });
       break;
     case 'separate':
-      await exportProjectsSeparate({
-        resolvedOutDir,
-        projectsToExport,
-        options,
-      });
+      await exportProjectsSeparate({ resolvedOutDir, contents, options });
       break;
   }
 }
@@ -319,8 +269,8 @@ async function exportProjects({
  * `absolutePath` to the copy. A re-run overwrites but never removes a file
  * for content that is gone, and references inside Entry values stay
  * unresolved ids. Content it cannot read, and a Project under `all`, stop it
- * with `PreconditionFailed`. With `options.watch` it resolves after the first
- * export while a watcher goes on re-exporting, so the process stays alive.
+ * with `PreconditionFailed` before it writes anything. With `options.watch`
+ * it resolves after the first export while a watcher goes on re-exporting.
  *
  * @see ../../docs/export.md
  */
