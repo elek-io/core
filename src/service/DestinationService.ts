@@ -286,9 +286,9 @@ export class DestinationService
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
    * the `draft` branch and for a `waitingMapping` while no version waits,
    * `Conflict` on a name another Destination uses, `NotFound` for an unknown
-   * id, and `BadRequest` for a Mapping filling a Collection its Contract does
-   * not hold. Whatever a Mapping leaves unfilled is saved, so an editor maps in
-   * steps, and `checkMapping()` says what is left.
+   * id, and `BadRequest` for a Mapping filling a Collection or a field its
+   * Contract does not hold. Whatever a Mapping leaves unfilled is saved, so an
+   * editor maps in steps, and `checkMapping()` says what is left.
    */
   public async update(props: UpdateDestinationProps): Promise<Destination> {
     this.assertNotReadOnly('update');
@@ -845,7 +845,7 @@ export class DestinationService
    *
    * Empty when the Mapping fills every Collection and required field of the
    * Contract from something that fits. Throws `BadRequest` for a Mapping
-   * filling a Collection the Contract does not hold, and
+   * filling a Collection or a field the Contract does not hold, and
    * `PreconditionFailed` for `isWaitingVersion` while no version waits.
    *
    * @see ../../docs/destinations.md
@@ -1684,9 +1684,10 @@ export class DestinationService
 
   /**
    * Throws `BadRequest` naming the first Collection a Mapping fills that the
-   * Contract does not hold, because such an entry fills nothing and no check
-   * reads it. What the Contract holds and the Mapping leaves out is saved as
-   * it is, so an editor maps in steps.
+   * Contract does not hold, or the first field one of its Collections does
+   * not hold, because such an entry fills nothing and no check reads it.
+   * What the Contract holds and the Mapping leaves out is saved as it is, so
+   * an editor maps in steps.
    */
   private async assertMappingIsOfContract(
     projectId: Uuid,
@@ -1713,6 +1714,22 @@ export class DestinationService
       throw CoreError.badRequest(
         `The Mapping fills the Collection "${unknown}", which the Contract at version ${version} does not hold. Key every Collection of a Mapping by the Contract's own Collection id.`
       );
+    }
+    for (const collection of kept.contract.collections) {
+      const fields = mapping.collections[collection.id]?.fields ?? {};
+      const own = new Set(
+        flattenFieldDefinitions(collection.fieldDefinitions).map(({ id }) => {
+          return id;
+        })
+      );
+      const unknownField = Object.keys(fields).find((id) => {
+        return own.has(id) === false;
+      });
+      if (unknownField !== undefined) {
+        throw CoreError.badRequest(
+          `The Mapping fills the field "${unknownField}" of the Collection "${collection.id}", which the Contract at version ${version} does not hold there. Key every field of a Mapping by the Contract's own field definition id.`
+        );
+      }
     }
   }
 

@@ -22,9 +22,6 @@ export type OptionValue = z.infer<typeof optionValueSchema>;
  * Which option of the Contract's field one option of the Project's field
  * becomes. Matched once here rather than per Entry, so an option without a
  * match is named while the Mapping is made.
- *
- * Where two rows match the same option, the first of them is the one that
- * fills it.
  */
 export const optionMatchSchema = z.object({
   from: optionValueSchema,
@@ -72,7 +69,21 @@ export const fieldMappingSchema = z.discriminatedUnion('fill', [
   z.object({
     fill: z.literal('options'),
     fieldDefinitionId: uuidSchema,
-    options: z.array(optionMatchSchema),
+    options: z.array(optionMatchSchema).superRefine((options, context) => {
+      // Two rows from one option leave which one fills it undecided, so
+      // the editor keeps one rather than Core picking either
+      const seen = new Set<string | number>();
+      options.forEach(({ from }, index) => {
+        if (seen.has(from)) {
+          context.addIssue({
+            code: 'custom',
+            path: [index, 'from'],
+            message: `Two rows start from the option "${from}", so which one fills it is not decided. Keep one row per option.`,
+          });
+        }
+        seen.add(from);
+      });
+    }),
   }),
 ]);
 export type FieldMapping = z.infer<typeof fieldMappingSchema>;

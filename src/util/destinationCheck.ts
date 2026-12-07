@@ -239,16 +239,17 @@ export function mappingIssuesOf(props: {
       const missing = sourceFieldIdsOf(fieldMapping).filter((id) => {
         return projectFields.has(id) === false;
       });
+      // A row whose source is gone fills nothing, required field or not, so
+      // the editor decides what fills it rather than what is left of the row
       if (missing.length > 0) {
-        if (contractField.isRequired === true) {
-          issues.push(
-            of(
-              'field_not_mapped',
-              `The Mapping fills the required field ${named} from the field definition "${missing[0]}", which the Collection "${projectCollection.id}" does not hold, so nothing fills it`,
-              contractField.id
-            )
-          );
-        }
+        const kind = contractField.isRequired === true ? 'required ' : '';
+        issues.push(
+          of(
+            'field_not_mapped',
+            `The Mapping fills the ${kind}field ${named} from the field definition "${missing[0]}", which the Collection "${projectCollection.id}" does not hold, so nothing fills it`,
+            contractField.id
+          )
+        );
         continue;
       }
       const problem = fitProblemOf({
@@ -738,10 +739,16 @@ function filledFieldOf(props: {
   languages: ProjectLanguages;
   contractCollectionsOf: ReadonlyMap<Uuid, Uuid[]>;
 }): FilledField {
-  const sourceFields = sourceFieldIdsOf(props.fieldMapping).flatMap((id) => {
+  const sourceIds = sourceFieldIdsOf(props.fieldMapping);
+  const sourceFields = sourceIds.flatMap((id) => {
     const field = props.projectFields.get(id);
     return field === undefined ? [] : [field];
   });
+  // A row one of whose sources is gone fills nothing, rather than what is
+  // left of it, which the Mapping's check reports as unfilled
+  if (sourceFields.length < sourceIds.length) {
+    return { value: undefined, unfilled: [], references: [] };
+  }
   const source = sourceValueOf({ ...props, sourceFields });
   if (source === undefined) {
     return { value: undefined, unfilled: [], references: [] };

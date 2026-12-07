@@ -304,20 +304,59 @@ describe('mappingIssuesOf', function () {
     expect(issues[0]?.message).toContain(ids.titleField);
   });
 
-  it('leaves an optional field whose field definition is gone alone', function () {
+  it('names an optional field the Mapping fills from a field definition the Collection no longer holds', function () {
     const cars = collection(ids.cars, [entryField([])]);
 
-    expect(
-      mappingIssuesOf({
-        languages,
-        destinationId: ids.destination,
-        contract: contractOf({ collections: [cars] }),
-        mapping: mappingOf({
-          [ids.cars]: { from: ids.cars, fields: [ids.dealerField] },
-        }),
-        collections: [collection(ids.cars, [])],
-      })
-    ).toEqual([]);
+    const issues = mappingIssuesOf({
+      languages,
+      destinationId: ids.destination,
+      contract: contractOf({ collections: [cars] }),
+      mapping: mappingOf({
+        [ids.cars]: { from: ids.cars, fields: [ids.dealerField] },
+      }),
+      collections: [collection(ids.cars, [])],
+    });
+
+    expect(issues).toMatchObject([
+      {
+        issue: 'field_not_mapped',
+        contractCollectionId: ids.cars,
+        contractFieldDefinitionId: ids.dealerField,
+      },
+    ]);
+    expect(issues[0]?.message).toContain(ids.dealerField);
+  });
+
+  it('names an optional field joined from two field definitions when one of them is gone', function () {
+    const contractCars = collection(ids.cars, [
+      textFieldOf(ids.titleField, 'title'),
+    ]);
+
+    const issues = mappingIssuesOf({
+      languages,
+      destinationId: ids.destination,
+      contract: contractOf({ collections: [contractCars] }),
+      mapping: mappingFilling({
+        fields: {
+          [ids.titleField]: {
+            fill: 'combined',
+            fieldDefinitionIds: [more.makeField, more.modelField],
+            separator: ' ',
+          },
+        },
+      }),
+      collections: [
+        collection(ids.cars, [textFieldOf(more.makeField, 'make')]),
+      ],
+    });
+
+    expect(issues).toMatchObject([
+      {
+        issue: 'field_not_mapped',
+        contractFieldDefinitionId: ids.titleField,
+      },
+    ]);
+    expect(issues[0]?.message).toContain(more.modelField);
   });
 
   it('names a mapped reference pointing at an unmapped Collection', function () {
@@ -829,6 +868,36 @@ describe('contractValuesOf, the ways one field is filled', function () {
         languages,
       })
     ).toEqual({ title: stringValue({ en: 'Aus Ebersfelde' }) });
+  });
+
+  it('fills nothing from a row one of whose field definitions is gone', function () {
+    const contractCars = collection(ids.cars, [
+      textFieldOf(ids.titleField, 'title', 4),
+    ]);
+    const projectCars = collection(ids.cars, [
+      textFieldOf(more.makeField, 'make'),
+    ]);
+    const entry = entryOf({ make: stringValue({ en: 'BMW Isetta' }) });
+    const mapping = mappingFilling({
+      fields: {
+        [ids.titleField]: {
+          fill: 'combined',
+          fieldDefinitionIds: [more.makeField, more.modelField],
+          separator: ' ',
+        },
+      },
+    });
+
+    expect(
+      contractValuesOf({
+        contract: contractOf({ collections: [contractCars] }),
+        mapping,
+        contractCollectionId: ids.cars,
+        collection: projectCars,
+        entry,
+        languages,
+      })
+    ).toEqual({ title: stringValue({ en: null }) });
   });
 
   it('joins several fields into one, leaving out what holds nothing', function () {

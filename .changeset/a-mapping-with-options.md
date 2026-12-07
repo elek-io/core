@@ -38,8 +38,8 @@ await core.destinations.update({
 ```
 
 - `fixed` takes a Value typed into the Mapping, in every language of the Project, and the field's own rules are read against it. A reference and Component items cannot be fixed, their ids belong to one Project.
-- `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there.
-- `options` matches each option of a `select` field onto an option of the Contract's own, once in the Mapping rather than per Entry.
+- `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there. A row one of whose field definitions is gone fills nothing and is reported, rather than joining what is left.
+- `options` matches each option of a `select` field onto an option of the Contract's own, once in the Mapping rather than per Entry. Two rows starting from one option are refused with `BadRequest` naming it.
 
 **A website takes the Entries its Mapping's conditions let through, such as only the cars for sale.** `from.where` holds the conditions an Entry has to meet, all of them, and a Collection without one gives the website every Entry of it. An Entry the website leaves out raises nothing in a check and reaches no site, and one it takes while pointing at an Entry it leaves out is reported, because a page of it would link to something the website does not hold.
 
@@ -59,7 +59,7 @@ const values = await core.destinations.values({
 });
 ```
 
-`checkMapping()` answers what a Mapping that is not saved yet leaves the Contract without and reads no Entry, so an app checks what an editor is building before it saves it. `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, every way of filling applied, which is the shape a site reads and what an editor mapping a field sees of their own content. `update()` saves whatever a Mapping leaves unfilled, so an editor maps in steps, and the one Mapping it refuses is one filling a Collection its Contract does not hold.
+`checkMapping()` answers what a Mapping that is not saved yet leaves the Contract without and reads no Entry, so an app checks what an editor is building before it saves it. `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, every way of filling applied, which is the shape a site reads and what an editor mapping a field sees of their own content. `update()` saves whatever a Mapping leaves unfilled, so an editor maps in steps, and the one Mapping it refuses is one filling a Collection or a field its Contract does not hold.
 
 **A website creates the Collection or the field its theme needs and the Project has nothing for, and the Mapping points at it right away.**
 

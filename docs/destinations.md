@@ -128,7 +128,7 @@ A second website on the same address shares the Contract the Project already kee
 
 - The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from this Project gives. Nothing is guessed.
 - A name another Destination of the Project already carries throws `Conflict`.
-- `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold with `BadRequest`.
+- `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold, with `BadRequest`.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
 
 A Project with no website behaves exactly as one did before Destinations existed.
@@ -199,8 +199,8 @@ await core.destinations.update({
 The four ways in detail:
 
 - A fixed `value` is a Value of the kind the field takes, in every language of the Project, and the field's own rules are read against it. A reference and Component items cannot be fixed, because their ids belong to one Project.
-- `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there. Its sources are the fields whose Value is text or a number, whatever kind of field that is, and the field it fills takes text.
-- `options` matches each option of a `select` field onto an option of the Contract's own field, once in the Mapping rather than per Entry. An option without a match fills nothing, and where two rows match the same option the first of them is the one that fills it.
+- `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there. Its sources are the fields whose Value is text or a number, whatever kind of field that is, and the field it fills takes text. A row one of whose field definitions is gone fills nothing and is reported as `field_not_mapped`, rather than joining what is left.
+- `options` matches each option of a `select` field onto an option of the Contract's own field, once in the Mapping rather than per Entry. An option without a match fills nothing, and two rows starting from the same option are refused with `BadRequest` naming it. A stored `destination.json` holding them is not read either.
 - `separator` is what goes between the joined Values, and every `combined` fill names it, the one in a `destination.json` included.
 
 ## Which Entries a website takes
@@ -233,7 +233,7 @@ const issues = await core.destinations.checkAll({
 | `issue` | What is wrong |
 | --- | --- |
 | `collection_not_mapped` | No Collection of the Project fills a Collection the Contract names, or the Mapping fills it from a Collection the Project no longer holds |
-| `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills it from a field definition its Collection no longer holds |
+| `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills a field, required or not, from a field definition its Collection no longer holds |
 | `reference_not_mapped` | A mapped reference field points at a Collection of the Contract that nothing fills |
 | `does_not_fit` | What fills a field cannot: a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare, or a Single Entry of the Contract filled from a Collection holding a list |
 | `option_not_matched` | An option of the Project's field becomes no option of the Contract's, because nothing matches it, the match names an option one of the two does not hold, or the two fields are filled onto each other without matching |
@@ -271,7 +271,7 @@ const values = await core.destinations.values({
 });
 ```
 
-- `checkMapping()` answers what the Mapping given leaves the Contract without, the first five issues of the table above, and reads no Entry. It saves nothing, and throws `BadRequest` for a Mapping filling a Collection the Contract does not hold.
+- `checkMapping()` answers what the Mapping given leaves the Contract without, the first five issues of the table above, and reads no Entry. It saves nothing, and throws `BadRequest` for a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold.
 - `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, which is the shape a site reads. Every way of filling a field is applied, whether or not the website takes that Entry.
 - A field of the Contract nothing fills is empty there rather than absent, so the shape is the Contract's whatever the Mapping holds.
 - Both take `isWaitingVersion: true` for the version that waits beside the one in use.

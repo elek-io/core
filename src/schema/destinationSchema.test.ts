@@ -170,6 +170,52 @@ describe('fieldMappingSchema', function () {
     );
   });
 
+  it('refuses two rows that start from the same option, naming it', function () {
+    const twice = {
+      fill: 'options',
+      fieldDefinitionId: ids.headline,
+      options: [
+        { from: 'frei', to: 'available' },
+        { from: 'verkauft', to: 'sold' },
+        { from: 'frei', to: 'sold' },
+      ],
+    };
+    const refused = fieldMappingSchema.safeParse(twice);
+
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues).toMatchObject([
+      {
+        path: ['options', 2, 'from'],
+        message:
+          'Two rows start from the option "frei", so which one fills it is not decided. Keep one row per option.',
+      },
+    ]);
+    // A stored one is refused the same way, so it is never read
+    expect(
+      destinationFileSchema.safeParse(
+        mapped({
+          from: { collectionId: ids.ownCars, where: [] },
+          fields: { [ids.title]: twice },
+        })
+      ).success
+    ).toBe(false);
+  });
+
+  it('takes rows that start from different options and end in the same one', function () {
+    expect(
+      fieldMappingSchema.safeParse({
+        fill: 'options',
+        fieldDefinitionId: ids.headline,
+        options: [
+          { from: 'reserviert', to: 'sold' },
+          { from: 'verkauft', to: 'sold' },
+          { from: 1, to: 'available' },
+          { from: '1', to: 'available' },
+        ],
+      }).success
+    ).toBe(true);
+  });
+
   it('names `fill` alone for a way Core does not know', function () {
     const refused = fieldMappingSchema.safeParse({
       fill: 'guessed',

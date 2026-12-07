@@ -660,6 +660,43 @@ describe('a Mapping with an editor’s options', function () {
       expect((await valuesOf(golf))['teaser']).toEqual(text('Golf GTI, 5'));
     });
 
+    it('fills nothing and names the field when a field definition it joins is gone', async function () {
+      // A field definition the Project's Collection no longer holds, which
+      // is what deleting one leaves the Mapping with
+      const gone = uuid();
+      await withMapping(
+        mappingOf({
+          fields: {
+            [themeTitle.id]: {
+              fill: 'field',
+              fieldDefinitionId: siteHeadline.id,
+            },
+            [themeTeaser.id]: {
+              fill: 'combined',
+              fieldDefinitionIds: [siteHeadline.id, gone],
+              separator: ' ',
+            },
+          },
+        })
+      );
+
+      expect((await valuesOf(golf))['teaser']).toEqual(text(null));
+      const issues = await core.destinations.checkAll({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+      expect(
+        issues.filter(
+          (issue) => issue.contractFieldDefinitionId === themeTeaser.id
+        )
+      ).toMatchObject([{ issue: 'field_not_mapped' }]);
+      expect(
+        issues.find(
+          (issue) => issue.contractFieldDefinitionId === themeTeaser.id
+        )?.message
+      ).toContain(gone);
+    });
+
     it('refuses fields put together without the separator between them', async function () {
       const before = await core.destinations.read({
         projectId: siteProjectId,
@@ -714,6 +751,43 @@ describe('a Mapping with an editor’s options', function () {
 
       expect((await valuesOf(golf))['status']).toEqual(text('available'));
       expect((await valuesOf(polo))['status']).toEqual(text('sold'));
+    });
+  });
+
+  describe('two rows of an options fill', function () {
+    it('refuses two rows starting from the same option, naming it', async function () {
+      const saved = await core.destinations.read({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+
+      await expectCoreError(
+        withMapping(
+          mappingOf({
+            fields: {
+              [themeStatus.id]: {
+                fill: 'options',
+                fieldDefinitionId: siteZustand.id,
+                options: [
+                  { from: 'frei', to: 'available' },
+                  { from: 'frei', to: 'sold' },
+                ],
+              },
+            },
+          })
+        ),
+        'BadRequest',
+        // The message is the parse failure, which quotes the option escaped
+        'Two rows start from the option \\"frei\\"'
+      );
+      expect(
+        (
+          await core.destinations.read({
+            projectId: siteProjectId,
+            id: websiteId,
+          })
+        ).mapping
+      ).toEqual(saved.mapping);
     });
   });
 
@@ -947,6 +1021,50 @@ describe('a Mapping with an editor’s options', function () {
         }),
         'BadRequest',
         'does not hold'
+      );
+      expect(
+        (
+          await core.destinations.read({
+            projectId: siteProjectId,
+            id: websiteId,
+          })
+        ).mapping
+      ).toEqual(saved.mapping);
+    });
+
+    it('refuses a Mapping filling a field the Collection of the Contract does not hold', async function () {
+      const saved = await core.destinations.read({
+        projectId: siteProjectId,
+        id: websiteId,
+      });
+      // The Project's own field definition id, where the Contract's belongs
+      const keyedByProject = mappingOf({
+        fields: {
+          [siteHeadline.id]: {
+            fill: 'field',
+            fieldDefinitionId: siteHeadline.id,
+          },
+        },
+      });
+      const named = `the field "${siteHeadline.id}" of the Collection "${themePosts.id}"`;
+
+      await expectCoreError(
+        core.destinations.update({
+          projectId: siteProjectId,
+          id: websiteId,
+          mapping: keyedByProject,
+        }),
+        'BadRequest',
+        named
+      );
+      await expectCoreError(
+        core.destinations.checkMapping({
+          projectId: siteProjectId,
+          id: websiteId,
+          mapping: keyedByProject,
+        }),
+        'BadRequest',
+        named
       );
       expect(
         (

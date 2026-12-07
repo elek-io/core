@@ -73,7 +73,7 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 | `issue` | What is wrong |
 | --- | --- |
 | `collection_not_mapped` | No Collection of the Project fills a Collection the Contract names, or the Mapping fills it from a Collection the Project no longer holds |
-| `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills it from a field definition its Collection no longer holds |
+| `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills a field, required or not, from a field definition its Collection no longer holds |
 | `reference_not_mapped` | A mapped reference field points at a Collection of the Contract that nothing fills |
 | `missing_required` | The Entry holds no Value for a required field of the Contract |
 | `constraint_violation` | The Entry's Value does not satisfy the Contract's field definition |
