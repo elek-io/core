@@ -2,7 +2,6 @@ import { z } from '@hono/zod-openapi';
 import {
   objectTypeSchema,
   slugSchema,
-  supportedLanguageSchema,
   uuidSchema,
   versionSchema,
 } from './baseSchema.js';
@@ -14,16 +13,6 @@ import {
   mdastValueSchema,
   valueSchema,
 } from './valueSchema.js';
-
-/**
- * Which languages of the Project a field is read from, in the order they are
- * tried. The first one holding a Value fills the field in every language, so
- * a theme serving one language takes a Value the editor wrote in another.
- */
-export const mappingLanguagesSchema = z.object({
-  order: z.array(supportedLanguageSchema).nonempty(),
-});
-export type MappingLanguages = z.infer<typeof mappingLanguagesSchema>;
 
 /** What one option of a `select` field carries, which is its own Value */
 export const optionValueSchema = z.union([z.string(), z.number()]);
@@ -70,7 +59,6 @@ export const fieldMappingSchema = z.discriminatedUnion('fill', [
   z.object({
     fill: z.literal('field'),
     fieldDefinitionId: uuidSchema,
-    language: mappingLanguagesSchema.optional(),
   }),
   z.object({
     fill: z.literal('fixed'),
@@ -80,13 +68,11 @@ export const fieldMappingSchema = z.discriminatedUnion('fill', [
     fill: z.literal('combined'),
     fieldDefinitionIds: z.array(uuidSchema).min(2),
     separator: z.string().max(16),
-    language: mappingLanguagesSchema.optional(),
   }),
   z.object({
     fill: z.literal('options'),
     fieldDefinitionId: uuidSchema,
     options: z.array(optionMatchSchema),
-    language: mappingLanguagesSchema.optional(),
   }),
 ]);
 export type FieldMapping = z.infer<typeof fieldMappingSchema>;

@@ -181,14 +181,4 @@ describe('fieldMappingSchema', function () {
       'fill',
     ]);
   });
-
-  it('refuses a language order holding no language', function () {
-    expect(
-      fieldMappingSchema.safeParse({
-        fill: 'field',
-        fieldDefinitionId: ids.headline,
-        language: { order: [] },
-      }).success
-    ).toEqual(false);
-  });
 });

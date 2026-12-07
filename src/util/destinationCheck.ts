@@ -728,8 +728,7 @@ function sourceFieldIdsOf(fieldMapping: FieldMapping): Uuid[] {
  * The Value one field of the Contract takes from one Entry, the way the
  * Mapping fills it: the Value of one field definition, a fixed Value, the
  * Values of several fields joined, or one field's options matched onto the
- * Contract's own. A language order is applied to the result, so the first
- * language holding something fills every language.
+ * Contract's own.
  */
 function filledFieldOf(props: {
   fieldMapping: FieldMapping;
@@ -747,13 +746,8 @@ function filledFieldOf(props: {
   if (source === undefined) {
     return { value: undefined, unfilled: [], references: [] };
   }
-  const language =
-    'language' in props.fieldMapping && props.fieldMapping.language;
-  const ordered = language
-    ? withLanguageOrder(source, props.languages, language.order)
-    : source;
   const moved = onContractCollections(
-    ordered,
+    source,
     props.contractField,
     props.contractCollectionsOf
   );
@@ -764,7 +758,7 @@ function filledFieldOf(props: {
   };
 }
 
-/** The Value a field mapping reads, before a language order moves it */
+/** The Value a field mapping reads from one Entry */
 function sourceValueOf(props: {
   fieldMapping: FieldMapping;
   contractField: FieldDefinition;
@@ -889,61 +883,6 @@ function optionOf(
     return value.content[language] ?? undefined;
   }
   return undefined;
-}
-
-/**
- * The Value with the first language of `order` holding something put into
- * every language of the Project, which is what a theme serving one language
- * reads. Component items are not kept per language and come back as they are.
- */
-function withLanguageOrder(
-  value: Value,
-  languages: ProjectLanguages,
-  order: readonly SupportedLanguage[]
-): Value {
-  if (value.valueType === 'component') {
-    return value;
-  }
-  const from = order.find((language) => hasContentIn(value, language));
-  switch (value.valueType) {
-    case 'reference': {
-      const content = from === undefined ? [] : (value.content[from] ?? []);
-      return { ...value, content: perLanguage(languages, content) };
-    }
-    case 'boolean': {
-      const content = from === undefined ? undefined : value.content[from];
-      return {
-        ...value,
-        content: content === undefined ? {} : perLanguage(languages, content),
-      };
-    }
-    case 'number': {
-      const content = from === undefined ? null : (value.content[from] ?? null);
-      return { ...value, content: perLanguage(languages, content) };
-    }
-    case 'string': {
-      const content = from === undefined ? null : (value.content[from] ?? null);
-      return { ...value, content: perLanguage(languages, content) };
-    }
-    case 'mdast': {
-      const content = from === undefined ? null : (value.content[from] ?? null);
-      return { ...value, content: perLanguage(languages, content) };
-    }
-  }
-}
-
-/** Whether a Value holds anything in one language */
-function hasContentIn(value: Value, language: SupportedLanguage): boolean {
-  switch (value.valueType) {
-    case 'component':
-      return value.content.length > 0;
-    case 'reference':
-      return (value.content[language] ?? []).length > 0;
-    default: {
-      const content = value.content[language];
-      return content !== null && content !== undefined;
-    }
-  }
 }
 
 /** Every option or Value one direct Value holds, over all languages */

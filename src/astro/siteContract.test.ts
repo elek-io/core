@@ -1391,45 +1391,6 @@ describe('a site reading its Entries through its own Contract', function () {
       );
     });
 
-    it('gives the site another language where the first holds nothing', async function () {
-      const third = await core.entries.create({
-        projectId: siteProjectId,
-        collectionId: siteArticles.id,
-        values: {
-          headline: text('Up'),
-          standfirst: {
-            objectType: 'value',
-            valueType: 'string',
-            content: { en: null, de: 'Nur auf Deutsch' },
-          },
-          zustand: text(null),
-          'see-also': references(siteArticles.id, []),
-        },
-      });
-      onTestFinished(async function () {
-        await core.entries.delete({
-          projectId: siteProjectId,
-          collectionId: siteArticles.id,
-          id: third.id,
-        });
-      });
-
-      await withMapping(
-        teaserFilledBy({
-          fill: 'field',
-          fieldDefinitionId: siteStandfirst.id,
-          language: { order: ['en', 'de'] },
-        }),
-        async function () {
-          const site = await loadPosts();
-
-          expect(site.store.get(third.id)?.data).toMatchObject({
-            teaser: { en: 'Nur auf Deutsch', de: 'Nur auf Deutsch' },
-          });
-        }
-      );
-    });
-
     it('gives the site the option the Contract offers', async function () {
       const mapping = fullMapping();
       const posts = mapping.collections[themePosts.id];

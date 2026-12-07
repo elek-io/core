@@ -29,7 +29,6 @@ await core.destinations.update({
           [contractBodyId]: {
             fill: 'field',
             fieldDefinitionId: body.id,
-            language: { order: ['de', 'en'] },
           },
         },
       },
@@ -41,7 +40,6 @@ await core.destinations.update({
 - `fixed` takes a Value typed into the Mapping, in every language of the Project, and the field's own rules are read against it. A reference and Component items cannot be fixed, their ids belong to one Project.
 - `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there.
 - `options` matches each option of a `select` field onto an option of the Contract's own, once in the Mapping rather than per Entry.
-- `language` takes the Value of the first language of `order` holding one into every language of the Project, which is how a theme serving one language takes what an editor wrote in another.
 
 **A website takes the Entries its Mapping's conditions let through, such as only the cars for sale.** `from.where` holds the conditions an Entry has to meet, all of them, and a Collection without one gives the website every Entry of it. An Entry the website leaves out raises nothing in a check and reaches no site, and one it takes while pointing at an Entry it leaves out is reported, because a page of it would link to something the website does not hold.
 

@@ -151,18 +151,18 @@ const before = await core.destinations.read({
 - `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
 - `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
 - Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
-- A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves only a `language` order to Core.
+- A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves nothing to Core.
 
 ## What a Mapping can do
 
-A Mapping fills each field of the Contract in one of four ways, named by `fill`. Every Mapping names it, the one in a `destination.json` included, while a `language` order is what a Mapping may leave to Core.
+A Mapping fills each field of the Contract in one of four ways, named by `fill`. Every Mapping names it, the one in a `destination.json` included.
 
-| `fill` | Fills the field from | Takes a `language` order |
-| --- | --- | --- |
-| `field` | one field definition of the Project, `fieldDefinitionId` | yes |
-| `fixed` | `value`, a Value typed into the Mapping | no |
-| `combined` | the `fieldDefinitionIds` joined by `separator` | yes |
-| `options` | one field definition whose options are matched onto the Contract's | yes |
+| `fill` | Fills the field from |
+| --- | --- |
+| `field` | one field definition of the Project, `fieldDefinitionId` |
+| `fixed` | `value`, a Value typed into the Mapping |
+| `combined` | the `fieldDefinitionIds` joined by `separator` |
+| `options` | one field definition whose options are matched onto the Contract's |
 
 ```typescript
 await core.destinations.update({
@@ -186,7 +186,6 @@ await core.destinations.update({
           [contractBodyId]: {
             fill: 'field',
             fieldDefinitionId: body.id,
-            language: { order: ['de', 'en'] },
           },
         },
       },
@@ -200,8 +199,7 @@ The four ways in detail:
 - A fixed `value` is a Value of the kind the field takes, in every language of the Project, and the field's own rules are read against it. A reference and Component items cannot be fixed, because their ids belong to one Project.
 - `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there. Its sources are the fields whose Value is text or a number, whatever kind of field that is, and the field it fills takes text.
 - `options` matches each option of a `select` field onto an option of the Contract's own field, once in the Mapping rather than per Entry. An option without a match fills nothing, and where two rows match the same option the first of them is the one that fills it.
-- `language` takes the Value of the first language of `order` holding one and puts it into every language of the Project, which is how a theme serving one language takes what an editor wrote in another. Component items are not kept per language and are left as they are.
-- `separator` is what goes between the joined Values, and every `combined` fill names it, the one in a `destination.json` included. A `language` order left out reads each language from itself.
+- `separator` is what goes between the joined Values, and every `combined` fill names it, the one in a `destination.json` included.
 
 ## Which Entries a website takes
 

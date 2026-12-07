@@ -148,7 +148,7 @@ function text(content: string | null): Value {
   };
 }
 
-/** One string per language, which is what a language order reads */
+/** One string per language */
 function textPer(en: string | null, de: string | null): Value {
   return { objectType: 'value', valueType: 'string', content: { en, de } };
 }
@@ -714,29 +714,6 @@ describe('a Mapping with an editor’s options', function () {
 
       expect((await valuesOf(golf))['status']).toEqual(text('available'));
       expect((await valuesOf(polo))['status']).toEqual(text('sold'));
-    });
-
-    it('fills a field from another language with a fallback', async function () {
-      await withMapping(
-        mappingOf({
-          fields: {
-            [themeTitle.id]: {
-              fill: 'field',
-              fieldDefinitionId: siteHeadline.id,
-            },
-            [themeTeaser.id]: {
-              fill: 'field',
-              fieldDefinitionId: siteStandfirst.id,
-              language: { order: ['en', 'de'] },
-            },
-          },
-        })
-      );
-
-      // English holds nothing there, so German fills both languages
-      expect((await valuesOf(polo))['teaser']).toEqual(text('Nur auf Deutsch'));
-      // Neither language holds anything, so the field stays empty
-      expect((await valuesOf(golf))['teaser']).toEqual(text(null));
     });
   });
 

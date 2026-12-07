@@ -881,8 +881,8 @@ export class DestinationService
    * Contract, keyed by its own field slugs, which is what a site reads.
    *
    * Every way of filling a field is applied, so a fixed Value, joined
-   * fields, matched options and a language order read as they do in a
-   * build, whether or not the website takes the Entry. Throws `NotFound`
+   * fields and matched options read as they do in a build, whether or not
+   * the website takes the Entry. Throws `NotFound`
    * for a Collection or Entry that is not there and `PreconditionFailed`
    * for one nothing fills.
    *
