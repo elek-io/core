@@ -73,6 +73,7 @@ List endpoints take `limit` and `offset` query parameters. Both are passed strai
   limit: number,   // the limit that was applied
   offset: number,  // the offset that was applied
   list: T[],       // the items for this page
+  unreadable: UnreadableObject[], // what the page could not read, by id and error
 }
 ```
 

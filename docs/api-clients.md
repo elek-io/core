@@ -24,6 +24,8 @@ This produces a typed client plus the supporting types in `outDir`. With `langua
 
 `language: 'js'` needs the compiler, see [Compiling to JavaScript](#compiling-to-javascript).
 
+A Project, Collection or Component that Core cannot read stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, rather than generating the client without it.
+
 ### Using the client
 
 The client is constructed with a `baseUrl` and `apiKey`, and reads content over HTTP. It exposes typed, validated accessors that mirror the [local REST API](./local-api.md) - for example, listing a Collection's Entries:
@@ -73,7 +75,7 @@ An Astro site needs none of it:
 - The [loaders](./usage.md#astro-integration) supply its types, for the shape they transform an Entry into rather than for the stored one.
 - Their item union is discriminated on the Component's slug rather than on an id constant, see [Rendering a dynamic field](./usage.md#rendering-a-dynamic-field). The id is on every item there too, so both can be read side by side.
 
-A single Project writes `types.ts`. Multiple Projects write one `types-{projectId}.ts` per Project. With no Projects in the data directory nothing is written and the command exits successfully, for either language.
+A single Project writes `types.ts`. Multiple Projects write one `types-{projectId}.ts` per Project. With no Projects in the data directory nothing is written and the command exits successfully, for either language. A Collection or Component that Core cannot read stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, and so does a Project under `all`.
 
 `language: 'js'` needs the compiler, see [Compiling to JavaScript](#compiling-to-javascript).
 

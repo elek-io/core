@@ -61,6 +61,7 @@ import {
 } from '../util/contentLoss.js';
 import { migrateComponentFile } from './migrations/index.js';
 import { datetime, slug, uuid } from '../util/shared.js';
+import { componentRingOf } from '../util/componentRing.js';
 import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
 import type { GitService } from './GitService.js';
 import type { CacheService } from './CacheService.js';
@@ -125,7 +126,8 @@ export class ComponentService
    *
    * A UUID is accepted only when that Component folder exists on disk,
    * otherwise it falls back to the slug index, rebuilt once on a miss.
-   * Throws `NotFound` when neither matches.
+   * Throws `NotFound` when neither matches, and `Conflict` naming both ids
+   * when two Components share the slug.
    */
   public async resolveComponentId(
     props: ResolveComponentIdProps
@@ -170,15 +172,6 @@ export class ComponentService
         );
 
         const id = uuid();
-        const projectPath = this.pathTo.project(validatedProps.projectId);
-        const componentPath = this.pathTo.component(
-          validatedProps.projectId,
-          id
-        );
-        const componentFilePath = this.pathTo.componentFile(
-          validatedProps.projectId,
-          id
-        );
         const componentSlug = slug(validatedProps.slug);
 
         const index = await this.getSlugIndex(validatedProps.projectId);
@@ -205,19 +198,10 @@ export class ComponentService
           updated: null,
         };
 
-        await this.withGitRollback(projectPath, async () => {
-          await Fs.ensureDir(componentPath);
-          await this.jsonFileService.create(
-            componentFile,
-            componentFilePath,
-            componentFileSchema
-          );
-          await this.gitService.add(projectPath, [componentFilePath]);
-          await this.gitService.commit(projectPath, {
-            method: 'create',
-            reference: { objectType: 'component', id },
-          });
-        }, [componentPath]);
+        await this.createObjectFile(validatedProps.projectId, {
+          objectType: 'component',
+          file: componentFile,
+        });
 
         // The next lookup rebuilds from disk, which now holds the Component
         this.dropSlugIndex(validatedProps.projectId);
@@ -848,9 +832,9 @@ export class ComponentService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Component folder in the Project rather than the
-   * page, and a Component whose file fails to read or validate is logged and
-   * dropped while still counted in `total`, so one broken Component never
-   * fails the call.
+   * page, and a Component whose file fails to read or validate goes into
+   * `unreadable` with its error while still counted in `total`, so one broken
+   * Component never fails the call.
    */
   public async list<T extends Component = Component>(
     props: ListComponentsProps
@@ -869,20 +853,17 @@ export class ComponentService
           ? componentReferences.slice(offset)
           : componentReferences.slice(offset, offset + limit);
 
-      const components = await this.collectResults(
-        partialComponentReferences.map((reference) =>
-          this.read<T>({
-            projectId: props.projectId,
-            id: reference.id,
-          })
-        )
+      const { list, unreadable } = await this.collectResults(
+        partialComponentReferences.map(({ id }) => id),
+        (id) => this.read<T>({ projectId: props.projectId, id })
       );
 
       return {
         total: componentReferences.length,
         limit,
         offset,
-        list: components,
+        list,
+        unreadable,
       };
     });
   }
@@ -890,8 +871,8 @@ export class ComponentService
   /**
    * Counts the folders under `components/` whose name parses as a UUID,
    * without opening `component.json`. So it counts a Component whose file is
-   * missing or unreadable, can exceed the length of what `list` returns, and
-   * can disagree with `listAllIds`, which reads the slug index instead.
+   * missing or unreadable, which `list` answers in `unreadable`, and can
+   * disagree with `listAllIds`, which reads the slug index instead.
    */
   public async count(props: CountComponentsProps): Promise<number> {
     return this.validated('count', countComponentsSchema, props, async () => {
@@ -939,59 +920,24 @@ export class ComponentService
   }
 
   /**
-   * Walks `ofComponents` looking for a cycle, throwing `BadRequest` when it
-   * finds one.
-   *
-   * An empty `ofComponents` is skipped rather than expanded to the whole slug
-   * index: it declares no edge, because the schema builder answers it with a
-   * permissive item schema and never recurses. `visited` is copied per
-   * branch, so a diamond is re-walked rather than pruned.
+   * Walks `ofComponents` looking for a cycle, throwing `BadRequest` naming
+   * the Component that closes it, as `componentRingOf` finds it.
    */
   private async validateNoCircularReferences(
     componentId: string | null,
     fieldDefinitions: FieldDefinition[],
-    projectId: string,
-    visited: Set<string> = new Set()
+    projectId: string
   ): Promise<void> {
-    if (componentId !== null) {
-      if (visited.has(componentId)) {
-        throw CoreError.badRequest(
-          `Circular component reference detected: Component "${componentId}" creates a cycle`
-        );
-      }
-      visited.add(componentId);
-    }
-
-    const componentFieldDefs = fieldDefinitions.filter(
-      (fd) => fd.valueType === 'component'
-    );
-
-    if (componentFieldDefs.length === 0) {
-      return;
-    }
-
-    for (const fieldDefinition of componentFieldDefs) {
-      // An unconstrained dynamic field declares no edge in the reference
-      // graph. The schema builder answers an empty `ofComponents` with one
-      // permissive item schema and never recurses into it, so it cannot be
-      // part of a cycle. Expanding it to every Component in the Project
-      // reached the Component's own id and reported it as its own cycle.
-      if (
-        fieldDefinition.valueType !== 'component' ||
-        fieldDefinition.ofComponents.length === 0
-      ) {
-        continue;
-      }
-
-      for (const cId of fieldDefinition.ofComponents) {
-        const component = await this.read({ projectId, id: cId });
-        await this.validateNoCircularReferences(
-          cId,
-          component.fieldDefinitions,
-          projectId,
-          new Set(visited)
-        );
-      }
+    const ring = await componentRingOf({
+      componentId,
+      fieldDefinitions,
+      read: async (id) => (await this.read({ projectId, id })).fieldDefinitions,
+    });
+    const closing = ring?.at(-1);
+    if (closing !== undefined) {
+      throw CoreError.badRequest(
+        `Circular component reference detected: Component "${closing}" creates a cycle`
+      );
     }
   }
 

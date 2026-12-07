@@ -2,6 +2,7 @@ import Path from 'node:path';
 import Fs from 'fs-extra';
 import CodeBlockWriter from 'code-block-writer';
 import { keysOf } from '../util/typedObject.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import {
   flattenFieldDefinitions,
   makeComponentsContext,
@@ -469,7 +470,8 @@ function writeValuesProperty(
  * no disk.
  *
  * Rejects with a plain `Error`, not a `CoreError`, when a dynamic field's
- * `ofComponents` names a Component the Project does not hold.
+ * `ofComponents` names a Component the Project does not hold, and with
+ * `PreconditionFailed` while a Collection or a Component cannot be read.
  */
 export async function generateTypesForProject(
   project: Project
@@ -483,14 +485,18 @@ export async function generateTypesForProject(
   });
 
   // Load all collections and components
-  const { list: collections } = await core.collections.list({
-    projectId: project.id,
-    limit: 0,
-  });
-  const { list: components } = await core.components.list({
-    projectId: project.id,
-    limit: 0,
-  });
+  const { list: collections, unreadable: unreadableCollections } =
+    await core.collections.list({ projectId: project.id, limit: 0 });
+  refuseUnreadable(
+    unreadableCollections,
+    `Collections of Project "${project.id}"`
+  );
+  const { list: components, unreadable: unreadableComponents } =
+    await core.components.list({ projectId: project.id, limit: 0 });
+  refuseUnreadable(
+    unreadableComponents,
+    `Components of Project "${project.id}"`
+  );
 
   // Build component lookup context for dynamic field typing
   const ctx = makeComponentsContext(components);
@@ -716,6 +722,7 @@ export async function generateTypesForProject(
 /**
  * Generates type files for the given projects into the output directory.
  * Returns a map of project ID -> output file path (relative to outDir).
+ * Throws `PreconditionFailed` while a Project it generates for cannot be read.
  */
 export async function generateTypes({
   outDir,
@@ -730,7 +737,8 @@ export async function generateTypes({
   const projectsToGenerate: Project[] = [];
 
   if (projects === 'all') {
-    const { list } = await core.projects.list({ limit: 0 });
+    const { list, unreadable } = await core.projects.list({ limit: 0 });
+    refuseUnreadable(unreadable, 'Projects');
     projectsToGenerate.push(...list);
   } else {
     for (const projectId of projects) {
@@ -821,14 +829,14 @@ async function generateTypesAs({
 }
 
 /**
- * Writes into the caller's project: `types.ts` for a single Project, or one
- * `types-{projectId}.ts` per Project, into `outDir`. It creates that
- * directory and overwrites on every run.
+ * Writes `types.ts` for one Project, or a `types-{projectId}.ts` per Project,
+ * into `outDir`, creating it and overwriting on every run. An unreadable
+ * Collection or Component, or Project under `all`, throws `PreconditionFailed`.
  *
  * `language: 'js'` loads the optional `tsdown` and `typescript` peers once a
  * Project gave it something to compile, throwing `PreconditionFailed` when
  * they are absent, and deletes the `.ts` sources once they compile. With
- * `options.watch` it resolves after the first run and leaves a watcher running.
+ * `options.watch` it resolves after the first run, leaving a watcher.
  *
  * @see ../../docs/api-clients.md
  */

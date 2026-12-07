@@ -161,7 +161,9 @@ describe('documentation', () => {
 
     it('reports the declaration being renamed away', () => {
       expect(() =>
-        errorReasonsOf("export type CoreErrorCause =\n  | 'textual_conflict';")
+        errorReasonsOf(
+          "export const coreErrorCauseSchema = z.enum([\n  'textual_conflict',\n]);"
+        )
       ).toThrow('CoreErrorReason is not declared as expected');
     });
   });

@@ -9,6 +9,7 @@ import type {
   Entry,
   Project,
 } from '../index.node.js';
+import Fs from 'fs-extra';
 import Os from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -403,6 +404,53 @@ describe('API', function () {
     expect(entries.list.length).toEqual(1);
     expect(entries.total).toEqual(1);
     expect(entries.list.find((p) => p.id === entry.id)?.id).toEqual(entry.id);
+  });
+
+  it('answers an Entry it cannot read beside the page, rather than failing', async function () {
+    const other = await createProject();
+    try {
+      const otherCollection = await createCollection(other.id);
+      const otherAsset = await createAsset(other.id);
+      const broken = await createEntry(
+        other.id,
+        otherCollection.id,
+        otherAsset.id
+      );
+      const projectPath = core.util.pathTo.project(other.id);
+      const path = core.util.pathTo.entryFile(
+        other.id,
+        otherCollection.id,
+        broken.id
+      );
+      await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+      await core.git.add(projectPath, [path]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'entry', id: broken.id },
+      });
+      // Drops what the API's Core cached of the file
+      await core.git.reset(projectPath, 'hard', 'HEAD');
+
+      const res = await client.content.v1.projects[':projectId'].collections[
+        ':collectionIdOrSlug'
+      ].entries.$get({
+        param: { projectId: other.id, collectionIdOrSlug: otherCollection.id },
+        query: {},
+      });
+
+      expect(res.status).toEqual(200);
+      const entries = await res.json();
+      expect(entries.list).toEqual([]);
+      expect(entries.unreadable).toEqual([
+        {
+          id: broken.id,
+          type: 'Internal',
+          message: expect.any(String) as string,
+        },
+      ]);
+    } finally {
+      await other.destroy();
+    }
   });
 
   it('should be able to list all Entries by collection slug via API', async function () {

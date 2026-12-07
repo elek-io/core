@@ -173,9 +173,9 @@ export interface UniqueValueConflict {
   language: SupportedLanguage;
   value: string;
   /**
-   * The id of the Entry that already holds this value.
+   * The ids of every other Entry that already holds this value.
    */
-  conflictingEntryId: Uuid;
+  conflictingEntryIds: Uuid[];
 }
 
 /**

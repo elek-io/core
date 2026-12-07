@@ -1,18 +1,28 @@
 import Fs from 'fs-extra';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Path from 'node:path';
+import type { ZodType } from 'zod';
 import { CoreError } from '../util/shared.js';
 import {
+  collectionFileSchema,
+  componentFileSchema,
+  contractFileSchema,
+  destinationFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
+  type CollectionFile,
+  type ComponentFile,
+  type ContractFile,
+  type DestinationFile,
   type ElekIoCoreOptions,
   type FileReference,
   type ObjectType,
   type ProjectFile,
   type ProjectLanguages,
   type ServiceType,
+  type UnreadableObject,
   type Uuid,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
@@ -34,7 +44,7 @@ import type { LogService } from './LogService.js';
  * folders on disk. It hands them three things:
  *
  * - git-backed writes that roll the working tree back when the body throws
- * - list reads that tolerate a single unreadable file rather than failing
+ * - list reads that answer what they could not read beside what they read
  * - reference listing over a Project's folders
  */
 export abstract class AbstractEntityService extends AbstractService {
@@ -155,6 +165,27 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
+   * Every Collection of a Project, in folder order, parsed against the full
+   * Collection schema. One that does not parse fails the read rather than
+   * being dropped, because a Contract exported from the Project and a
+   * Mapping read against it are about all of them or none.
+   */
+  protected async readCollections(projectId: Uuid): Promise<CollectionFile[]> {
+    const references = await this.listReferences(
+      objectTypeSchema.enum.collection,
+      projectId
+    );
+    return Promise.all(
+      references.map(({ id }) =>
+        this.jsonFileService.read(
+          this.pathTo.collectionFile(projectId, id),
+          collectionFileSchema
+        )
+      )
+    );
+  }
+
+  /**
    * Runs an operation and, when it throws, removes every `cleanupPaths` entry
    * and resets the working tree before re-throwing the original error.
    *
@@ -209,26 +240,128 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
-   * Runs multiple promises, logs rejected results, returns fulfilled values.
+   * Writes the file of a new object into a folder of its own, with every file
+   * of `beside` inside that folder, then adds and commits them as one
+   * `create`. A failure removes the folder and resets the working tree, so
+   * nothing of it stays.
+   *
+   * The id is the one the file carries, which the caller picks: `create()` a
+   * new one, and an import the Contract's own. So no public call takes an id
+   * it is given. Guards and validation are the caller's.
    */
-  protected async collectResults<T>(promises: Promise<T>[]): Promise<T[]> {
-    const settled = await Promise.allSettled(promises);
-    const values: T[] = [];
-    for (const r of settled) {
-      if (r.status === 'fulfilled') {
-        values.push(r.value);
-      } else {
-        this.logService.warn({
-          source: 'core',
-          message: `collectResults: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`,
-          meta: {
-            'exception.message':
-              r.reason instanceof Error ? r.reason.message : String(r.reason),
-          },
-        });
+  protected async createObjectFile(
+    projectId: Uuid,
+    created: ObjectFileToCreate,
+    beside: readonly FileBeside[] = []
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(projectId);
+    const { id } = created.file;
+    const folderPath = {
+      collection: this.pathTo.collection,
+      component: this.pathTo.component,
+      contract: this.pathTo.contract,
+      destination: this.pathTo.destination,
+    }[created.objectType](projectId, id);
+
+    await this.withGitRollback(projectPath, async () => {
+      await Fs.ensureDir(folderPath);
+      let filePath: string;
+      switch (created.objectType) {
+        case 'collection':
+          filePath = this.pathTo.collectionFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            collectionFileSchema
+          );
+          break;
+        case 'component':
+          filePath = this.pathTo.componentFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            componentFileSchema
+          );
+          break;
+        case 'contract':
+          filePath = this.pathTo.contractFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            contractFileSchema
+          );
+          break;
+        case 'destination':
+          filePath = this.pathTo.destinationFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            destinationFileSchema
+          );
+          break;
       }
+      for (const { file, path, schema } of beside) {
+        await this.jsonFileService.create(file, path, schema);
+      }
+      await this.gitService.add(projectPath, [
+        filePath,
+        ...beside.map(({ path }) => path),
+      ]);
+      await this.gitService.commit(projectPath, {
+        method: 'create',
+        reference: { objectType: created.objectType, id },
+      });
+    }, [folderPath]);
+  }
+
+  /**
+   * Reads every id, keeping their order, and answers what read beside what
+   * did not, each by its id and the `CoreError` its read raised.
+   *
+   * Nothing unreadable fails the call. It logs one warning naming the ids
+   * and the error types, never a message, because a validation message can
+   * hold the Value it rejected.
+   */
+  protected async collectResults<T>(
+    ids: readonly string[],
+    read: (id: string) => Promise<T>
+  ): Promise<{ list: T[]; unreadable: UnreadableObject[] }> {
+    const results = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return { id, isRead: true as const, value: await read(id) };
+        } catch (error) {
+          return { id, isRead: false as const, error };
+        }
+      })
+    );
+    const list: T[] = [];
+    const unreadable: UnreadableObject[] = [];
+    for (const result of results) {
+      if (result.isRead) {
+        list.push(result.value);
+        continue;
+      }
+      const error =
+        result.error instanceof CoreError
+          ? result.error
+          : CoreError.fromUnknown(result.error);
+      unreadable.push({
+        id: result.id,
+        type: error.type,
+        ...(error.reason === undefined ? {} : { reason: error.reason }),
+        message: error.message,
+      });
     }
-    return values;
+    if (unreadable.length > 0) {
+      this.logService.warn({
+        source: 'core',
+        message: `Could not read ${unreadable.length} of ${ids.length} ${this.type} objects: ${unreadable
+          .map(({ id, type }) => `"${id}" (${type})`)
+          .join(', ')}`,
+      });
+    }
+    return { list, unreadable };
   }
 
   /**
@@ -272,6 +405,18 @@ export abstract class AbstractEntityService extends AbstractService {
           throw CoreError.badRequest('Missing required parameter "projectId"');
         }
         return this.getFolderReferences(this.pathTo.components(projectId));
+
+      case objectTypeSchema.enum.contract:
+        if (!projectId) {
+          throw CoreError.badRequest('Missing required parameter "projectId"');
+        }
+        return this.getFolderReferences(this.pathTo.contracts(projectId));
+
+      case objectTypeSchema.enum.destination:
+        if (!projectId) {
+          throw CoreError.badRequest('Missing required parameter "projectId"');
+        }
+        return this.getFolderReferences(this.pathTo.destinations(projectId));
 
       case objectTypeSchema.enum.entry:
         if (!projectId) {
@@ -362,6 +507,24 @@ export abstract class AbstractEntityService extends AbstractService {
 
     return results.filter(isNotEmpty);
   }
+}
+
+/** The file of a new object `createObjectFile()` writes, by its type */
+type ObjectFileToCreate =
+  | { objectType: 'collection'; file: CollectionFile }
+  | { objectType: 'component'; file: ComponentFile }
+  | { objectType: 'contract'; file: ContractFile }
+  | { objectType: 'destination'; file: DestinationFile };
+
+/**
+ * A file that is no object file, written into the folder of the object
+ * `createObjectFile()` creates, such as a Contract's copy of one version
+ */
+interface FileBeside {
+  file: unknown;
+  /** Inside the object's folder, so removing that folder undoes it */
+  path: string;
+  schema: ZodType;
 }
 
 /**

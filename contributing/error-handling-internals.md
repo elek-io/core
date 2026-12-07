@@ -41,10 +41,12 @@ The branch guard runs right after the provisioned one, so a provisioned copy, wh
 
 So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the branch, then the real validation.
 
-`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
+`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates most of them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
 
 - It allows the upgrade branch beside `draft`, which is the one state `assertOnDraft` lets past.
 - The allowance lives in an `AsyncLocalStorage`, so it reaches the upgrade's own calls and nothing else. A write a consumer starts beside a running upgrade reads no store and keeps its refusal, rather than committing onto a branch a failed upgrade deletes.
+
+`project.json`, a `contract.json` and a `destination.json` are written directly instead, because no public update method of theirs takes a whole file. Those three writes reach no guard at all, so the upgrade's own refusal off `draft` is what holds them to its branch.
 
 ### The two-stage parse
 
@@ -105,22 +107,31 @@ Two things about the reset decide what may go inside the wrapper:
 - **It is repository wide.** `git reset --hard HEAD` restores the whole working tree rather than the paths the operation touched, so it also discards an uncommitted change made outside the call. Core's own writes always commit, so losing something means a caller edited a Project folder by hand while a write was in flight.
 - **It resets to `HEAD`, not to where the call started.** A body that commits twice keeps the first commit, because `HEAD` has already moved. An operation that has to be all-or-nothing therefore makes exactly one commit, which is why the cascades collect `filesToGitAdd` and stage them together.
 
+An operation that cannot make one commit resets to the commit it started on instead, which is what `DestinationService.undoneOnFailure` does for creating from a theme. That create writes a Component, its record on the Destination, the Collection and the Mapping through three services, each committing its own file.
+
+- **What it wraps is all or nothing.** `createCollection()` wraps its whole create, so a failure anywhere in it leaves no Collection and no Component for the next call to refuse on. `createFieldDefinition()` wraps one step at a time, because a refused create keeps the Components it wrote and recorded, which is what the `resolutions` round trip retries with.
+- **The reset's own failure is logged and swallowed**, the way `ReleaseService.unwind` handles its steps, so the caller is told what made the step fail rather than what failed while undoing it.
+- **It reaches further back than `HEAD`**, and is repository wide the same way, so a commit another call landed during the step would go with it.
+
 Two `ProjectService` methods cannot use it:
 
 - `create` runs `ensureDir`, then `git init`, then the first commit, so for most of its window there is no `HEAD` to reach. It removes the folder it made instead.
 - `delete` wraps only the removal. Its guards run first, so a refused delete never resets a working tree it was not allowed to touch in the first place.
 
-### `collectResults` - partial failure tolerance for list operations
+### `collectResults` - a list answers what it could not read
 
-List operations use `collectResults` (`src/service/AbstractEntityService.ts`) with `Promise.allSettled` to tolerate individual read failures without failing the entire list:
+Every `list()` reads its ids through `collectResults` (`src/service/AbstractEntityService.ts`), which answers what read beside what did not, rather than failing the list:
 
 ```typescript
-const assets = await this.collectResults(
-  partialAssetReferences.map((ref) =>
-    this.read({ projectId: props.projectId, id: ref.id })
-  )
+const { list, unreadable } = await this.collectResults(ids, (id) =>
+  this.read({ projectId: props.projectId, id })
 );
 ```
+
+- **Nothing unreadable is dropped.** Dropping one with a warning let a site's build, an export and the Release check go on without an object the Project holds, so the person never learned it was missing.
+- **Answering is the default, refusing is the caller's.** Desktop and the local API show a broken object beside the ones that read, so the list itself never throws.
+- **A caller that would ship or check content without it refuses.** A site's build, `elek export`, both generators, `elek website:update`, keeping a Contract and the Release check call `refuseUnreadable()` from `src/util/unreadable.ts`, which throws `PreconditionFailed` with the reason `unreadable_objects`.
+- **The log carries ids and error types only.** An item's `message` is the error's own, and a validation message can hold the Value it rejected, see [`logging.md`](./logging.md).
 
 ### API error handling
 

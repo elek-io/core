@@ -1,0 +1,233 @@
+import {
+  contractSchema,
+  flattenFieldDefinitions,
+  type CollectionFile,
+  type ComponentFile,
+  type Contract,
+  type FieldDefinition,
+  type FieldDefinitionOrGroup,
+  type SupportedLanguage,
+  type Uuid,
+} from '../schema/index.js';
+import { CoreError } from './shared.js';
+import { keysOf } from './typedObject.js';
+
+/** A Collection or Component a Contract names but does not hold */
+export interface MissingContractReference {
+  objectType: 'collection' | 'component';
+  /** The id the field definition names */
+  id: Uuid;
+  /** The Collection or Component holding the field definition */
+  referencedBy: Uuid;
+  fieldDefinitionId: Uuid;
+}
+
+/**
+ * Every Collection and Component the given field definitions name, through
+ * an `entry` or `markdown` field's `ofCollections` and a `dynamic` field's
+ * `ofComponents`.
+ *
+ * An empty list on either means every Collection or Component of the
+ * Project, so it names none in particular and yields nothing.
+ */
+export function referencedIdsOf(fieldDefinitions: FieldDefinition[]): {
+  collections: Map<Uuid, Uuid>;
+  components: Map<Uuid, Uuid>;
+} {
+  const collections = new Map<Uuid, Uuid>();
+  const components = new Map<Uuid, Uuid>();
+  for (const fieldDefinition of fieldDefinitions) {
+    if ('ofCollections' in fieldDefinition) {
+      for (const id of fieldDefinition.ofCollections) {
+        collections.set(id, fieldDefinition.id);
+      }
+    }
+    if ('ofComponents' in fieldDefinition) {
+      for (const id of fieldDefinition.ofComponents) {
+        components.set(id, fieldDefinition.id);
+      }
+    }
+  }
+  return { collections, components };
+}
+
+/**
+ * Every Collection and Component the Contract's own Collections and
+ * Components name and the Contract does not hold, so exporting one refuses
+ * instead of writing a Contract whose references lead nowhere.
+ *
+ * Empty for a Contract whose references are closed, which is what a Contract
+ * exported from a Project with no dangling reference yields.
+ */
+export function missingContractReferences(props: {
+  collections: readonly CollectionFile[];
+  components: readonly ComponentFile[];
+}): MissingContractReference[] {
+  const collectionIds = new Set(props.collections.map(({ id }) => id));
+  const componentIds = new Set(props.components.map(({ id }) => id));
+  const missing: MissingContractReference[] = [];
+
+  const holders: Array<{ id: Uuid; fieldDefinitions: FieldDefinition[] }> = [
+    ...props.collections.map((collection) => ({
+      id: collection.id,
+      fieldDefinitions: flattenFieldDefinitions(collection.fieldDefinitions),
+    })),
+    ...props.components.map((component) => ({
+      id: component.id,
+      fieldDefinitions: component.fieldDefinitions,
+    })),
+  ];
+
+  for (const holder of holders) {
+    const referenced = referencedIdsOf(holder.fieldDefinitions);
+    for (const [id, fieldDefinitionId] of referenced.collections) {
+      if (collectionIds.has(id) === false) {
+        missing.push({
+          objectType: 'collection',
+          id,
+          referencedBy: holder.id,
+          fieldDefinitionId,
+        });
+      }
+    }
+    for (const [id, fieldDefinitionId] of referenced.components) {
+      if (componentIds.has(id) === false) {
+        missing.push({
+          objectType: 'component',
+          id,
+          referencedBy: holder.id,
+          fieldDefinitionId,
+        });
+      }
+    }
+  }
+
+  return missing;
+}
+
+/** A translatable text of a Contract, which may leave a language out */
+type Translated = Partial<Record<SupportedLanguage, string>> | null;
+
+/**
+ * Every language a Contract's names, descriptions and labels carry, in the
+ * order they first appear, which is what a Project made from it supports.
+ */
+export function contractLanguages(contract: Contract): SupportedLanguage[] {
+  const texts: Translated[] = [];
+  const ofFields = (fields: readonly FieldDefinitionOrGroup[]): void => {
+    for (const field of fields) {
+      texts.push(field.label, field.description);
+      if ('isGroup' in field) {
+        ofFields(field.fieldDefinitions);
+      } else if ('options' in field) {
+        texts.push(...field.options.map(({ label }) => label));
+      }
+    }
+  };
+  for (const collection of contract.collections) {
+    texts.push(
+      collection.name.singular,
+      collection.name.plural,
+      collection.description
+    );
+    ofFields(collection.fieldDefinitions);
+  }
+  for (const component of contract.components) {
+    texts.push(component.name, component.description);
+    ofFields(component.fieldDefinitions);
+  }
+
+  const languages = new Set<SupportedLanguage>();
+  for (const text of texts) {
+    for (const language of keysOf(text ?? {})) {
+      languages.add(language);
+    }
+  }
+  return [...languages];
+}
+
+/**
+ * Why a Contract cannot become a Project's own Collections and Components,
+ * or null when it can: two Collections or two Components under one id, or
+ * under one slug, which a Project holds once. Names ids only, because a slug
+ * is what the theme's author typed.
+ */
+export function classifyContractDuplicates(
+  contract: Contract
+): CoreError | null {
+  const twice = (
+    objectType: 'Collections' | 'Components',
+    keyed: ReadonlyArray<{ id: Uuid; key: string }>
+  ): string[] => {
+    const firstByKey = new Map<string, Uuid>();
+    const found: string[] = [];
+    for (const { id, key } of keyed) {
+      const first = firstByKey.get(key);
+      if (first === undefined) {
+        firstByKey.set(key, id);
+      } else {
+        found.push(
+          first === id
+            ? `${objectType} "${id}" twice`
+            : `${objectType} "${first}" and "${id}" under one slug`
+        );
+      }
+    }
+    return found;
+  };
+  const found = [
+    ...twice(
+      'Collections',
+      contract.collections.map(({ id }) => ({ id, key: `id ${id}` }))
+    ),
+    ...twice(
+      'Collections',
+      contract.collections.map(({ id, slug }) => ({
+        id,
+        key: `slug ${slug.plural}`,
+      }))
+    ),
+    ...twice(
+      'Components',
+      contract.components.map(({ id }) => ({ id, key: `id ${id}` }))
+    ),
+    ...twice(
+      'Components',
+      contract.components.map(({ id, slug }) => ({ id, key: `slug ${slug}` }))
+    ),
+  ];
+  if (found.length === 0) {
+    return null;
+  }
+  return CoreError.badRequest(
+    `The Contract holds ${found.join(', ')}, which a Project holds once. Give each its own id and slug.`
+  );
+}
+
+/**
+ * The Contract a file's text holds. `source` names the file the way the
+ * message opens, such as `The file at "<path>"`.
+ *
+ * Throws `BadRequest` for text that does not parse as JSON and for JSON that
+ * is no Contract. The message names the file rather than quoting it, because
+ * the text is the author's own.
+ */
+export function parseContract(text: string, source: string): Contract {
+  let content: unknown;
+  try {
+    content = JSON.parse(text);
+  } catch (error) {
+    throw CoreError.badRequest(
+      `${source} is no Contract: it does not parse as JSON.`,
+      error
+    );
+  }
+  const parsed = contractSchema.safeParse(content);
+  if (parsed.success === false) {
+    throw CoreError.badRequest(
+      `${source} is no Contract: ${parsed.error.message}`,
+      parsed.error
+    );
+  }
+  return parsed.data;
+}
