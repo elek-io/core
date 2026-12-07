@@ -166,16 +166,6 @@ export class CollectionService
       props,
       async (validatedProps) => {
         const id = uuid();
-        const projectPath = this.pathTo.project(validatedProps.projectId);
-        const collectionPath = this.pathTo.collection(
-          validatedProps.projectId,
-          id
-        );
-        const collectionFilePath = this.pathTo.collectionFile(
-          validatedProps.projectId,
-          id
-        );
-
         const slugPlural = slug(validatedProps.slug.plural);
 
         const index = await this.getSlugIndex(validatedProps.projectId);
@@ -207,19 +197,10 @@ export class CollectionService
           updated: null,
         };
 
-        await this.withGitRollback(projectPath, async () => {
-          await Fs.ensureDir(collectionPath);
-          await this.jsonFileService.create(
-            collectionFile,
-            collectionFilePath,
-            collectionFileSchema
-          );
-          await this.gitService.add(projectPath, [collectionFilePath]);
-          await this.gitService.commit(projectPath, {
-            method: 'create',
-            reference: { objectType: 'collection', id },
-          });
-        }, [collectionPath]);
+        await this.createObjectFile(validatedProps.projectId, {
+          objectType: 'collection',
+          file: collectionFile,
+        });
 
         // The next lookup rebuilds from disk, which now holds the Collection
         this.dropSlugIndex(validatedProps.projectId);

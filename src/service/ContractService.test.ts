@@ -1,21 +1,26 @@
 import Fs from 'fs-extra';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import core, {
   flattenFieldDefinitions,
   uuid,
   type Collection,
+  type Contract,
   type EntryFieldDefinition,
+  type FieldDefinition,
+  type SupportedLanguage,
 } from '../test/setup.js';
 import {
   createCollection,
   createComponent,
   createProject,
+  createTmpCore,
   expectCoreError,
 } from '../test/util.js';
 import { writeKeptContract } from '../test/theme.js';
 
 /**
- * Exporting a Contract from a Project, and reading the ones a Project keeps.
+ * Exporting a Contract from a Project, importing one as a new Project, and
+ * reading the ones a Project keeps.
  * Keeping one is a step of adding a website, in `DestinationService.test.ts`,
  * and reading one from a theme's git address is in
  * `ContractService.theme.test.ts`, which needs repositories.
@@ -179,6 +184,268 @@ describe('ContractService', function () {
         fieldDefinitions: collection.fieldDefinitions,
       });
       await expect(exported()).resolves.toBeDefined();
+    });
+  });
+
+  describe('import', function () {
+    /** Every Project an import made, removed once the tests are done */
+    const made: string[] = [];
+
+    afterAll(async function () {
+      for (const id of made) {
+        await core.projects.delete({ id, force: true });
+      }
+    });
+
+    async function imported(
+      contract: Contract,
+      defaultLanguage: SupportedLanguage = 'en'
+    ) {
+      const project = await core.contracts.import({
+        contract,
+        name: 'Dealer site',
+        description: 'The dealer site at 1.0.0',
+        defaultLanguage,
+      });
+      made.push(project.id);
+      return project;
+    }
+
+    /** Asserts the import refused with the type and words given, making nothing */
+    async function expectRefused(
+      contract: Contract,
+      type: 'BadRequest',
+      text: string
+    ) {
+      const before = await core.projects.count();
+      await expectCoreError(imported(contract), type, text);
+      expect(await core.projects.count()).toEqual(before);
+    }
+
+    it("creates a Project holding the Contract's Collections and Components under its own ids", async function () {
+      const contract = await exported();
+
+      const project = await imported(contract);
+
+      expect(project).toMatchObject({
+        name: 'Dealer site',
+        description: 'The dealer site at 1.0.0',
+      });
+      const collections = await core.collections.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(collections.list.map(({ id }) => id)).toEqual(
+        contract.collections.map(({ id }) => id)
+      );
+      expect(collections.list[0]?.fieldDefinitions).toEqual(
+        contract.collections[0]?.fieldDefinitions
+      );
+      const components = await core.components.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(components.list.map(({ id }) => id)).toEqual(
+        contract.components.map(({ id }) => id)
+      );
+    });
+
+    it('exports the Contract it was imported from, ids and all', async function () {
+      const contract = await exported();
+      const project = await imported(contract);
+
+      const again = await core.contracts.export({
+        projectId: project.id,
+        name: contract.name,
+        version: contract.version,
+      });
+
+      expect(again).toMatchObject({
+        collections: contract.collections.map(
+          ({ id, slug, fieldDefinitions }) => ({ id, slug, fieldDefinitions })
+        ),
+        components: contract.components.map(
+          ({ id, slug, fieldDefinitions }) => ({ id, slug, fieldDefinitions })
+        ),
+      });
+    });
+
+    it('commits each Component and each Collection on draft, the way a create does', async function () {
+      const contract = await exported();
+      const project = await imported(contract);
+      const projectPath = core.util.pathTo.project(project.id);
+
+      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+      expect((await core.git.status(projectPath)).files).toEqual([]);
+      const created = (await core.git.log(projectPath))
+        .map(({ message }) => message)
+        .filter(({ reference }) => reference.objectType !== 'project')
+        .toReversed();
+      expect(created).toEqual([
+        ...contract.components.map(({ id }) => ({
+          method: 'create',
+          reference: { objectType: 'component', id },
+        })),
+        ...contract.collections.map(({ id }) => ({
+          method: 'create',
+          reference: { objectType: 'collection', id },
+        })),
+      ]);
+    });
+
+    it('supports every language the Contract carries, and the default language', async function () {
+      const project = await imported(await exported(), 'fr');
+
+      expect(project.settings.language).toEqual({
+        default: 'fr',
+        supported: ['en', 'de', 'fr'],
+      });
+    });
+
+    it('keeps a label missing a language as it was exported', async function () {
+      const contract = structuredClone(await exported());
+      const component = contract.components[0];
+      const field = component?.fieldDefinitions[0];
+      if (component === undefined || field === undefined) {
+        throw new Error('The Contract holds no Component with a field');
+      }
+      field.label = { en: 'Title' };
+
+      const project = await imported(contract);
+
+      expect(
+        (
+          await core.components.read({
+            projectId: project.id,
+            id: component.id,
+          })
+        ).fieldDefinitions[0]?.label
+      ).toEqual({ en: 'Title' });
+    });
+
+    it('holds no Contract and no Destination', async function () {
+      const project = await imported(await exported());
+
+      expect(await core.contracts.count({ projectId: project.id })).toEqual(0);
+      expect(await core.destinations.count({ projectId: project.id })).toEqual(
+        0
+      );
+    });
+
+    it('refuses two Collections under one id, and makes no Project', async function () {
+      const contract = structuredClone(await exported());
+      const twin = structuredClone(contract.collections[0]);
+      if (twin === undefined) {
+        throw new Error('The Contract holds no Collection');
+      }
+      twin.slug = { singular: 'twin', plural: 'twins' };
+      contract.collections.push(twin);
+
+      await expectRefused(contract, 'BadRequest', `"${twin.id}"`);
+    });
+
+    it('refuses two Components under one slug, and makes no Project', async function () {
+      const contract = structuredClone(await exported());
+      const twin = structuredClone(contract.components[0]);
+      if (twin === undefined) {
+        throw new Error('The Contract holds no Component');
+      }
+      twin.id = uuid();
+      contract.components.push(twin);
+
+      await expectRefused(contract, 'BadRequest', `"${twin.id}"`);
+    });
+
+    it('refuses a reference to a Collection the Contract does not hold, and makes no Project', async function () {
+      const contract = structuredClone(await exported());
+      const gone = uuid();
+      const reference = flattenFieldDefinitions(
+        contract.collections[0]?.fieldDefinitions ?? []
+      ).find((field) => 'ofCollections' in field);
+      if (reference === undefined || !('ofCollections' in reference)) {
+        throw new Error('The Contract holds no reference field');
+      }
+      reference.ofCollections = [gone];
+
+      await expectRefused(contract, 'BadRequest', `"${gone}"`);
+    });
+
+    it('refuses Components that point at each other in a ring, and makes no Project', async function () {
+      const contract = structuredClone(await exported());
+      const hero = contract.components[0];
+      if (hero === undefined) {
+        throw new Error('The Contract holds no Component');
+      }
+      const ring: FieldDefinition = {
+        id: uuid(),
+        slug: 'ring',
+        valueType: 'component',
+        fieldType: 'dynamic',
+        label: { en: 'Ring', de: 'Ring' },
+        description: null,
+        isRequired: false,
+        isDisabled: false,
+        isUnique: false,
+        inputWidth: '12',
+        ofComponents: [hero.id],
+        min: null,
+        max: null,
+      };
+      hero.fieldDefinitions.push(ring);
+
+      await expectRefused(contract, 'BadRequest', `"${hero.id}"`);
+    });
+
+    it('refuses while Core is read-only, and makes no Project', async function () {
+      const { core: readOnly } = createTmpCore({ isReadOnly: true });
+
+      await expectCoreError(
+        readOnly.contracts.import({
+          contract: await exported(),
+          name: 'Dealer site',
+          description: 'The dealer site at 1.0.0',
+          defaultLanguage: 'en',
+        }),
+        'PreconditionFailed',
+        'read-only',
+        'read_only_mode'
+      );
+
+      expect(await readOnly.projects.count()).toEqual(0);
+    });
+
+    it('refuses without a User, and makes no Project', async function () {
+      const { core: userless } = createTmpCore();
+
+      await expectCoreError(
+        userless.contracts.import({
+          contract: await exported(),
+          name: 'Dealer site',
+          description: 'The dealer site at 1.0.0',
+          defaultLanguage: 'en',
+        }),
+        'Unauthorized'
+      );
+
+      expect(await userless.projects.count()).toEqual(0);
+    });
+
+    it('removes the Project when a write fails, and throws what failed', async function () {
+      const before = await core.projects.count();
+      const commit = core.git.commit.bind(core.git);
+      const spy = vi
+        .spyOn(core.git, 'commit')
+        .mockImplementation(async (path, message) => {
+          if (message.reference.objectType === 'collection') {
+            throw new Error('The disk is full');
+          }
+          return commit(path, message);
+        });
+
+      await expectCoreError(imported(await exported()), 'Internal');
+
+      spy.mockRestore();
+      expect(await core.projects.count()).toEqual(before);
     });
   });
 

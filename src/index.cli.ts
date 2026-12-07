@@ -8,6 +8,7 @@ import {
   generateApiClientAction,
   exportContractAction,
   generateTypesAction,
+  importContractAction,
   provisionAction,
   startApiAction,
   websiteAddAction,
@@ -19,6 +20,7 @@ import {
   generateApiClientSchema,
   exportContractSchema,
   generateTypesSchema,
+  importContractSchema,
   provisionSchema,
   websiteAddSchema,
   websiteUpdateSchema,
@@ -144,6 +146,34 @@ program
     });
 
     await exportContractAction(props);
+  });
+
+program
+  .command('import:contract')
+  .description(
+    "Imports a theme's elek.contract.json as a new Project, under the Contract's own Collection and Component ids"
+  )
+  .argument(
+    '[dir]',
+    "The directory holding the elek.contract.json, which is the theme's repository",
+    '.'
+  )
+  .requiredOption(
+    '--default-language <code>',
+    'The language the new Project opens in, such as "en". It supports this one beside every language the Contract carries.'
+  )
+  .option(
+    '-n, --name <name>',
+    "The name of the new Project. Defaults to the Contract's name."
+  )
+  .option(
+    '--description <text>',
+    "The description of the new Project. Defaults to the Contract's name and version."
+  )
+  .action(async (dir, options) => {
+    const props = importContractSchema.parse({ dir, ...options });
+
+    await importContractAction(props);
   });
 
 program

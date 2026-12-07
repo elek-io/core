@@ -459,6 +459,10 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
 - `elek export:contract --project <id> [outDir]` - write a theme's `elek.contract.json` from a Project's Collections and Components, into `outDir`, which defaults to the current directory.
   - `--name` and `--contract-version` are kept from the Contract already in the directory when left out, so a rerun after the Project changed follows it without repeating them. The first run has no file to read them from and needs both. It is not `--version`, which answers with the CLI's own version.
   - See [`destinations.md`](./destinations.md#a-contract).
+- `elek import:contract [dir] --default-language <code>` - make a new Project from the `elek.contract.json` in `dir`, which defaults to the current directory, under the Contract's own Collection and Component ids, and print its id.
+  - `--name` defaults to the Contract's name and `--description` to its name and version.
+  - It commits, so it needs a User set with [`core.user.set()`](#setting-the-user-required-before-writing), which no `elek` command does.
+  - See [changing a theme's Contract](./destinations.md#changing-a-themes-contract).
 - `elek website:add --project <id> --name <website> --theme <address>` - add a website to a Project from its theme's git address, at the newest version tagged there, and print what the website cannot take yet.
   - `--theme-version` pins a version instead. It is not `--version`, which answers with the CLI's own version.
   - It commits, so it needs a User set with [`core.user.set()`](#setting-the-user-required-before-writing), which no `elek` command does, and a Project that is a working copy in the data directory rather than a provisioned copy. elek.io Desktop is both.

@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { uuidSchema, versionSchema } from './baseSchema.js';
+import {
+  supportedLanguageSchema,
+  uuidSchema,
+  versionSchema,
+} from './baseSchema.js';
 import { contractNameSchema } from './contractSchema.js';
 import { contentRefSchema } from './projectSchema.js';
 
@@ -129,6 +133,24 @@ export const exportContractSchema = z.object({
   version: versionSchema.optional(),
 });
 export type ExportContractProps = z.infer<typeof exportContractSchema>;
+
+export const importContractSchema = z.object({
+  /**
+   * The directory holding the `elek.contract.json` to import, which is the
+   * theme's repository
+   */
+  dir: z.string().default('.'),
+  defaultLanguage: supportedLanguageSchema,
+  /**
+   * The Contract's name when left out
+   */
+  name: z.string().trim().min(1).optional(),
+  /**
+   * The Contract's name and version when left out
+   */
+  description: z.string().trim().min(1).optional(),
+});
+export type ImportContractProps = z.infer<typeof importContractSchema>;
 
 export const websiteAddSchema = z.object({
   /**

@@ -7,8 +7,10 @@ import {
   contractVersionFileSchema,
   countContractsSchema,
   contractFromProjectSchema,
+  flattenFieldDefinitions,
   listContractsSchema,
   objectTypeSchema,
+  projectFromContractSchema,
   readContractSchema,
   readContractVersionSchema,
   readThemeContractSchema,
@@ -24,6 +26,8 @@ import {
   type KeptContract,
   type ListContractsProps,
   type PaginatedList,
+  type Project,
+  type ProjectFromContractProps,
   type ReadContractProps,
   type ReadContractVersionProps,
   type ReadThemeContractProps,
@@ -31,10 +35,16 @@ import {
   type ThemeVersionsProps,
   type Uuid,
 } from '../schema/index.js';
-import { missingContractReferences } from '../util/contract.js';
+import {
+  classifyContractDuplicates,
+  contractLanguages,
+  missingContractReferences,
+  parseContract,
+} from '../util/contract.js';
+import { contractComponentsNeeded } from '../util/contractCreate.js';
 import { classifyUnsafeAddress } from '../util/git.js';
 import { isFileNotFound, type PathTo } from '../util/node.js';
-import { CoreError, uuid } from '../util/shared.js';
+import { CoreError, datetime, uuid } from '../util/shared.js';
 import {
   newestThemeVersion,
   themeVersions,
@@ -47,20 +57,23 @@ import type { CacheService } from './CacheService.js';
 import type { GitService } from './GitService.js';
 import type { JsonFileService } from './JsonFileService.js';
 import type { LogService } from './LogService.js';
+import type { ProjectService } from './ProjectService.js';
 
 /**
  * Contracts, each the folder `contracts/<uuid>/` holding `contract.json`
  * and one `<version>.json` copy per version a Destination uses.
  *
  * A Contract states what a theme needs. `export()` writes one from a
- * Project, and `readFromTheme()` reads one from a git address with the
- * person's own git access. Adding a website keeps it in the Project once per
- * origin, which `read()` and `list()` answer.
+ * Project, `import()` makes a new Project from one, and `readFromTheme()`
+ * reads one from a git address with the person's own git access. Adding a
+ * website keeps it in the Project once per origin, which `read()` and
+ * `list()` answer.
  *
  * @see ../../docs/destinations.md
  */
 export class ContractService extends AbstractEntityService {
   private coreVersion: string;
+  private projectService: ProjectService;
 
   public constructor(
     coreVersion: string,
@@ -69,7 +82,8 @@ export class ContractService extends AbstractEntityService {
     logService: LogService,
     gitService: GitService,
     jsonFileService: JsonFileService,
-    cacheService: CacheService
+    cacheService: CacheService,
+    projectService: ProjectService
   ) {
     super(
       serviceTypeSchema.enum.Contract,
@@ -81,6 +95,7 @@ export class ContractService extends AbstractEntityService {
       cacheService
     );
     this.coreVersion = coreVersion;
+    this.projectService = projectService;
   }
 
   /**
@@ -118,6 +133,82 @@ export class ContractService extends AbstractEntityService {
           collections,
           components,
         });
+      }
+    );
+  }
+
+  /**
+   * A new Project holding the Contract's Collections and Components under
+   * the Contract's own ids, each committed as a `create` on `draft`. It
+   * supports every language the Contract carries and `defaultLanguage`.
+   *
+   * Throws `BadRequest` for a duplicate id or slug, a reference the Contract
+   * does not hold or Components in a ring, `PreconditionFailed` while
+   * read-only and `Unauthorized` without a User, each leaving nothing. A
+   * write failing later removes the new Project again.
+   *
+   * @see ../../docs/destinations.md
+   */
+  public async import(props: ProjectFromContractProps): Promise<Project> {
+    return this.mutating(
+      'import',
+      projectFromContractSchema,
+      props,
+      async (validatedProps) => {
+        const { contract, defaultLanguage } = validatedProps;
+        assertImportable(contract);
+
+        const carried = contractLanguages(contract);
+        const [first = defaultLanguage, ...others] = carried.includes(
+          defaultLanguage
+        )
+          ? carried
+          : [...carried, defaultLanguage];
+        const project = await this.projectService.create({
+          name: validatedProps.name,
+          description: validatedProps.description,
+          settings: {
+            language: {
+              default: defaultLanguage,
+              supported: [first, ...others],
+            },
+          },
+        });
+
+        try {
+          // Components first, which the Collections' dynamic fields name
+          for (const component of contract.components) {
+            await this.createObjectFile(project.id, {
+              objectType: 'component',
+              file: { ...component, ...this.createdNow() },
+            });
+          }
+          for (const collection of contract.collections) {
+            await this.createObjectFile(project.id, {
+              objectType: 'collection',
+              file: { ...collection, ...this.createdNow() },
+            });
+          }
+        } catch (error) {
+          await this.projectService
+            .delete({ id: project.id, force: true })
+            .catch((deleteError: unknown) => {
+              this.logService.error({
+                source: 'core',
+                message: `Failed to remove Project "${project.id}" after a failed import, it has to be removed by hand`,
+                meta: {
+                  'elek.project.id': project.id,
+                  'exception.message':
+                    deleteError instanceof Error
+                      ? deleteError.message
+                      : String(deleteError),
+                },
+              });
+            });
+          throw error;
+        }
+
+        return project;
       }
     );
   }
@@ -166,30 +257,16 @@ export class ContractService extends AbstractEntityService {
             filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
             scratchPath,
           });
-          let content: unknown;
-          try {
-            content = JSON.parse(read.content);
-          } catch (error) {
-            // The file rather than what V8 quoted out of it, which is the
-            // theme's own text. See contributing/logging.md
+          const contract = parseContract(
+            read.content,
+            `The ${CONTRACT_FILE_NAME} of the theme at "${tag}"`
+          );
+          if (contract.version !== version) {
             throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" is no Contract: it does not parse as JSON.`,
-              error
+              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${contract.version}" rather than "${version}". Export it with the version its tag names.`
             );
           }
-          const parsed = contractSchema.safeParse(content);
-          if (parsed.success === false) {
-            throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" is no Contract: ${parsed.error.message}`,
-              parsed.error
-            );
-          }
-          if (parsed.data.version !== version) {
-            throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${parsed.data.version}" rather than "${version}". Export it with the version its tag names.`
-            );
-          }
-          return { contract: parsed.data, version, commit: read.commit };
+          return { contract, version, commit: read.commit };
         } catch (error) {
           throw this.asMissingContract(error, tag);
         } finally {
@@ -430,6 +507,15 @@ export class ContractService extends AbstractEntityService {
   }
 
   /** Every Component of a Project, in folder order */
+  /** What a file this Core creates now carries, whatever Core wrote it before */
+  private createdNow() {
+    return {
+      coreVersion: this.coreVersion,
+      created: datetime(),
+      updated: null,
+    };
+  }
+
   private async readComponents(projectId: Uuid): Promise<ComponentFile[]> {
     const references = await this.listReferences(
       objectTypeSchema.enum.component,
@@ -442,6 +528,49 @@ export class ContractService extends AbstractEntityService {
           componentFileSchema
         )
       )
+    );
+  }
+}
+
+/**
+ * Throws `BadRequest` for a Contract that cannot become a Project's own
+ * Collections and Components, naming ids only: a duplicate id or slug, a
+ * reference to one it does not hold, or Components pointing at each other in
+ * a ring, which no order of creates can write.
+ */
+function assertImportable(contract: Contract): void {
+  const duplicates = classifyContractDuplicates(contract);
+  if (duplicates !== null) {
+    throw duplicates;
+  }
+
+  const missing = missingContractReferences(contract);
+  if (missing.length > 0) {
+    const named = missing.map((reference) => {
+      return `${reference.objectType} "${reference.id}", which field definition "${reference.fieldDefinitionId}" of "${reference.referencedBy}" points at`;
+    });
+    throw CoreError.badRequest(
+      `The Contract does not hold ${named.join(', ')}. Add it to the Contract, or point the field definition at one it holds.`
+    );
+  }
+
+  const { cyclic } = contractComponentsNeeded({
+    fieldDefinitions: [
+      ...contract.collections.flatMap(({ fieldDefinitions }) => {
+        return flattenFieldDefinitions(fieldDefinitions);
+      }),
+      ...contract.components.flatMap(({ fieldDefinitions }) => {
+        return fieldDefinitions;
+      }),
+    ],
+    contract,
+  });
+  if (cyclic.length > 0) {
+    const ids = contract.components
+      .filter(({ slug }) => cyclic.includes(slug))
+      .map(({ id }) => `"${id}"`);
+    throw CoreError.badRequest(
+      `The Contract holds Components ${ids.join(', ')}, which point at each other in a ring a Project cannot hold. Point one of them at none of the others.`
     );
   }
 }

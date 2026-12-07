@@ -1,5 +1,10 @@
 import { z } from '@hono/zod-openapi';
-import { uuidSchema, versionSchema, objectTypeSchema } from './baseSchema.js';
+import {
+  supportedLanguageSchema,
+  uuidSchema,
+  versionSchema,
+  objectTypeSchema,
+} from './baseSchema.js';
 import { collectionFileSchema } from './collectionSchema.js';
 import { componentFileSchema } from './componentSchema.js';
 import { baseFileSchema } from './fileSchema.js';
@@ -80,6 +85,20 @@ export const contractFromProjectSchema = z.object({
 });
 export type ContractFromProjectProps = z.infer<
   typeof contractFromProjectSchema
+>;
+
+export const projectFromContractSchema = z.object({
+  contract: contractSchema,
+  name: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  /**
+   * The language the new Project opens in, which it supports beside every
+   * language the Contract carries
+   */
+  defaultLanguage: supportedLanguageSchema,
+});
+export type ProjectFromContractProps = z.infer<
+  typeof projectFromContractSchema
 >;
 
 export const readThemeContractSchema = z.object({

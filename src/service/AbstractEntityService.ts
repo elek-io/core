@@ -4,11 +4,13 @@ import Path from 'node:path';
 import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
+  componentFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
   type CollectionFile,
+  type ComponentFile,
   type ElekIoCoreOptions,
   type FileReference,
   type ObjectType,
@@ -232,6 +234,55 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
+   * Writes the file of a new object into a folder of its own, then adds and
+   * commits it as a `create`. A failure removes the folder and resets the
+   * working tree, so nothing of it stays.
+   *
+   * The id is the one the file carries, which the caller picks: `create()` a
+   * new one, and an import the Contract's own. So no public call takes an id
+   * it is given. Guards and validation are the caller's.
+   */
+  protected async createObjectFile(
+    projectId: Uuid,
+    created: ObjectFileToCreate
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(projectId);
+    const { id } = created.file;
+    const folderPath =
+      created.objectType === 'collection'
+        ? this.pathTo.collection(projectId, id)
+        : this.pathTo.component(projectId, id);
+
+    await this.withGitRollback(projectPath, async () => {
+      await Fs.ensureDir(folderPath);
+      let filePath: string;
+      switch (created.objectType) {
+        case 'collection':
+          filePath = this.pathTo.collectionFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            collectionFileSchema
+          );
+          break;
+        case 'component':
+          filePath = this.pathTo.componentFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            componentFileSchema
+          );
+          break;
+      }
+      await this.gitService.add(projectPath, [filePath]);
+      await this.gitService.commit(projectPath, {
+        method: 'create',
+        reference: { objectType: created.objectType, id },
+      });
+    }, [folderPath]);
+  }
+
+  /**
    * Runs multiple promises, logs rejected results, returns fulfilled values.
    */
   protected async collectResults<T>(promises: Promise<T>[]): Promise<T[]> {
@@ -398,6 +449,11 @@ export abstract class AbstractEntityService extends AbstractService {
     return results.filter(isNotEmpty);
   }
 }
+
+/** The file of a new object `createObjectFile()` writes, by its type */
+type ObjectFileToCreate =
+  | { objectType: 'collection'; file: CollectionFile }
+  | { objectType: 'component'; file: ComponentFile };
 
 /**
  * Turns a missing directory into the `NotFound` an absent entity answers

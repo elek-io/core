@@ -5,5 +5,6 @@ export * from './websiteAddAction.js';
 export * from './websiteUpdateAction.js';
 export * from './generateApiClientAction.js';
 export * from './exportContractAction.js';
+export * from './importContractAction.js';
 export * from './generateTypesAction.js';
 export * from './util.js';

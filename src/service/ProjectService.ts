@@ -63,6 +63,8 @@ import {
 } from '../schema/index.js';
 import {
   applyMigrations,
+  migrateContractFile,
+  migrateDestinationFile,
   migrating,
   projectMigrations,
 } from './migrations/index.js';
@@ -75,8 +77,6 @@ import { AbstractEntityService } from './AbstractEntityService.js';
 import type { AssetService } from './AssetService.js';
 import type { CollectionService } from './CollectionService.js';
 import type { ComponentService } from './ComponentService.js';
-import type { ContractService } from './ContractService.js';
-import type { DestinationService } from './DestinationService.js';
 import type { EntryService } from './EntryService.js';
 import type { ReferenceService } from './ReferenceService.js';
 import type { GitService } from './GitService.js';
@@ -100,8 +100,6 @@ export class ProjectService
   private assetService: AssetService;
   private collectionService: CollectionService;
   private componentService: ComponentService;
-  private contractService: ContractService;
-  private destinationService: DestinationService;
   private entryService: EntryService;
   private referenceService: ReferenceService;
 
@@ -116,8 +114,6 @@ export class ProjectService
     assetService: AssetService,
     collectionService: CollectionService,
     componentService: ComponentService,
-    contractService: ContractService,
-    destinationService: DestinationService,
     entryService: EntryService,
     referenceService: ReferenceService
   ) {
@@ -135,8 +131,6 @@ export class ProjectService
     this.assetService = assetService;
     this.collectionService = collectionService;
     this.componentService = componentService;
-    this.contractService = contractService;
-    this.destinationService = destinationService;
     this.entryService = entryService;
     this.referenceService = referenceService;
   }
@@ -1946,8 +1940,10 @@ export class ProjectService
         );
         const prevContractFile =
           await this.jsonFileService.unsafeRead(contractFilePath);
-        const migratedContractFile =
-          this.contractService.migrate(prevContractFile);
+        const migratedContractFile = migrateContractFile(
+          this.coreVersion,
+          prevContractFile
+        );
         await this.writeMigratedFile(
           projectId,
           objectType,
@@ -1965,8 +1961,10 @@ export class ProjectService
         );
         const prevDestinationFile =
           await this.jsonFileService.unsafeRead(destinationFilePath);
-        const migratedDestinationFile =
-          this.destinationService.migrate(prevDestinationFile);
+        const migratedDestinationFile = migrateDestinationFile(
+          this.coreVersion,
+          prevDestinationFile
+        );
         await this.writeMigratedFile(
           projectId,
           objectType,

@@ -13,8 +13,17 @@ It writes `elek.contract.json` into the directory you name, which defaults to th
 - A field definition pointing at a Collection or Component the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 - A Contract carries the Collections and Components whole: their names, slugs and descriptions, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read a Contract before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
-- Keep the Project a Contract was exported from. Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing.
 - A Contract states no languages, so a theme takes every language the Project holds. Keep the theme's own words, such as a button's label, in a Collection of the Project rather than in its code, so an editor translates them like every other Value.
+
+**`elek import:contract` makes a new Project from a theme's `elek.contract.json`, under the Contract's own Collection and Component ids.** Field definition ids are what a Mapping binds to, so a theme's author changes the Contract in that Project and exports the next version with the ids every website already maps.
+
+```bash
+elek import:contract --default-language en
+elek export:contract --project <id> --contract-version 1.1.0
+```
+
+- `core.contracts.import({ contract, name, description, defaultLanguage })` does the same from code. The Project supports every language the Contract carries and `defaultLanguage`, and holds no Entry, Contract or Destination.
+- A duplicate id or slug, a reference the Contract does not hold and Components pointing at each other in a ring throw `BadRequest` before anything is written. A write that fails once the Project exists removes it again.
 
 **`core.contracts` reads a theme's Contract from its git address, at the newest version it tagged.** A theme releases a version by tagging it `v<version>` with an `elek.contract.json` carrying that same version. A pre-release is taken only when it is named.
 

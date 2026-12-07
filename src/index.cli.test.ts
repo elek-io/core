@@ -736,6 +736,64 @@ describe('CLI', function () {
     ).rejects.toThrow();
   });
 
+  it('should import a Contract via the import:contract command, and export the same ids again', async function () {
+    const themeDir = out('contract-theme-imported');
+    const exportArgs = (dir: string, projectId: string) => [
+      cliBinary,
+      'export:contract',
+      dir,
+      '--project',
+      projectId,
+      '--name',
+      '@acme/dealer-site',
+      '--contract-version',
+      '1.0.0',
+    ];
+    await execCommand({
+      command: 'node',
+      args: exportArgs(themeDir, project1.id),
+    });
+
+    const { stdout } = await execCommand({
+      command: 'node',
+      args: [
+        cliBinary,
+        'import:contract',
+        themeDir,
+        '--default-language',
+        'en',
+      ],
+    });
+    const imported = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(
+      stdout
+    )?.[0];
+    expect(imported).toBeDefined();
+    expect(imported).not.toEqual(project1.id);
+    const againDir = out('contract-theme-imported-again');
+    await execCommand({
+      command: 'node',
+      args: exportArgs(againDir, imported ?? ''),
+    });
+
+    const idsOf = async (dir: string) => {
+      const contract = JSON.parse(
+        await fs.readFile(Path.join(dir, 'elek.contract.json'), 'utf-8')
+      );
+      // Sorted, because each Project lists its folders in its own order
+      return {
+        collections: contract.collections
+          .map(({ id }: Collection) => id)
+          .toSorted(),
+        components: contract.components
+          .map(({ id }: { id: string }) => id)
+          .toSorted(),
+      };
+    };
+    expect(await idsOf(againDir)).toEqual(await idsOf(themeDir));
+
+    await core.projects.delete({ id: imported ?? '', force: true });
+  });
+
   it('should refuse languages on export:contract, since a theme renders every language the Project holds', async function () {
     await expect(
       execCommand({

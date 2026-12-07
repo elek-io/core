@@ -225,27 +225,6 @@ export default class ElekIoCore {
       this.cacheService,
       this.gitService
     );
-    this.contractService = new ContractService(
-      this.coreVersion,
-      this.options,
-      this.pathTo,
-      this.logService,
-      this.gitService,
-      this.jsonFileService,
-      this.cacheService
-    );
-    this.destinationService = new DestinationService(
-      this.coreVersion,
-      this.options,
-      this.pathTo,
-      this.logService,
-      this.gitService,
-      this.jsonFileService,
-      this.cacheService,
-      this.contractService,
-      this.collectionService,
-      this.componentService
-    );
     this.entryService = new EntryService(
       this.coreVersion,
       this.options,
@@ -279,10 +258,31 @@ export default class ElekIoCore {
       this.assetService,
       this.collectionService,
       this.componentService,
-      this.contractService,
-      this.destinationService,
       this.entryService,
       this.referenceService
+    );
+    // After the Project service, which an import creates its Project with
+    this.contractService = new ContractService(
+      this.coreVersion,
+      this.options,
+      this.pathTo,
+      this.logService,
+      this.gitService,
+      this.jsonFileService,
+      this.cacheService,
+      this.projectService
+    );
+    this.destinationService = new DestinationService(
+      this.coreVersion,
+      this.options,
+      this.pathTo,
+      this.logService,
+      this.gitService,
+      this.jsonFileService,
+      this.cacheService,
+      this.contractService,
+      this.collectionService,
+      this.componentService
     );
     this.releaseService = new ReleaseService(
       this.coreVersion,

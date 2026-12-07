@@ -1,6 +1,6 @@
 # Destinations
 
-Where a Project's content goes, and what the place it goes to needs. A Destination is one such place, a website first. A Contract states what it needs, and a Mapping says which Project content fills it. This page covers exporting a Contract from a Project, adding a website from its theme's git address, and asking what the website cannot take.
+Where a Project's content goes, and what the place it goes to needs. A Destination is one such place, a website first. A Contract states what it needs, and a Mapping says which Project content fills it. This page covers exporting a Contract from a Project and importing it back, adding a website from its theme's git address, and asking what the website cannot take.
 
 ## Terms
 
@@ -34,9 +34,37 @@ const contract = await core.contracts.export({
 
 `export()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek export:contract`, see [the CLI](./usage.md#the-cli).
 
-## Keep the Project a Contract was exported from
+## Changing a theme's Contract
 
-Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing. Export a theme's Contract from the Project it was built against, and keep that Project.
+Field definition ids are what a Mapping binds to, so a theme's next version keeps the ids of the one before. Recreating a Collection by hand gives every field a new id and fills nothing. A theme's author changes the Contract in a Project made from it instead, in the theme's repository:
+
+```bash
+elek import:contract --default-language en
+# change the Collections and Components of the Project it printed
+elek export:contract --project <id> --contract-version 1.1.0
+```
+
+1. `elek import:contract` makes a new Project from the `elek.contract.json` in the directory, under the Contract's own Collection and Component ids, and prints its id.
+2. Change its Collections and Components, in elek.io Desktop or through Core.
+3. `elek export:contract` writes the next version over the file, keeping its name. Tag it to release it, see [reading a theme's Contract](#reading-a-themes-contract).
+
+`core.contracts.import({ contract, name, description, defaultLanguage })` does the same from code and answers the new Project.
+
+- The Project supports every language the Contract's names, descriptions and labels carry, and `defaultLanguage`. A label missing one of them stays as it was exported.
+- Each Component and then each Collection is committed as a `create` on `draft`. The Project holds no Entry, no Contract and no Destination.
+- Import is the only call that writes a Collection or a Component under an id it is given. `collections.create()` and `components.create()` always pick a new one.
+- `elek import:contract` names the Project after the Contract, and describes it by the Contract's name and version, unless `--name` and `--description` say otherwise.
+
+| What is wrong | What it throws |
+| --- | --- |
+| The file does not parse as JSON, or is no Contract | `BadRequest` |
+| Two Collections or two Components under one id or one slug | `BadRequest` |
+| A field definition points at a Collection or Component the Contract does not hold | `BadRequest` |
+| Components point at each other in a ring | `BadRequest` |
+| Core is read-only | `PreconditionFailed` |
+| No User is set | `Unauthorized` |
+
+Each of these leaves nothing behind. A refusal of the Contract's Collections and Components names them by id, never by a name or a slug. A write that fails once the Project exists removes it again.
 
 ## A theme's own words
 

@@ -170,15 +170,6 @@ export class ComponentService
         );
 
         const id = uuid();
-        const projectPath = this.pathTo.project(validatedProps.projectId);
-        const componentPath = this.pathTo.component(
-          validatedProps.projectId,
-          id
-        );
-        const componentFilePath = this.pathTo.componentFile(
-          validatedProps.projectId,
-          id
-        );
         const componentSlug = slug(validatedProps.slug);
 
         const index = await this.getSlugIndex(validatedProps.projectId);
@@ -205,19 +196,10 @@ export class ComponentService
           updated: null,
         };
 
-        await this.withGitRollback(projectPath, async () => {
-          await Fs.ensureDir(componentPath);
-          await this.jsonFileService.create(
-            componentFile,
-            componentFilePath,
-            componentFileSchema
-          );
-          await this.gitService.add(projectPath, [componentFilePath]);
-          await this.gitService.commit(projectPath, {
-            method: 'create',
-            reference: { objectType: 'component', id },
-          });
-        }, [componentPath]);
+        await this.createObjectFile(validatedProps.projectId, {
+          objectType: 'component',
+          file: componentFile,
+        });
 
         // The next lookup rebuilds from disk, which now holds the Component
         this.dropSlugIndex(validatedProps.projectId);

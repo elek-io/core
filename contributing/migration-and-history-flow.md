@@ -112,9 +112,12 @@ Create upgrade branch: upgrade/core-{from}-to-{to}
   |     For each: unsafeRead -> service.migrate() -> service.update()
   |
   +-- Upgrade all Contracts, then all Destinations (sequential)
-  |     For each: unsafeRead -> service.migrate() -> write the file and commit
+  |     For each: unsafeRead -> migrateContractFile() or
+  |     migrateDestinationFile() -> write the file and commit
   |     Neither service takes a whole file through update(), so the migrated
-  |     file is written the way the Project file below is
+  |     file is written the way the Project file below is. The upgrade calls
+  |     the two functions rather than the services, which Core builds after
+  |     the Project service, because an import creates its Project with it
   |
   v
 Migrate the Project file itself

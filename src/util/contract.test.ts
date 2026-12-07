@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type {
   CollectionFile,
   ComponentFile,
+  Contract,
   FieldDefinition,
 } from '../schema/index.js';
-import { missingContractReferences, referencedIdsOf } from './contract.js';
+import {
+  classifyContractDuplicates,
+  contractLanguages,
+  missingContractReferences,
+  parseContract,
+  referencedIdsOf,
+} from './contract.js';
 
 const ids = {
   cars: '00000000-0000-4000-8000-000000000001',
@@ -230,5 +237,170 @@ describe('missingContractReferences', function () {
         fieldDefinitionId: ids.dealerField,
       },
     ]);
+  });
+});
+
+function contractOf(props: {
+  collections?: CollectionFile[];
+  components?: ComponentFile[];
+}): Contract {
+  return {
+    name: '@acme/dealer-site',
+    version: '1.0.0',
+    collections: props.collections ?? [],
+    components: props.components ?? [],
+  };
+}
+
+describe('contractLanguages', function () {
+  it('names every language the names, descriptions and labels carry, in the order they appear', function () {
+    const cars = collection(ids.cars, [textField(ids.titleField)]);
+    cars.description = { en: 'Cars', de: 'Autos' };
+    const hero = component(ids.hero, [
+      { ...textField(ids.blocksField), label: { fr: 'Titre' } },
+    ]);
+    hero.name = { it: 'Eroe' };
+
+    expect(
+      contractLanguages(contractOf({ collections: [cars], components: [hero] }))
+    ).toEqual(['en', 'de', 'it', 'fr']);
+  });
+
+  it("reads a group's own label and the labels inside it", function () {
+    const grouped = collection(ids.cars, []);
+    grouped.fieldDefinitions = [
+      {
+        isGroup: true,
+        id: '00000000-0000-4000-8000-0000000000a1',
+        label: { es: 'Detalles' },
+        description: null,
+        fieldDefinitions: [
+          { ...textField(ids.titleField), description: { nl: 'Titel' } },
+        ],
+      },
+    ];
+
+    expect(contractLanguages(contractOf({ collections: [grouped] }))).toEqual([
+      'en',
+      'es',
+      'nl',
+    ]);
+  });
+
+  it("reads the labels of a select field's options", function () {
+    const cars = collection(ids.cars, [
+      textField(ids.titleField),
+      {
+        id: ids.dealerField,
+        slug: 'fuel',
+        valueType: 'string',
+        fieldType: 'select',
+        label: { en: 'Fuel' },
+        description: null,
+        defaultValue: null,
+        isRequired: false,
+        isDisabled: false,
+        isUnique: false,
+        inputWidth: '12',
+        options: [{ value: 'petrol', label: { pl: 'Benzyna' } }],
+      },
+    ]);
+
+    expect(contractLanguages(contractOf({ collections: [cars] }))).toEqual([
+      'en',
+      'pl',
+    ]);
+  });
+
+  it('names none for a Contract holding nothing', function () {
+    expect(contractLanguages(contractOf({}))).toEqual([]);
+  });
+});
+
+describe('classifyContractDuplicates', function () {
+  it('is null when every id and slug is its own', function () {
+    const dealers = collection(ids.dealers, [textField(ids.titleField)]);
+    dealers.slug = { singular: 'dealer', plural: 'dealers' };
+
+    expect(
+      classifyContractDuplicates(
+        contractOf({
+          collections: [collection(ids.cars, []), dealers],
+          components: [component(ids.hero, [])],
+        })
+      )
+    ).toBeNull();
+  });
+
+  it('refuses two Collections under one id, naming it', function () {
+    const again = collection(ids.cars, []);
+    again.slug = { singular: 'auto', plural: 'autos' };
+
+    const error = classifyContractDuplicates(
+      contractOf({ collections: [collection(ids.cars, []), again] })
+    );
+
+    expect(error?.type).toEqual('BadRequest');
+    expect(error?.message).toContain(`"${ids.cars}"`);
+  });
+
+  it('refuses two Collections under one plural slug, naming both by id', function () {
+    const error = classifyContractDuplicates(
+      contractOf({
+        collections: [collection(ids.cars, []), collection(ids.dealers, [])],
+      })
+    );
+
+    expect(error?.type).toEqual('BadRequest');
+    expect(error?.message).toContain(`"${ids.cars}"`);
+    expect(error?.message).toContain(`"${ids.dealers}"`);
+    expect(error?.message).not.toContain('cars"');
+  });
+
+  it('refuses two Components under one id', function () {
+    const again = component(ids.hero, []);
+    again.slug = 'banner';
+
+    expect(
+      classifyContractDuplicates(
+        contractOf({ components: [component(ids.hero, []), again] })
+      )?.message
+    ).toContain(`"${ids.hero}"`);
+  });
+
+  it('refuses two Components under one slug, naming both by id', function () {
+    const error = classifyContractDuplicates(
+      contractOf({
+        components: [component(ids.hero, []), component(ids.gone, [])],
+      })
+    );
+
+    expect(error?.type).toEqual('BadRequest');
+    expect(error?.message).toContain(`"${ids.hero}"`);
+    expect(error?.message).toContain(`"${ids.gone}"`);
+  });
+});
+
+describe('parseContract', function () {
+  const where = 'The file at "/srv/theme/elek.contract.json"';
+
+  it('answers the Contract a file holds', function () {
+    const contract = contractOf({
+      collections: [collection(ids.cars, [textField(ids.titleField)])],
+    });
+
+    expect(parseContract(JSON.stringify(contract), where)).toEqual(contract);
+  });
+
+  it('refuses a file that does not parse as JSON, naming the file', function () {
+    expect(() => parseContract('{ "name": ', where)).toThrow(
+      `${where} is no Contract: it does not parse as JSON.`
+    );
+  });
+
+  it('refuses JSON that is no Contract, naming the file', function () {
+    expect(() => parseContract('{ "name": "@acme/site" }', where)).toThrow(
+      `${where} is no Contract:`
+    );
   });
 });
