@@ -673,19 +673,14 @@ export class CollectionService
         })
       : openIssues;
 
-    // Cross-entry uniqueness collisions, on the post-resolution
-    // values. Keep the first holder, flag the rest as resolvable.
+    // Cross-entry uniqueness collisions, on the post-resolution values.
+    // Every holder is flagged, naming the others, so none is kept for the
+    // editor, who decides which one changes
     const collisionIssues: EntryIssue[] = detectUniqueValueCollisions(
       newFieldDefs,
       entriesFinalValues
-    ).flatMap((collision) => {
-      // The first holder is kept, the rest are flagged as resolvable.
-      // A collision always has at least two holders, so this guard is defensive.
-      const [conflictingEntryId, ...flaggedEntryIds] = collision.entryIds;
-      if (conflictingEntryId === undefined) {
-        return [];
-      }
-      return flaggedEntryIds.map((entryId) => ({
+    ).flatMap((collision) =>
+      collision.entryIds.map((entryId) => ({
         entryId,
         collectionId,
         fieldDefinitionId: collision.fieldDefinitionId,
@@ -694,9 +689,9 @@ export class CollectionService
         transformedValues: {},
         value: collision.value,
         language: collision.language,
-        conflictingEntryId,
-      }));
-    });
+        conflictingEntryIds: collision.entryIds.filter((id) => id !== entryId),
+      }))
+    );
 
     return [...unresolvedIssues, ...collisionIssues];
   }

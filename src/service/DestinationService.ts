@@ -77,6 +77,7 @@ import {
   mappingByMatchingIds,
   mappingForVersion,
   mappingIssuesOf,
+  rowsNotOfContract,
 } from '../util/destinationCheck.js';
 import type {
   DestinationIssue,
@@ -1739,31 +1740,15 @@ export class DestinationService
       id: destination.contract.id,
       version,
     });
-    const held = new Set(kept.contract.collections.map(({ id }) => id));
-    const unknown = Object.keys(mapping.collections).find((id) => {
-      return held.has(id) === false;
-    });
-    if (unknown !== undefined) {
-      throw CoreError.badRequest(
-        `The Mapping fills the Collection "${unknown}", which the Contract at version ${version} does not hold. Key every Collection of a Mapping by the Contract's own Collection id.`
-      );
+    const [row] = rowsNotOfContract(kept.contract, mapping);
+    if (row === undefined) {
+      return;
     }
-    for (const collection of kept.contract.collections) {
-      const fields = mapping.collections[collection.id]?.fields ?? {};
-      const own = new Set(
-        flattenFieldDefinitions(collection.fieldDefinitions).map(({ id }) => {
-          return id;
-        })
-      );
-      const unknownField = Object.keys(fields).find((id) => {
-        return own.has(id) === false;
-      });
-      if (unknownField !== undefined) {
-        throw CoreError.badRequest(
-          `The Mapping fills the field "${unknownField}" of the Collection "${collection.id}", which the Contract at version ${version} does not hold there. Key every field of a Mapping by the Contract's own field definition id.`
-        );
-      }
-    }
+    throw CoreError.badRequest(
+      row.contractFieldDefinitionId === undefined
+        ? `The Mapping fills the Collection "${row.contractCollectionId}", which the Contract at version ${version} does not hold. Key every Collection of a Mapping by the Contract's own Collection id.`
+        : `The Mapping fills the field "${row.contractFieldDefinitionId}" of the Collection "${row.contractCollectionId}", which the Contract at version ${version} does not hold there. Key every field of a Mapping by the Contract's own field definition id.`
+    );
   }
 
   /**

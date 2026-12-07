@@ -298,6 +298,39 @@ describe('websiteUpdateAction', function () {
     ).toEqual([]);
   });
 
+  it('refuses a name two websites of the Project share, naming both', async function () {
+    const named = await websiteOn('twin.example', [at('1.0.0'), at('1.1.0')]);
+    // A copy under its own id, which is what another writer leaves behind
+    const twinId = uuid();
+    const twin = cli.util.pathTo.destination(projectId, twinId);
+    await Fs.copy(cli.util.pathTo.destination(projectId, named.id), twin);
+    const twinFile = cli.util.pathTo.destinationFile(projectId, twinId);
+    await Fs.writeJson(twinFile, {
+      ...((await Fs.readJson(twinFile)) as object),
+      id: twinId,
+    });
+
+    try {
+      const error = await websiteUpdateAction({
+        project: projectId,
+        name: 'twin.example',
+      }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toMatchObject({ type: 'Conflict' });
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain(`"${named.id}"`);
+      expect(message).toContain(`"${twinId}"`);
+      expect(
+        (await cli.destinations.read({ projectId, id: named.id })).waiting
+      ).toBeNull();
+    } finally {
+      await Fs.remove(twin);
+    }
+  });
+
   it('names the websites the Project has when it holds none of that name', async function () {
     await expectCoreError(
       websiteUpdateAction({ project: projectId, name: 'nothing.example' }),

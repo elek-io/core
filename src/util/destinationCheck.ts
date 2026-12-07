@@ -1427,3 +1427,38 @@ function valueAtPath(
   }
   return found;
 }
+
+/**
+ * Every row of a Mapping keyed by a Collection the Contract does not hold,
+ * or by a field the Contract's Collection does not hold there, Collections
+ * first. Such a row fills nothing and no check reads it, so a write refuses
+ * it and a sync refuses one a merge brought in.
+ */
+export function rowsNotOfContract(
+  contract: Contract,
+  mapping: Mapping
+): Array<{ contractCollectionId: Uuid; contractFieldDefinitionId?: Uuid }> {
+  const held = new Set(contract.collections.map(({ id }) => id));
+  const rows: Array<{
+    contractCollectionId: Uuid;
+    contractFieldDefinitionId?: Uuid;
+  }> = Object.keys(mapping.collections)
+    .filter((id) => held.has(id) === false)
+    .map((id) => ({ contractCollectionId: id }));
+  for (const collection of contract.collections) {
+    const own = new Set(
+      flattenFieldDefinitions(collection.fieldDefinitions).map(({ id }) => id)
+    );
+    for (const id of Object.keys(
+      mapping.collections[collection.id]?.fields ?? {}
+    )) {
+      if (own.has(id) === false) {
+        rows.push({
+          contractCollectionId: collection.id,
+          contractFieldDefinitionId: id,
+        });
+      }
+    }
+  }
+  return rows;
+}

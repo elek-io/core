@@ -61,6 +61,7 @@ import {
 } from '../util/contentLoss.js';
 import { migrateComponentFile } from './migrations/index.js';
 import { datetime, slug, uuid } from '../util/shared.js';
+import { componentRingOf } from '../util/componentRing.js';
 import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
 import type { GitService } from './GitService.js';
 import type { CacheService } from './CacheService.js';
@@ -919,59 +920,24 @@ export class ComponentService
   }
 
   /**
-   * Walks `ofComponents` looking for a cycle, throwing `BadRequest` when it
-   * finds one.
-   *
-   * An empty `ofComponents` is skipped rather than expanded to the whole slug
-   * index: it declares no edge, because the schema builder answers it with a
-   * permissive item schema and never recurses. `visited` is copied per
-   * branch, so a diamond is re-walked rather than pruned.
+   * Walks `ofComponents` looking for a cycle, throwing `BadRequest` naming
+   * the Component that closes it, as `componentRingOf` finds it.
    */
   private async validateNoCircularReferences(
     componentId: string | null,
     fieldDefinitions: FieldDefinition[],
-    projectId: string,
-    visited: Set<string> = new Set()
+    projectId: string
   ): Promise<void> {
-    if (componentId !== null) {
-      if (visited.has(componentId)) {
-        throw CoreError.badRequest(
-          `Circular component reference detected: Component "${componentId}" creates a cycle`
-        );
-      }
-      visited.add(componentId);
-    }
-
-    const componentFieldDefs = fieldDefinitions.filter(
-      (fd) => fd.valueType === 'component'
-    );
-
-    if (componentFieldDefs.length === 0) {
-      return;
-    }
-
-    for (const fieldDefinition of componentFieldDefs) {
-      // An unconstrained dynamic field declares no edge in the reference
-      // graph. The schema builder answers an empty `ofComponents` with one
-      // permissive item schema and never recurses into it, so it cannot be
-      // part of a cycle. Expanding it to every Component in the Project
-      // reached the Component's own id and reported it as its own cycle.
-      if (
-        fieldDefinition.valueType !== 'component' ||
-        fieldDefinition.ofComponents.length === 0
-      ) {
-        continue;
-      }
-
-      for (const cId of fieldDefinition.ofComponents) {
-        const component = await this.read({ projectId, id: cId });
-        await this.validateNoCircularReferences(
-          cId,
-          component.fieldDefinitions,
-          projectId,
-          new Set(visited)
-        );
-      }
+    const ring = await componentRingOf({
+      componentId,
+      fieldDefinitions,
+      read: async (id) => (await this.read({ projectId, id })).fieldDefinitions,
+    });
+    const closing = ring?.at(-1);
+    if (closing !== undefined) {
+      throw CoreError.badRequest(
+        `Circular component reference detected: Component "${closing}" creates a cycle`
+      );
     }
   }
 

@@ -18,11 +18,16 @@ Git merges files one by one, so a rule Core checks when one object is written ca
 
 | Rule a write keeps | Checked again on sync by |
 | --- | --- |
+| Every file parses against its schema | `ProjectService.readMerged`, through the lists |
 | A reference points at something that is there | `findDanglingReferences` |
 | A Single Entry holds one Entry | `ProjectService.assertWriteRulesHold` |
+| A unique Value has one holder per Collection and language | `ProjectService.assertWriteRulesHold`, through `detectUniqueValueCollisions` |
+| A field's `ofComponents` names Components that are there | `ProjectService.assertWriteRulesHold` |
+| No Components point at each other in a ring | `ProjectService.assertWriteRulesHold`, through `componentRingOf` |
+| A Mapping row is keyed by a Collection and a field its Contract holds | `ProjectService.assertWriteRulesHold`, through `rowsNotOfContract` |
 | A Collection's plural slug, a Component's slug and a Destination's name are unique | `ProjectService.assertWriteRulesHold` |
 
-A unique Value of a field is not checked again on sync. A rule added to a write gets its row here and its check on sync in the same change. A lookup by slug or name that meets two objects refuses with `Conflict` too, rather than picking one, because a sync is not the only way two can meet.
+The files are read once, through the lists, and every rule after the first checks what they read. A rule added to a write gets its row here and its check on sync in the same change. A lookup by slug or name that meets two objects refuses with `Conflict` too, rather than picking one, because a sync is not the only way two can meet.
 
 ## No persisted reverse index
 

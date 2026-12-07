@@ -180,8 +180,13 @@ One call, five steps, and nothing reaches the remote until the last:
 2. **Check the remote** and fetch, refusing a remote that holds anything but this Project. A remote without `draft` skips step 3 and gets [the first push](#the-first-push) in step 5.
 3. **Rebase** onto `origin/draft` rather than pulling, then top up the LFS objects of every ref so switching branches works offline.
 4. **Scan the integrated tree** for what each write keeps out on its own but two merged writes can bring in, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again.
+   - A file Core cannot read, which a line by line merge can make of two files that each parse, carried as `{ objectType, id, type, message }` each, with the `collectionId` of an Entry and the `version` of a Contract copy a website reads. It is checked first, so every other check reads only files that parse.
    - A dangling reference, carried on the `cause` as one `DanglingReference` each.
    - A Single Entry holding several Entries, carried as `{ collectionId, entryIds }` each.
+   - A unique Value two Entries hold, per Collection and language, carried as `{ collectionId, fieldDefinitionId, fieldSlug, language, value, entryIds }` each. The message names the ids, never the Value.
+   - A field whose `ofComponents` names a Component that is not there, carried as `{ objectType, id, fieldDefinitionId, componentId }` each.
+   - Components pointing at each other in a ring, carried as the ids of each ring, the first repeated at its end.
+   - A row of a website's Mapping, or of the Mapping of the version that waits, keyed by a Collection or a field the Contract at that version does not hold, carried as `{ destinationId, version, contractCollectionId, contractFieldDefinitionId }` each.
    - Two Collections or two Components under one slug, or two Destinations under one name, carried as `{ objectType, ids }` each. The message names the ids, never the slug or the name.
 5. **Push**, uploading the LFS objects first, see [Git LFS](#git-lfs).
 

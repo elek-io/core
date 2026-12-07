@@ -3,16 +3,23 @@ import Path from 'node:path';
 import Semver from 'semver';
 import type { ZodType } from 'zod';
 import type {
+  Collection,
+  Component,
+  Contract,
+  DestinationFile,
+  Entry,
   FileReference,
   ObjectType,
+  UnreadableObject,
   Uuid,
   Version,
 } from '../schema/index.js';
 import {
   cloneProjectSchema,
-  componentFileSchema,
+  flattenFieldDefinitions,
   contentChannelSchema,
   contractFileSchema,
+  contractVersionFileSchema,
   createProjectSchema,
   destinationFileSchema,
   isVersionedTag,
@@ -73,7 +80,13 @@ import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
 import { acceptedContentLossOf } from '../util/contentLoss.js';
 import { redactUrlCredentials } from '../util/git.js';
 import { INITIAL_PROJECT_VERSION } from '../util/release.js';
+import { componentRingOf } from '../util/componentRing.js';
+import { rowsNotOfContract } from '../util/destinationCheck.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
+import {
+  detectUniqueValueCollisions,
+  type UniqueValueCollision,
+} from '../util/uniqueFieldValues.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import type { AssetService } from './AssetService.js';
 import type { CollectionService } from './CollectionService.js';
@@ -1343,7 +1356,9 @@ export class ProjectService
           }
 
           // Validate the integrated tree BEFORE pushing, so a dangling state
-          // never reaches the shared remote.
+          // never reaches the shared remote. Every file is read first, so a
+          // merge no write makes is named rather than failing a scan
+          const merged = await this.readMerged(props.id);
           const danglingReferences =
             await this.referenceService.findDanglingReferences(props.id);
           if (danglingReferences.length > 0) {
@@ -1352,7 +1367,7 @@ export class ProjectService
               danglingReferences
             );
           }
-          await this.assertWriteRulesHold(props.id);
+          await this.assertWriteRulesHold(merged);
 
           try {
             // The first push lands `main` and `draft` together or not at
@@ -1383,29 +1398,169 @@ export class ProjectService
   }
 
   /**
-   * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
-   * every write, because git merges files one by one: a Single Entry holding
-   * several Entries, or two Collections, Components or Destinations under one
-   * slug or name. The ids are on the `cause`, the names stay out of it.
+   * What a sync checks before it pushes, read through the lists, so a file
+   * git merged line by line into one no write makes is named rather than
+   * pushed. Throws `Conflict` naming every file a list could not read, with
+   * each on the `cause` beside its object type.
    *
    * @see ../../contributing/reference-integrity.md
    */
-  private async assertWriteRulesHold(projectId: string): Promise<void> {
-    const collections = await this.readCollections(projectId);
-    const crowded: Array<{ collectionId: string; entryIds: string[] }> = [];
-    for (const collection of collections) {
-      if (collection.isSingleEntry === false) {
-        continue;
-      }
-      const entries = await this.listReferences(
-        objectTypeSchema.enum.entry,
-        projectId,
-        collection.id
+  private async readMerged(projectId: string): Promise<MergedProject> {
+    const all = { projectId, limit: 0 };
+    const collections = await this.collectionService.list(all);
+    const components = await this.componentService.list(all);
+    const assets = await this.assetService.list(all);
+    const entries = new Map<string, Entry[]>();
+    const unreadable: MergedUnreadable[] = [];
+    for (const collection of collections.list) {
+      const page = await this.entryService.list({
+        ...all,
+        collectionId: collection.id,
+      });
+      entries.set(collection.id, page.list);
+      unreadable.push(
+        ...page.unreadable.map((item) => ({
+          objectType: objectTypeSchema.enum.entry,
+          collectionId: collection.id,
+          ...item,
+        }))
       );
-      if (entries.length > 1) {
+    }
+    const destinations = await this.readFilesOf(
+      projectId,
+      objectTypeSchema.enum.destination,
+      (id) => this.pathTo.destinationFile(projectId, id),
+      destinationFileSchema
+    );
+    const contracts = await this.readFilesOf(
+      projectId,
+      objectTypeSchema.enum.contract,
+      (id) => this.pathTo.contractFile(projectId, id),
+      contractFileSchema
+    );
+    // The copy of each version a website uses or waits with, which its
+    // Mapping is read against
+    const copies = new Map<string, Contract>();
+    for (const destination of destinations.list) {
+      for (const version of [
+        destination.contract.version,
+        destination.waiting?.version,
+      ]) {
+        const key = `${destination.contract.id}@${version ?? ''}`;
+        if (version === undefined || copies.has(key)) {
+          continue;
+        }
+        try {
+          const copy = await this.jsonFileService.read(
+            this.pathTo.contractVersionFile(
+              projectId,
+              destination.contract.id,
+              version
+            ),
+            contractVersionFileSchema
+          );
+          copies.set(key, copy.contract);
+        } catch (error) {
+          const read =
+            error instanceof CoreError ? error : CoreError.fromUnknown(error);
+          unreadable.push({
+            objectType: objectTypeSchema.enum.contract,
+            id: destination.contract.id,
+            version,
+            type: read.type,
+            message: read.message,
+          });
+        }
+      }
+    }
+    const byType: Array<[ObjectType, UnreadableObject[]]> = [
+      [objectTypeSchema.enum.collection, collections.unreadable],
+      [objectTypeSchema.enum.component, components.unreadable],
+      [objectTypeSchema.enum.asset, assets.unreadable],
+      [objectTypeSchema.enum.destination, destinations.unreadable],
+      [objectTypeSchema.enum.contract, contracts.unreadable],
+    ];
+    unreadable.unshift(
+      ...byType.flatMap(([objectType, items]) =>
+        items.map((item) => ({ objectType, ...item }))
+      )
+    );
+    if (unreadable.length > 0) {
+      const named = unreadable.map(({ objectType, id, type }) => {
+        return `the ${objectType} "${id}" (${type})`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Repair or remove each, then synchronize again.`,
+        unreadable
+      );
+    }
+    return {
+      collections: collections.list,
+      components: components.list,
+      entries,
+      destinations: destinations.list,
+      copies,
+    };
+  }
+
+  /**
+   * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
+   * every write, because git merges files one by one: a Single Entry holding
+   * several Entries, a unique Value two Entries hold, a field naming a
+   * Component that is not there, Components in a ring, a Mapping row the
+   * Contract does not hold, or two Collections, Components or Destinations
+   * under one slug or name. Ids are on the cause.
+   *
+   * @see ../../contributing/reference-integrity.md
+   */
+  private async assertWriteRulesHold(merged: MergedProject): Promise<void> {
+    const rows = merged.destinations.flatMap((destination) =>
+      [
+        { version: destination.contract.version, mapping: destination.mapping },
+        ...(destination.waiting === null ? [] : [destination.waiting]),
+      ].flatMap(({ version, mapping }) => {
+        const copy = merged.copies.get(`${destination.contract.id}@${version}`);
+        return copy === undefined
+          ? []
+          : rowsNotOfContract(copy, mapping).map((row) => ({
+              destinationId: destination.id,
+              version,
+              ...row,
+            }));
+      })
+    );
+    if (rows.length > 0) {
+      const named = rows.map((row) => {
+        const field =
+          row.contractFieldDefinitionId === undefined
+            ? ''
+            : `the field "${row.contractFieldDefinitionId}" of `;
+        return `${field}the Collection "${row.contractCollectionId}" in the Mapping of Destination "${row.destinationId}" at version ${row.version}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave Mapping rows the Contract does not hold: ${named.join(', ')}. Remove each row, then synchronize again.`,
+        rows
+      );
+    }
+
+    const crowded: Array<{ collectionId: string; entryIds: string[] }> = [];
+    const clashing: Array<UniqueValueCollision & { collectionId: string }> = [];
+    for (const collection of merged.collections) {
+      const entries = merged.entries.get(collection.id) ?? [];
+      if (collection.isSingleEntry && entries.length > 1) {
         crowded.push({
           collectionId: collection.id,
           entryIds: entries.map(({ id }) => id).toSorted(),
+        });
+      }
+      for (const collision of detectUniqueValueCollisions(
+        flattenFieldDefinitions(collection.fieldDefinitions),
+        entries.map(({ id, values }) => ({ entryId: id, values }))
+      )) {
+        clashing.push({
+          collectionId: collection.id,
+          ...collision,
+          entryIds: collision.entryIds.toSorted(),
         });
       }
     }
@@ -1418,31 +1573,86 @@ export class ProjectService
         crowded
       );
     }
+    if (clashing.length > 0) {
+      // The Value is content, so it stays on the cause and out of the message
+      const named = clashing.map((collision) => {
+        return `the unique field "${collision.fieldDefinitionId}" of the Collection "${collision.collectionId}" in "${collision.language}" holding one Value in ${quotedIds(collision.entryIds)}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Change all but one, then synchronize again.`,
+        clashing
+      );
+    }
 
-    const components = await this.readObjectFiles(
-      projectId,
-      objectTypeSchema.enum.component,
-      (id) => this.pathTo.componentFile(projectId, id),
-      componentFileSchema
+    const componentIds = new Set(merged.components.map(({ id }) => id));
+    const missing = [
+      ...merged.collections.map((collection) => ({
+        objectType: objectTypeSchema.enum.collection,
+        object: collection,
+      })),
+      ...merged.components.map((component) => ({
+        objectType: objectTypeSchema.enum.component,
+        object: component,
+      })),
+    ].flatMap(({ objectType, object }) =>
+      flattenFieldDefinitions(object.fieldDefinitions).flatMap((field) =>
+        ('ofComponents' in field ? field.ofComponents : [])
+          .filter((componentId) => componentIds.has(componentId) === false)
+          .map((componentId) => ({
+            objectType,
+            id: object.id,
+            fieldDefinitionId: field.id,
+            componentId,
+          }))
+      )
     );
-    const destinations = await this.readObjectFiles(
-      projectId,
-      objectTypeSchema.enum.destination,
-      (id) => this.pathTo.destinationFile(projectId, id),
-      destinationFileSchema
-    );
+    if (missing.length > 0) {
+      const named = missing.map(
+        ({ objectType, id, fieldDefinitionId, componentId }) => {
+          return `the field "${fieldDefinitionId}" of the ${objectType} "${id}" naming the Component "${componentId}"`;
+        }
+      );
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}, which is not there. Remove it from the field or bring the Component back, then synchronize again.`,
+        missing
+      );
+    }
+
+    const byId = new Map(merged.components.map((one) => [one.id, one]));
+    const rings = new Map<string, string[]>();
+    for (const component of merged.components) {
+      const ring = await componentRingOf({
+        componentId: component.id,
+        fieldDefinitions: component.fieldDefinitions,
+        read: (id) => Promise.resolve(byId.get(id)?.fieldDefinitions ?? []),
+      });
+      if (ring !== undefined) {
+        // One ring is found from each of its Components, so it is named once
+        rings.set(ring.slice(1).toSorted().join(), ring);
+      }
+    }
+    if (rings.size > 0) {
+      const named = [...rings.values()].map((ring) => {
+        return ring.map((id) => `"${id}"`).join(' → ');
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave Components pointing at each other in a ring: ${named.join(', and ')}. Remove one Component from a field of each ring, then synchronize again.`,
+        [...rings.values()]
+      );
+    }
+
     const shared = [
       ...sharedBy(
         'collection',
-        collections.map(({ id, slug }) => [id, slug.plural])
+        merged.collections.map(({ id, slug }) => [id, slug.plural])
       ),
       ...sharedBy(
         'component',
-        components.map(({ id, slug }) => [id, slug])
+        merged.components.map(({ id, slug }) => [id, slug])
       ),
       ...sharedBy(
         'destination',
-        destinations.map(({ id, name }) => [id, name])
+        merged.destinations.map(({ id, name }) => [id, name])
       ),
     ];
     if (shared.length > 0) {
@@ -1457,16 +1667,17 @@ export class ProjectService
     }
   }
 
-  /** Every file of one kind of object in the Project, parsed */
-  private async readObjectFiles<T>(
+  /** Every file of one kind of object in the Project, read the way a list reads */
+  private async readFilesOf<T>(
     projectId: string,
     objectType: ObjectType,
     pathOf: (id: string) => string,
     schema: ZodType<T>
-  ): Promise<T[]> {
+  ): Promise<{ list: T[]; unreadable: UnreadableObject[] }> {
     const references = await this.listReferences(objectType, projectId);
-    return Promise.all(
-      references.map(({ id }) => this.jsonFileService.read(pathOf(id), schema))
+    return this.collectResults(
+      references.map(({ id }) => id),
+      (id) => this.jsonFileService.read(pathOf(id), schema)
     );
   }
 
@@ -2090,3 +2301,22 @@ function quotedIds(ids: readonly string[]): string {
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
 }
+
+/** What a sync checks before it pushes, every file of it read */
+interface MergedProject {
+  collections: Collection[];
+  components: Component[];
+  entries: Map<string, Entry[]>;
+  destinations: DestinationFile[];
+  /** The Contract copies the websites read, keyed `<contractId>@<version>` */
+  copies: Map<string, Contract>;
+}
+
+/** A file a sync could not read, with the kind of object it holds */
+type MergedUnreadable = UnreadableObject & {
+  objectType: ObjectType;
+  /** The Collection an Entry sits in */
+  collectionId?: string;
+  /** The version of a Contract copy */
+  version?: string;
+};

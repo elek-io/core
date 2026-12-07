@@ -1,12 +1,18 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import core, { CoreError, uuid, type Project } from '../test/setup.js';
+import core, {
+  CoreError,
+  uuid,
+  type Component,
+  type Project,
+} from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
   createCollection,
   createComponent,
   createLocalRemoteRepository,
+  createMediaComponent,
   createProject,
   createSingleEntryCollection,
   expectCoreError,
@@ -172,6 +178,294 @@ describe('A sync keeps every rule one write keeps', function () {
       type: 'Conflict',
       cause: [{ objectType: 'destination', ids: [ours, theirs].toSorted() }],
     });
+  });
+
+  it('refuses a sync that would leave a unique Value with two holders, naming both', async function () {
+    const project = await setupClient();
+    const codeId = uuid();
+    const collection = await core.collections.create({
+      projectId: project.id,
+      icon: 'home',
+      name: {
+        singular: { en: 'Doc', de: 'Doc' },
+        plural: { en: 'Docs', de: 'Docs' },
+      },
+      slug: { singular: 'doc', plural: 'docs' },
+      description: { en: 'Docs', de: 'Docs' },
+      entryTitleFieldDefinitionId: codeId,
+      fieldDefinitions: [
+        {
+          id: codeId,
+          slug: 'code',
+          valueType: 'string',
+          fieldType: 'text',
+          label: { en: 'Code', de: 'Code' },
+          description: null,
+          isRequired: false,
+          isDisabled: false,
+          isUnique: true,
+          inputWidth: '12',
+          defaultValue: null,
+          min: null,
+          max: null,
+        },
+      ],
+    });
+    await core.projects.synchronize({ id: project.id });
+    const code = {
+      code: {
+        objectType: 'value' as const,
+        valueType: 'string' as const,
+        content: { en: 'X', de: null },
+      },
+    };
+    let theirs = '';
+    await pushFromOtherClient(project.id, async (copyId) => {
+      theirs = (
+        await core.entries.create({
+          projectId: copyId,
+          collectionId: collection.id,
+          values: code,
+        })
+      ).id;
+    });
+    const ours = (
+      await core.entries.create({
+        projectId: project.id,
+        collectionId: collection.id,
+        values: code,
+      })
+    ).id;
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [
+        {
+          collectionId: collection.id,
+          fieldDefinitionId: codeId,
+          fieldSlug: 'code',
+          language: 'en',
+          value: 'X',
+          entryIds: [ours, theirs].toSorted(),
+        },
+      ],
+    });
+    // The Value is content, so the message names ids alone
+    expect(error instanceof CoreError && error.message).not.toContain('"X"');
+    expect(error instanceof CoreError && error.message).toContain(ours);
+  });
+
+  it('refuses a sync that would integrate a file Core cannot read, naming it', async function () {
+    const project = await setupClient();
+    const collection = await createCollection(project.id);
+    await core.projects.synchronize({ id: project.id });
+    let broken = '';
+    await pushFromOtherClient(project.id, async (copyId) => {
+      // A file no single write makes, which a line by line merge can
+      broken = (
+        await core.entries
+          .create({
+            projectId: copyId,
+            collectionId: collection.id,
+            values: {},
+          })
+          .catch(() => ({ id: uuid() }))
+      ).id;
+      const path = core.util.pathTo.entryFile(copyId, collection.id, broken);
+      await Fs.outputJson(path, { id: broken, objectType: 'entry' });
+      const copyPath = core.util.pathTo.project(copyId);
+      await core.git.add(copyPath, [path]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'entry', id: broken },
+      });
+    });
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [
+        {
+          objectType: 'entry',
+          id: broken,
+          collectionId: collection.id,
+          type: 'Internal',
+        },
+      ],
+    });
+    expect(error instanceof CoreError && error.message).toContain(broken);
+  });
+
+  it('refuses a sync that would integrate a website file Core cannot read', async function () {
+    const project = await setupClient();
+    await core.projects.synchronize({ id: project.id });
+    const brokenId = uuid();
+    await pushFromOtherClient(project.id, async (copyId) => {
+      const path = core.util.pathTo.destinationFile(copyId, brokenId);
+      await Fs.outputJson(path, { id: brokenId, objectType: 'destination' });
+      const copyPath = core.util.pathTo.project(copyId);
+      await core.git.add(copyPath, [path]);
+      await core.git.commit(copyPath, {
+        method: 'create',
+        reference: { objectType: 'destination', id: brokenId },
+      });
+    });
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [{ objectType: 'destination', id: brokenId }],
+    });
+  });
+
+  /** A Component with one dynamic field allowing the Components given */
+  function pointingAt(component: Component, ofComponents: string[]) {
+    return {
+      id: component.id,
+      name: component.name,
+      slug: component.slug,
+      description: component.description,
+      fieldDefinitions: [
+        ...component.fieldDefinitions,
+        {
+          id: uuid(),
+          slug: `blocks-${ofComponents.length}`,
+          valueType: 'component' as const,
+          fieldType: 'dynamic' as const,
+          label: { en: 'Blocks', de: 'Blocks' },
+          description: null,
+          isRequired: false,
+          isDisabled: false,
+          isUnique: false as const,
+          inputWidth: '12' as const,
+          ofComponents,
+          min: null,
+          max: null,
+        },
+      ],
+    };
+  }
+
+  it('refuses a sync that would leave Components pointing at each other in a ring, naming it', async function () {
+    const project = await setupClient();
+    const card = await createMediaComponent(project.id);
+    const teaser = await createMediaComponent(project.id);
+    await core.projects.synchronize({ id: project.id });
+    await pushFromOtherClient(project.id, async (copyId) => {
+      await core.components.update({
+        projectId: copyId,
+        ...pointingAt(card, [teaser.id]),
+      });
+    });
+    await core.components.update({
+      projectId: project.id,
+      ...pointingAt(teaser, [card.id]),
+    });
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({ type: 'Conflict' });
+    const rings = error instanceof CoreError ? error.cause : undefined;
+    expect(Array.isArray(rings) && rings.length).toEqual(1);
+    const [ring] = Array.isArray(rings) ? (rings as string[][]) : [];
+    // The ring starts at either Component and ends where it started
+    expect(ring?.length).toEqual(3);
+    expect(ring?.at(0)).toEqual(ring?.at(-1));
+    expect(new Set(ring)).toEqual(new Set([card.id, teaser.id]));
+    expect(error instanceof CoreError && error.message).toContain(' → ');
+  });
+
+  it('refuses a sync that would leave a field naming a Component that is not there', async function () {
+    const project = await setupClient();
+    const host = await createMediaComponent(project.id);
+    const gone = await createMediaComponent(project.id);
+    await core.projects.synchronize({ id: project.id });
+    await pushFromOtherClient(project.id, async (copyId) => {
+      await core.components.delete({ projectId: copyId, id: gone.id });
+    });
+    const updated = await core.components.update({
+      projectId: project.id,
+      ...pointingAt(host, [gone.id]),
+    });
+    const field = updated.fieldDefinitions.at(-1);
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [
+        {
+          objectType: 'component',
+          id: host.id,
+          fieldDefinitionId: field?.id,
+          componentId: gone.id,
+        },
+      ],
+    });
+  });
+
+  it('refuses a sync that would integrate a Mapping row the Contract does not hold, naming it', async function () {
+    const project = await setupClient();
+    const collection = await createCollection(project.id);
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf(
+        await core.contracts.export({
+          projectId: project.id,
+          name: '@acme/row-site',
+          version: '1.0.0',
+        })
+      ),
+    });
+    const website = await core.destinations.create({
+      projectId: project.id,
+      kind: 'website',
+      name: 'rows.example',
+      url: theme.url,
+    });
+    await core.projects.synchronize({ id: project.id });
+    const unknownField = uuid();
+    await pushFromOtherClient(project.id, async (copyId) => {
+      // A row no update saves, which a line by line merge can leave
+      const path = core.util.pathTo.destinationFile(copyId, website.id);
+      const file = (await Fs.readJson(path)) as {
+        mapping: { collections: Record<string, { fields: object }> };
+      };
+      const row = file.mapping.collections[collection.id];
+      if (row !== undefined) {
+        row.fields = {
+          ...row.fields,
+          [unknownField]: { fill: 'field', fieldDefinitionId: unknownField },
+        };
+      }
+      await Fs.writeJson(path, file);
+      const copyPath = core.util.pathTo.project(copyId);
+      await core.git.add(copyPath, [path]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'destination', id: website.id },
+      });
+    });
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [
+        {
+          destinationId: website.id,
+          version: '1.0.0',
+          contractCollectionId: collection.id,
+          contractFieldDefinitionId: unknownField,
+        },
+      ],
+    });
+    expect(error instanceof CoreError && error.message).toContain(unknownField);
   });
 });
 

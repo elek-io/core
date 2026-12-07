@@ -614,17 +614,17 @@ export class EntryService
       if (!collision.entryIds.includes(entryId)) {
         continue;
       }
-      const conflictingEntryId = collision.entryIds.find(
+      const conflictingEntryIds = collision.entryIds.filter(
         (id) => id !== entryId
       );
-      if (conflictingEntryId !== undefined) {
+      if (conflictingEntryIds.length > 0) {
         conflicts.push({
           collectionId,
           fieldDefinitionId: collision.fieldDefinitionId,
           fieldSlug: collision.fieldSlug,
           language: collision.language,
           value: collision.value,
-          conflictingEntryId,
+          conflictingEntryIds,
         });
       }
     }
