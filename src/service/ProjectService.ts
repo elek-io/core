@@ -874,15 +874,13 @@ export class ProjectService
         'collection',
         props.id
       );
-      const contractReferences = await this.referencesOfOptionalFolder(
+      const contractReferences = await this.listReferences(
         'contract',
-        props.id,
-        this.pathTo.contracts(props.id)
+        props.id
       );
-      const destinationReferences = await this.referencesOfOptionalFolder(
+      const destinationReferences = await this.listReferences(
         'destination',
-        props.id,
-        this.pathTo.destinations(props.id)
+        props.id
       );
 
       this.logService.info({
@@ -1087,21 +1085,6 @@ export class ProjectService
     for (const reference of destinationReferences) {
       await this.upgradeObjectFile(projectId, 'destination', reference);
     }
-  }
-
-  /**
-   * The references of a folder a Project written before it existed does not
-   * hold, which is none rather than the `NotFound` listing it would raise.
-   */
-  private async referencesOfOptionalFolder(
-    objectType: ObjectType,
-    projectId: string,
-    path: string
-  ): Promise<FileReference[]> {
-    if ((await Fs.pathExists(path)) === false) {
-      return [];
-    }
-    return this.listReferences(objectType, projectId);
   }
 
   /**

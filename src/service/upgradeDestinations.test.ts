@@ -107,31 +107,4 @@ describe('upgrading a Project that has a website', function () {
     ).toEqual(collection.id);
     await ensureCleanGitStatus(task, project.id);
   });
-
-  it('upgrades a Project whose folders predate Destinations', async function ({
-    task,
-  }) {
-    const older = await createProject('Older Project');
-    await createCollection(older.id);
-    await Fs.remove(core.util.pathTo.destinations(older.id));
-    await Fs.remove(core.util.pathTo.contracts(older.id));
-    const projectFilePath = core.util.pathTo.projectFile(older.id);
-    await Fs.outputJson(projectFilePath, {
-      ...(await Fs.readJson(projectFilePath)),
-      coreVersion: '0.0.1',
-    });
-    await core.git.add(core.util.pathTo.project(older.id), ['.']);
-    await core.git.commit(core.util.pathTo.project(older.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: older.id },
-    });
-
-    await core.projects.upgrade({ id: older.id });
-
-    expect((await core.projects.read({ id: older.id })).coreVersion).toEqual(
-      core.coreVersion
-    );
-    await ensureCleanGitStatus(task, older.id);
-    await older.destroy();
-  });
 });

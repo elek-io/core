@@ -92,8 +92,6 @@ Version checks:
   |
   v
 List all Asset, Component, Collection, Contract and Destination references
-  (a Project written before the contracts and destinations folders existed has
-  neither, which lists as none)
   |
   v
 Create upgrade branch: upgrade/core-{from}-to-{to}
