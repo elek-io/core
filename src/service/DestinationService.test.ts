@@ -796,18 +796,6 @@ describe('DestinationService', function () {
 
       await project.destroy();
     });
-
-    it('lists nothing for a Project whose folders predate Destinations', async function () {
-      const older = await createProject('Older Project');
-      await Fs.remove(core.util.pathTo.destinations(older.id));
-
-      expect(
-        await core.destinations.list({ projectId: older.id })
-      ).toMatchObject({ total: 0, list: [] });
-      expect(await core.destinations.count({ projectId: older.id })).toEqual(0);
-
-      await older.destroy();
-    });
   });
 
   describe('check and checkAll', function () {

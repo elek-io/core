@@ -353,9 +353,6 @@ export class ContractService extends AbstractEntityService {
    * Every Contract is read before the page is cut, because the folder order
    * says nothing about when one was kept, so `total` counts the folders
    * while the page comes out of the ones that read.
-   *
-   * A Project holding no `contracts` folder, which every Project written
-   * before Contracts existed is, lists nothing rather than failing.
    */
   public async list(
     props: ListContractsProps
@@ -435,11 +432,8 @@ export class ContractService extends AbstractEntityService {
     }
   }
 
-  /** The ids of the contract folders, empty when the Project has none */
+  /** The ids of the Project's Contract folders */
   private async contractIds(projectId: Uuid): Promise<Uuid[]> {
-    if ((await Fs.pathExists(this.pathTo.contracts(projectId))) === false) {
-      return [];
-    }
     const references = await this.listReferences(
       objectTypeSchema.enum.contract,
       projectId

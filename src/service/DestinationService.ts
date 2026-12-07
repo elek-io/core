@@ -1,4 +1,3 @@
-import Fs from 'fs-extra';
 import { isDeepStrictEqual } from 'node:util';
 import {
   checkAllDestinationSchema,
@@ -411,9 +410,6 @@ export class DestinationService
    * Every Destination is read before the page is cut, because the folder
    * order says nothing about when one was added, so `total` counts the
    * folders while the page comes out of the ones that read.
-   *
-   * A Project holding no `destinations` folder, which every Project written
-   * before Destinations existed is, lists nothing rather than failing.
    */
   public async list(
     props: ListDestinationsProps
@@ -1614,11 +1610,8 @@ export class DestinationService
     }
   }
 
-  /** The ids of the destination folders, empty when the Project has none */
+  /** The ids of the Project's Destination folders */
   private async destinationIds(projectId: Uuid): Promise<Uuid[]> {
-    if ((await Fs.pathExists(this.pathTo.destinations(projectId))) === false) {
-      return [];
-    }
     const references = await this.listReferences(
       objectTypeSchema.enum.destination,
       projectId

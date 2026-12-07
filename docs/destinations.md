@@ -129,7 +129,7 @@ A second website on the same address shares the Contract the Project already kee
 - `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold with `BadRequest`.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
 
-A Project with no website behaves exactly as one did before Destinations existed, and `list()` and `count()` answer with nothing for a Project whose folders predate them.
+A Project with no website behaves exactly as one did before Destinations existed.
 
 ## The calls every service of Core has
 

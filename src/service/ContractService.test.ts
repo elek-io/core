@@ -524,15 +524,14 @@ describe('ContractService', function () {
       expect(page.list.length).toEqual(page.total);
     });
 
-    it('lists nothing for a Project whose folders predate Contracts', async function () {
+    it('throws NotFound for a Project without a contracts folder', async function () {
       const older = await createProject('Older Project');
       await Fs.remove(core.util.pathTo.contracts(older.id));
 
-      expect(await core.contracts.list({ projectId: older.id })).toMatchObject({
-        total: 0,
-        list: [],
-      });
-      expect(await core.contracts.count({ projectId: older.id })).toEqual(0);
+      await expectCoreError(
+        core.contracts.list({ projectId: older.id }),
+        'NotFound'
+      );
 
       await older.destroy();
     });
