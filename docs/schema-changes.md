@@ -88,9 +88,11 @@ A `unique_collision` issue is shaped a little differently. It sets `transformedV
 
 - `value`, the colliding string
 - `language`, the slot it collides in
-- `conflictingEntryId`, the kept Entry that already holds the value
+- `conflictingEntryIds`, every other Entry holding the value
 
-These are the same fields as the `UniqueValueConflict` thrown on a per-Entry create or update, so an editor renders both the same way.
+Every holder of a clashing Value gets one, so no holder is kept for you. Change the Value of all but one under `resolutions`, and the collision is gone for the one left.
+
+These are the same fields as the `UniqueValueConflict` thrown on a per-Entry create or update, so an editor renders both the same way. There `conflictingEntryIds` holds the Entries already holding the value.
 
 A `content_loss` issue adds `reason`, which says what about the change deletes the content, `currentValue`, which holds exactly what would go, and `itemCount` and `language` where the drop is partial:
 

@@ -19,7 +19,7 @@ Allowed, and wanted:
 Never:
 
 - the content of an Entry, an Asset or any other authored value
-- **a name, or the slug made from one**: of a Project, Collection, Component, Entry or Asset. Anything a User typed that identifies one object, not only what they wrote into a field
+- **a name, or the slug made from one**: of a Project, Collection, Component, Entry, Asset, Contract or Destination. Anything a User typed that identifies one object, not only what they wrote into a field
 - a User's name or email, including inside a git command line
 - **a path the User chose**, such as the file an Asset was created from, which carries the name they gave it
 - a credential: the remote access token, the elek.io Cloud token or a git token elek.io Cloud minted, which travel in memory, by argument or through Core's credential relay and never inside a file Core writes. A git host's name may appear, as `server.address`
@@ -247,6 +247,26 @@ One rule, applied to the verb: a command that changes a repository, a remote or 
 **Only the rotating file may handle exceptions and rejections, never the console.** winston writes an uncaught exception to every transport that declares them. A console write that fails is itself a new uncaught exception, which winston writes to the console again, and the cycle runs as fast as the event loop allows.
 
 It is not hypothetical: an Astro build whose stdout pipe had closed produced 20789 records in 13 minutes, peaking at 5450 a second. The file transport cannot join that cycle, because the sink it writes to is not the one that failed. [`createTransports`](../src/service/LogService.ts) is exported so this policy can be asserted directly, and `LogService.test.ts` does.
+
+## Closing the logger
+
+`close()` answers which part of the close never ended rather than a bare false, because `dispose()`'s `logger` step is the one step no record of its own can name: the stream such a record would go to is the stream that is ending. A cleanup that stalled there could say no more than `logger`, which is all the `macos-15` run of 2026-11-02 left behind.
+
+The parts are the two transports and winston itself, because those are the three ends a close waits on:
+
+| Part | Its end comes when |
+| --- | --- |
+| `file` | the rotating file transport ended its own stream, which does not wait for the log file's handle |
+| `console` | the logger's pipe to it ended, which does not wait for the other transports |
+| `logger` | winston confirmed the close, which it only does once every transport still piped to it has ended |
+
+Three rules hold:
+
+- **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
+- **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
+  - The same emit reaches the logger too, where Core registers no `error` listener, so winston's re-emit throws out of the callback the error was raised from, an `fs` one for the log file, and the host process exits 1 before any close. With `log.hasProcessErrorHandlers` true winston's own exception handler takes it silently, with it false Node prints the unhandled `error` event.
+  - So a report carries `errors` where something survived the raise, such as the suite raising it itself, and not where the raise took the process with it.
+- **A part that ended is never reported.** Each part's own `finish` is recorded as it arrives, the transports from the moment the logger is built and winston from the close itself, so a part whose end came while Core ran is no part a stall names. A close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
 
 ## Handing a log file over
 

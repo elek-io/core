@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { uuidSchema } from './baseSchema.js';
+import {
+  supportedLanguageSchema,
+  uuidSchema,
+  versionSchema,
+} from './baseSchema.js';
+import { contractNameSchema } from './contractSchema.js';
 import { contentRefSchema } from './projectSchema.js';
 
 const outDirSchema = z.string().default('./.elek.io');
@@ -113,3 +118,78 @@ export const provisionSchema = z.object({
   ref: contentRefSchema.optional(),
 });
 export type ProvisionProps = z.infer<typeof provisionSchema>;
+
+export const exportContractSchema = z.object({
+  /**
+   * The ID of the Project to write the Contract of
+   */
+  project: uuidSchema,
+  outDir: z.string().default('.'),
+  /**
+   * Kept from the Contract already at the path when left out, which the
+   * first run has none of
+   */
+  name: contractNameSchema.optional(),
+  /**
+   * Given on every run, because a Project never rewrites the copy of a
+   * version it keeps, so a changed Contract is a new version
+   */
+  version: versionSchema,
+});
+export type ExportContractProps = z.infer<typeof exportContractSchema>;
+
+export const importContractSchema = z.object({
+  /**
+   * The directory holding the `elek.contract.json` to import, which is the
+   * theme's repository
+   */
+  dir: z.string().default('.'),
+  defaultLanguage: supportedLanguageSchema,
+  /**
+   * The Contract's name when left out
+   */
+  name: z.string().trim().min(1).optional(),
+  /**
+   * The Contract's name and version when left out
+   */
+  description: z.string().trim().min(1).optional(),
+});
+export type ImportContractProps = z.infer<typeof importContractSchema>;
+
+export const websiteAddSchema = z.object({
+  /**
+   * The ID of the Project to add the website to
+   */
+  project: uuidSchema,
+  name: z.string().trim().min(1).max(128),
+  /**
+   * The git address of the theme the website runs on
+   */
+  theme: z.string().trim().min(1),
+  /**
+   * The newest version the theme tagged when left out
+   */
+  version: versionSchema.optional(),
+});
+export type WebsiteAddProps = z.infer<typeof websiteAddSchema>;
+
+export const websiteUpdateSchema = z.object({
+  /**
+   * The ID of the Project the website belongs to
+   */
+  project: uuidSchema,
+  /**
+   * The name of the website, or its ID
+   */
+  name: z.string().trim().min(1).max(128),
+  /**
+   * The newest version the theme tagged when left out
+   */
+  version: versionSchema.optional(),
+  /**
+   * The version that waits, which another version replaces. Required while
+   * one waits
+   */
+  replacing: versionSchema.optional(),
+});
+export type WebsiteUpdateProps = z.infer<typeof websiteUpdateSchema>;

@@ -101,10 +101,10 @@ export class ReferenceService extends AbstractEntityService {
    * target (an Asset, another Entry, or a whole Collection). Used by delete to
    * block a deletion that would leave dangling references behind.
    *
-   * Scans every Entry on demand rather than maintaining a persisted reverse
-   * index, which would go stale on a pull or merge. Self-references never
-   * block. Returns one record per referring Entry, the first match within
-   * that Entry.
+   * Scans every Entry on demand rather than a persisted reverse index, which
+   * would go stale on a pull or merge. Self-references never block. Returns
+   * one record per referring Entry, its first match. Throws on an Entry it
+   * cannot read, unless the target is an Entry that cannot be read either.
    *
    * @see ../../contributing/reference-integrity.md
    */
@@ -112,6 +112,8 @@ export class ReferenceService extends AbstractEntityService {
     target: ReferenceTarget
   ): Promise<ReferencingEntry[]> {
     const results: ReferencingEntry[] = [];
+    const isSkippingUnreadable =
+      'entryId' in target && (await this.isUnreadableEntry(target));
 
     for (const collectionReference of await this.listReferences(
       objectTypeSchema.enum.collection,
@@ -151,7 +153,15 @@ export class ReferenceService extends AbstractEntityService {
           collectionId,
           entryId
         );
-        const entryFile = await this.readEntryFileMigrating(entryFilePath);
+        let entryFile: EntryFile;
+        try {
+          entryFile = await this.readEntryFileMigrating(entryFilePath);
+        } catch (error) {
+          if (isSkippingUnreadable) {
+            continue;
+          }
+          throw error;
+        }
 
         const match = this.findMatchingReference(entryFile.values, target);
         if (match) {
@@ -167,6 +177,29 @@ export class ReferenceService extends AbstractEntityService {
     }
 
     return results;
+  }
+
+  /**
+   * Whether the Entry is there and fails to read as `EntryService.read`
+   * reads it, which is what puts it in a list's `unreadable` and in a sync's
+   * refusal. A missing Entry is no such Entry.
+   */
+  private async isUnreadableEntry(
+    target: Extract<ReferenceTarget, { entryId: Uuid }>
+  ): Promise<boolean> {
+    try {
+      await this.jsonFileService.read(
+        this.pathTo.entryFile(
+          target.projectId,
+          target.collectionId,
+          target.entryId
+        ),
+        entryFileSchema
+      );
+      return false;
+    } catch (error) {
+      return !isNotFoundError(error);
+    }
   }
 
   /**

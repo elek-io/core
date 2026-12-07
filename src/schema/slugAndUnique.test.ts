@@ -66,6 +66,7 @@ function makeCollectionFile(fieldDefinitions: unknown[]) {
     slug: { singular: 'product', plural: 'products' },
     description: { en: 'desc' },
     icon: 'home',
+    isSingleEntry: false,
     entryTitleFieldDefinitionId: entryTitleIdOf(fieldDefinitions),
     fieldDefinitions,
   };

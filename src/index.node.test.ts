@@ -199,7 +199,7 @@ describe('Node.js', function () {
       await finishesWithin(second, hungTeardownMs),
       'dispose() never resolved'
     ).toBe(true);
-    expect(await second).toEqual({ stalledSteps: [] });
+    expect(await second).toEqual({ stalledSteps: [], loggerStall: null });
   });
 
   it('still takes a log level without being told about error handlers', function () {

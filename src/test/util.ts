@@ -8,7 +8,11 @@ import Path from 'node:path';
 import ts from 'typescript';
 import type { RunnerTestCase } from 'vitest';
 import { expect, onTestFinished, vi } from 'vitest';
-import ElekIoCore, { disposeStepNames } from '../index.node.js';
+import ElekIoCore, {
+  disposeStepNames,
+  logClosePartNames,
+  type DisposeResult,
+} from '../index.node.js';
 import { CoreError } from '../util/shared.js';
 import { finishesWithin } from '../util/teardown.js';
 import { cleanupTimeoutMs } from './budgets.js';
@@ -66,7 +70,7 @@ export function createTmpCore(
 
 /**
  * Disposes a test's Core, removes its data directory and throws naming every
- * step that never finished.
+ * step that never finished, and for the logger what its close waited for.
  *
  * `dispose()` bounds its own steps and names them, and the removal gets the
  * measured cleanup budget and `removeTree`'s retries, because something can
@@ -81,7 +85,7 @@ export async function cleanUpTmpCore(
   dataDir: string,
   remove: (path: string) => Promise<void> = removeTree
 ): Promise<void> {
-  const { stalledSteps } = await tmpCore.dispose();
+  const { stalledSteps, loggerStall } = await tmpCore.dispose();
   // Spelled out, because this message is read rather than branched on
   const stalled = stalledSteps.map((step) => disposeStepNames[step]);
   if ((await finishesWithin(remove(dataDir), cleanupTimeoutMs)) === false) {
@@ -95,11 +99,39 @@ export async function cleanUpTmpCore(
       message: `The cleanup of a test's Core gave up on: ${stalled.join(', ')}`,
     });
     throw new Error(
-      `The cleanup of a test's Core gave up on: ${stalled.join(
-        ', '
-      )}. A step that never finishes costs seconds here rather than the hook budget, and what it waited for is still waiting, see contributing/testing.md.`
+      [
+        `The cleanup of a test's Core gave up on: ${stalled.join(', ')}.`,
+        ...loggerStallSentences(loggerStall),
+        'A step that never finishes costs seconds here rather than the hook budget, see contributing/testing.md.',
+      ].join(' ')
     );
   }
+}
+
+/**
+ * What Core reported about a logger it gave up on closing, as sentences for
+ * the failure above, and nothing when the logger closed.
+ *
+ * Only what Core measured goes in here. A sentence nothing checked is what
+ * sent the reader of the last stall looking in the wrong place.
+ */
+function loggerStallSentences(
+  loggerStall: DisposeResult['loggerStall']
+): string[] {
+  if (loggerStall === null) {
+    return [];
+  }
+
+  const sentences: string[] = [];
+  if (loggerStall.waitingFor.length > 0) {
+    const parts = loggerStall.waitingFor.map((part) => logClosePartNames[part]);
+    sentences.push(`Closing the logger was waiting for: ${parts.join(', ')}.`);
+  }
+  if (loggerStall.errors.length > 0) {
+    sentences.push(`Its transports raised: ${loggerStall.errors.join(', ')}.`);
+  }
+
+  return sentences;
 }
 
 /**
@@ -802,6 +834,55 @@ export async function createPagesCollection(
       },
     ],
   });
+}
+
+/**
+ * Collection limited to one Entry, slug `contact-details`, with one required
+ * text field `phone`, which titles its one Entry. One per Project, the slug
+ * is fixed.
+ */
+export async function createSingleEntryCollection(
+  projectId: string
+): Promise<Collection> {
+  const phoneFieldDefinitionId = uuid();
+  return core.collections.create({
+    projectId,
+    icon: 'phone',
+    isSingleEntry: true,
+    name: {
+      singular: { en: 'Contact details', de: 'Kontaktdaten' },
+      plural: { en: 'Contact details', de: 'Kontaktdaten' },
+    },
+    slug: { singular: 'contact-details', plural: 'contact-details' },
+    description: { en: 'How to reach us', de: 'Wie man uns erreicht' },
+    entryTitleFieldDefinitionId: phoneFieldDefinitionId,
+    fieldDefinitions: [
+      {
+        id: phoneFieldDefinitionId,
+        slug: 'phone',
+        valueType: 'string',
+        fieldType: 'telephone',
+        label: { en: 'Phone', de: 'Telefon' },
+        description: null,
+        inputWidth: '12',
+        isRequired: true,
+        isDisabled: false,
+        isUnique: false,
+        defaultValue: null,
+      },
+    ],
+  });
+}
+
+/** The one Value an Entry of `createSingleEntryCollection` holds. */
+export function singleEntryValues(phone: string): Record<string, Value> {
+  return {
+    phone: {
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: phone, de: phone },
+    },
+  };
 }
 
 /**

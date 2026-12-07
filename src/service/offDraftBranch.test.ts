@@ -172,6 +172,61 @@ describe('A Project off its draft branch', function () {
           }),
       ],
       [
+        'destinations.create',
+        () =>
+          core.destinations.create({
+            projectId: project.id,
+            kind: 'website',
+            name: 'never.example',
+            url: '/srv/themes/never.git',
+          }),
+      ],
+      [
+        'destinations.update',
+        () =>
+          core.destinations.update({
+            projectId: project.id,
+            id: uuid(),
+            name: 'never-renamed.example',
+          }),
+      ],
+      [
+        'destinations.delete',
+        () => core.destinations.delete({ projectId: project.id, id: uuid() }),
+      ],
+      [
+        'destinations.keepVersion',
+        () =>
+          core.destinations.keepVersion({ projectId: project.id, id: uuid() }),
+      ],
+      [
+        'destinations.switchVersion',
+        () =>
+          core.destinations.switchVersion({
+            projectId: project.id,
+            id: uuid(),
+          }),
+      ],
+      [
+        'destinations.createCollection',
+        () =>
+          core.destinations.createCollection({
+            projectId: project.id,
+            id: uuid(),
+            contractCollectionId: uuid(),
+          }),
+      ],
+      [
+        'destinations.createFieldDefinition',
+        () =>
+          core.destinations.createFieldDefinition({
+            projectId: project.id,
+            id: uuid(),
+            contractCollectionId: uuid(),
+            contractFieldDefinitionId: uuid(),
+          }),
+      ],
+      [
         'projects.update',
         () =>
           core.projects.update({
