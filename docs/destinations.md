@@ -38,6 +38,15 @@ const contract = await core.contracts.generate({
 
 Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing. Generate a theme's Contract from the Project it was built against, and keep that Project.
 
+## A theme's own words
+
+A Contract states no languages, so a theme takes every language the Project holds. Its build and a website's check read every Value in each of them.
+
+Keep the words of the theme itself, such as a button's label or a footer's heading, in a Collection of the Project rather than in the theme's code, one Entry per text:
+
+- An editor writes and translates them like every other Value, in every language the Project holds.
+- The Collection goes into the Contract with the others, so a website on the theme fills it like any other Collection of the Contract.
+
 ## Reading a theme's Contract
 
 A theme releases a version by tagging it `v<version>`, such as `v1.2.0`, with an `elek.contract.json` carrying that same version.
@@ -267,7 +276,7 @@ await core.destinations.createFieldDefinition({
 - A Component written for a create points at the Collection created with it where the theme points it there, and it is recorded as this website's the moment it is written. So a `createFieldDefinition()` that refuses afterwards, such as one asking for `resolutions`, leaves a call made again that Component to use rather than one to rename.
 - A `createCollection()` that does not finish is undone down to the commit it started on: the Components it wrote, the Collection and the Mapping filled from it go together. The same call made again starts the create over rather than meeting one of them under the theme's slug and refusing.
 - A `createFieldDefinition()` undoes a Component whose record did not land the same way. A failure of either undo is logged and leaves what the create wrote in place, so that Project wants a `git reset` by hand. A call made again before that uses the Components the website recorded, and throws `Conflict` on a Collection, or an unrecorded Component, it finds under the theme's slug.
-- The labels and descriptions of the theme have to cover the Project's languages, because a Collection of the Project carries them in all of them. A theme that does not serve one of them throws `BadRequest` naming the label.
+- The labels and descriptions of the theme have to cover the Project's languages, because a Collection of the Project carries them in all of them. A theme that leaves one of them out throws `BadRequest` naming the label.
 - Adding a required field of the theme to a Collection that already holds Entries throws `Conflict`, the way a field definition change does, and its `cause` names every Entry needing the Value. Send that Value per Entry under `resolutions`, keyed by Entry id and then by the field's own slug, see [`schema-changes.md`](./schema-changes.md#the-resolution-workflow).
 - `core.destinations.createdCollections()` answers which Collections this website created from its theme, in the order they were created, so an app groups them under the website. A Collection deleted since is left out.
 - Both take `isWaitingVersion: true` to create for the version that waits, against the Contract copy of that version.
