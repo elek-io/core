@@ -458,7 +458,9 @@ export class LogService {
     // stream, so its `finish`, and winston's with it, would come while the
     // stream is still writing the last ones. winston's own file transport
     // holds its `finish` until its stream finished, and this one is given
-    // the same wait, so a closed logger has written its last records
+    // the same wait, so a closed logger has written its last records. It
+    // goes once winston-daily-rotate-file gives its transport a `_final` of
+    // its own, which this assignment would otherwise replace unseen
     rotatingFile._final = (callback) => {
       rotatingFile.logStream.end(() => callback());
     };
