@@ -216,7 +216,7 @@ describe('A Collection limited to one Entry', function () {
     onTestFinished(project.destroy);
     const single = await createSingleEntryCollection(project.id);
 
-    const contract = await core.contracts.generate({
+    const contract = await core.contracts.export({
       projectId: project.id,
       name: '@acme/one-off-site',
       version: '1.0.0',

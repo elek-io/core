@@ -48,7 +48,7 @@ function defaultOut(...segments: string[]): string {
 
 /**
  * A theme as a bare repository holding one tagged version, built from a
- * directory `generate:contract` wrote into
+ * directory `export:contract` wrote into
  */
 async function bareThemeOf(themeDir: string): Promise<string> {
   const barePath = out(`${Path.basename(themeDir)}-bare.git`);
@@ -555,14 +555,14 @@ describe('CLI', function () {
     ).rejects.toThrow();
   });
 
-  it("should write a theme's Contract via the generate:contract command", async function () {
+  it("should write a theme's Contract via the export:contract command", async function () {
     const themeDir = out('contract-theme');
 
     await execCommand({
       command: 'node',
       args: [
         cliBinary,
-        'generate:contract',
+        'export:contract',
         themeDir,
         '--project',
         project1.id,
@@ -584,11 +584,11 @@ describe('CLI', function () {
     ).toContain(collection.id);
   });
 
-  it('should keep the name and the version on a second generate:contract run', async function () {
+  it('should keep the name and the version on a second export:contract run', async function () {
     const themeDir = out('contract-theme-again');
     const args = [
       cliBinary,
-      'generate:contract',
+      'export:contract',
       themeDir,
       '--project',
       project1.id,
@@ -619,7 +619,7 @@ describe('CLI', function () {
       command: 'node',
       args: [
         cliBinary,
-        'generate:contract',
+        'export:contract',
         themeDir,
         '--project',
         project1.id,
@@ -658,7 +658,7 @@ describe('CLI', function () {
     const themeDir = out('website-update-theme');
     const contractArgs = [
       cliBinary,
-      'generate:contract',
+      'export:contract',
       themeDir,
       '--project',
       project1.id,
@@ -736,13 +736,13 @@ describe('CLI', function () {
     ).rejects.toThrow();
   });
 
-  it('should refuse languages on generate:contract, since a theme renders every language the Project holds', async function () {
+  it('should refuse languages on export:contract, since a theme renders every language the Project holds', async function () {
     await expect(
       execCommand({
         command: 'node',
         args: [
           cliBinary,
-          'generate:contract',
+          'export:contract',
           out('contract-theme-languages'),
           '--project',
           project1.id,
@@ -757,13 +757,13 @@ describe('CLI', function () {
     ).rejects.toThrow(/unknown option '--languages'/);
   });
 
-  it('should fail loudly when generate:contract has no name and no version', async function () {
+  it('should fail loudly when export:contract has no name and no version', async function () {
     await expect(
       execCommand({
         command: 'node',
         args: [
           cliBinary,
-          'generate:contract',
+          'export:contract',
           out('contract-theme-first'),
           '--project',
           project1.id,

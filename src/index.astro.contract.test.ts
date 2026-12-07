@@ -68,7 +68,7 @@ describe('a site built on its Contract through astro sync', function () {
       themeTitle,
       themeTeaser,
     ]);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',

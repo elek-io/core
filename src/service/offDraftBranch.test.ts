@@ -281,7 +281,7 @@ describe('A Project off its draft branch', function () {
     assetId = asset.id;
     assetExtension = asset.extension;
     entry = await createEntry(project.id, collection.id, asset.id);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId: project.id,
       name: '@acme/never-site',
       version: '1.0.0',

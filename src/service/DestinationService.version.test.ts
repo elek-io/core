@@ -45,7 +45,7 @@ describe('a theme that tagged a new version', function () {
       throw new Error('The Collection holds no field definition');
     }
     textFieldId = textField.id;
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
@@ -497,7 +497,7 @@ describe('a theme that tagged a new version', function () {
       });
 
       // The field the new version added, with the id its Contract carries,
-      // which is what a Contract generated from this Project gives
+      // which is what a Contract exported from this Project gives
       await core.collections.update({
         ...collection,
         projectId,

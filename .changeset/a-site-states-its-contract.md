@@ -2,10 +2,10 @@
 '@elek-io/core': minor
 ---
 
-**A theme states what it needs as a Contract, generated from the Project it was built against rather than written by hand.** A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
+**A theme states what it needs as a Contract, exported from the Project it was built against rather than written by hand.** A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
 
 ```bash
-elek generate:contract --project <id> --name @acme/dealer-site --contract-version 1.0.0
+elek export:contract --project <id> --name @acme/dealer-site --contract-version 1.0.0
 ```
 
 It writes `elek.contract.json` into the directory you name, which defaults to the current one, so it lands in the theme's own repository next to the code it describes. Run it again after the Project changed and the Contract follows, keeping the name and the version the file already carries unless you pass new ones. The first run has no file to read them from and needs both. The option is `--contract-version`, because `--version` answers with the CLI's own version.
@@ -13,7 +13,7 @@ It writes `elek.contract.json` into the directory you name, which defaults to th
 - A field definition pointing at a Collection or Component the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 - A Contract carries the Collections and Components whole: their names, slugs and descriptions, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read a Contract before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
-- Keep the Project a Contract was generated in. Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing.
+- Keep the Project a Contract was exported from. Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing.
 - A Contract states no languages, so a theme takes every language the Project holds. Keep the theme's own words, such as a button's label, in a Collection of the Project rather than in its code, so an editor translates them like every other Value.
 
 **`core.contracts` reads a theme's Contract from its git address, at the newest version it tagged.** A theme releases a version by tagging it `v<version>` with an `elek.contract.json` carrying that same version. A pre-release is taken only when it is named.
@@ -46,7 +46,7 @@ const website = await core.destinations.create({
 ```
 
 - The Project keeps each Contract once per address, with a copy of every version a website uses, so it stays self-contained and offline. A second website on one theme shares that Contract, and removing one leaves it to the others.
-- The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract generated from that Project gives. Nothing is guessed.
+- The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from that Project gives. Nothing is guessed.
 - The CLI does it too, and prints what the website cannot take yet. It exits non-zero while anything is left, and the website stays so you can map the rest. It writes and commits in the data directory, on the Project's `draft` branch, and a synchronize takes it to the remote.
 
 ```bash

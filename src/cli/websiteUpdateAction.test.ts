@@ -46,7 +46,7 @@ describe('websiteUpdateAction', function () {
     collection = await createCollection(projectId);
     const asset = await createAsset(projectId);
     entry = await createEntry(projectId, collection.id, asset.id);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',

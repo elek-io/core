@@ -151,7 +151,7 @@ describe('Releasing a Project that has a website', function () {
         values: noteValues({ en: null, de: 'Eine Notiz' }),
       });
 
-      const demanding = await core.contracts.generate({
+      const demanding = await core.contracts.export({
         projectId: project.id,
         name: '@acme/demanding-site',
         version: '1.0.0',
@@ -316,7 +316,7 @@ describe('Releasing a Project that has a website', function () {
       });
 
       const theme = await themeWith([
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId: project.id,
           name: '@acme/spec-site',
           version: '1.0.0',
@@ -409,7 +409,7 @@ describe('Releasing a Project that has a website', function () {
     it('stops every Release from the moment a website is added', async function () {
       // A theme needing a Collection the Project has nothing for, which is
       // what an editor maps or creates from the theme
-      const needs = await core.contracts.generate({
+      const needs = await core.contracts.export({
         projectId: project.id,
         name: '@acme/needy-site',
         version: '1.0.0',
@@ -489,7 +489,7 @@ describe('Releasing a Project that has a website', function () {
 
     it('names a Contract the Project keeps, its name and one it keeps no longer', async function () {
       const theme = await themeWith([
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId: project.id,
           name: '@acme/kept-site',
           version: '1.0.0',
@@ -588,7 +588,7 @@ describe('Releasing a Project that has a website', function () {
       await createComponent(project.id);
       const asset = await createAsset(project.id);
       await createEntry(project.id, collection.id, asset.id);
-      const contract = await core.contracts.generate({
+      const contract = await core.contracts.export({
         projectId: project.id,
         name: '@acme/versioned-site',
         version: '1.0.0',
@@ -747,7 +747,7 @@ describe('Releasing a Project that has a website', function () {
       await createComponent(project.id);
       const asset = await createAsset(project.id);
       await createEntry(project.id, collection.id, asset.id);
-      const contract = await core.contracts.generate({
+      const contract = await core.contracts.export({
         projectId: project.id,
         name: '@acme/changing-site',
         version: '1.0.0',
@@ -874,7 +874,7 @@ describe('Releasing a Project that has a website', function () {
       // nothing of the Project fills
       const added: DestinationFile[] = [];
       for (const name of ['first.example', 'second.example']) {
-        const needs = await core.contracts.generate({
+        const needs = await core.contracts.export({
           projectId: project.id,
           name: `@acme/${name.split('.')[0] ?? 'needy'}-site`,
           version: '1.0.0',
@@ -1163,7 +1163,7 @@ describe('Releasing a Project that has a website', function () {
       });
 
       const theme = await themeWith([
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId: project.id,
           name: '@acme/changed-site',
           version: '1.0.0',
@@ -1419,7 +1419,7 @@ describe('Releasing a Project that has a website', function () {
       const asset = await createAsset(project.id);
       await createEntry(project.id, collection.id, asset.id);
       const theme = await themeWith([
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId: project.id,
           name: '@acme/other-core-site',
           version: '1.0.0',
@@ -1559,7 +1559,7 @@ describe('Releasing a Project that has a website', function () {
       const asset = await createAsset(project.id);
       await createEntry(project.id, collection.id, asset.id);
       const theme = await themeWith([
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId: project.id,
           name: '@acme/unreadable-site',
           version: '1.0.0',

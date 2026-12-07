@@ -43,7 +43,7 @@ describe('DestinationService', function () {
     await createComponent(projectId);
     const asset = await createAsset(projectId);
     entry = await createEntry(projectId, collection.id, asset.id);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
@@ -106,7 +106,7 @@ describe('DestinationService', function () {
 
   /** The Project's Contract with one field turned required */
   async function contractDemanding(fieldDefinitionId: string) {
-    const generated = await core.contracts.generate({
+    const generated = await core.contracts.export({
       projectId,
       name: '@acme/demanding-site',
       version: '1.0.0',
@@ -470,7 +470,7 @@ describe('DestinationService', function () {
       await theme.release({
         tag: 'v1.0.0',
         files: contractFileOf(
-          await core.contracts.generate({
+          await core.contracts.export({
             projectId: project.id,
             name: '@acme/released-site',
             version: '1.0.0',
@@ -751,7 +751,7 @@ describe('DestinationService', function () {
       });
       const { website: referencing } = await websiteOf(
         'reference.example',
-        await core.contracts.generate({
+        await core.contracts.export({
           projectId,
           name: '@acme/reference-site',
           version: '1.0.0',

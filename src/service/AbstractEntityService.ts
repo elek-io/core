@@ -159,7 +159,7 @@ export abstract class AbstractEntityService extends AbstractService {
   /**
    * Every Collection of a Project, in folder order, parsed against the full
    * Collection schema. One that does not parse fails the read rather than
-   * being dropped, because a Contract generated from the Project and a
+   * being dropped, because a Contract exported from the Project and a
    * Mapping read against it are about all of them or none.
    */
   protected async readCollections(projectId: Uuid): Promise<CollectionFile[]> {

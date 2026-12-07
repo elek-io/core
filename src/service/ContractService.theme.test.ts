@@ -27,7 +27,7 @@ describe('reading a Contract from a theme', function () {
     projectId = project.id;
     destroy = project.destroy;
     await createCollection(projectId);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',

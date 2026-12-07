@@ -125,7 +125,7 @@ function references(collectionId: string, ids: string[]) {
 
 /**
  * A Project's Collection and, where a field points at Entries, that
- * Collection itself, which is what a Contract needs to be generated from it
+ * Collection itself, which is what a Contract needs to be exported from it
  */
 async function createCollectionOf(props: {
   projectId: string;
@@ -175,7 +175,7 @@ async function createCollectionOf(props: {
 }
 
 /**
- * A theme whose Contract was generated from a Project of its own, and a
+ * A theme whose Contract was exported from a Project of its own, and a
  * second Project on different Collection and field slugs that a Mapping
  * points at it, which is what a launch customer's own content model is.
  */
@@ -205,7 +205,7 @@ describe('a site reading its Entries through its own Contract', function () {
       fieldDefinitions: [themePhone],
       isSingleEntry: true,
     });
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',

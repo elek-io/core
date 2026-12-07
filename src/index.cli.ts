@@ -6,7 +6,7 @@ import {
   configureCore,
   exportAction,
   generateApiClientAction,
-  generateContractAction,
+  exportContractAction,
   generateTypesAction,
   provisionAction,
   startApiAction,
@@ -17,7 +17,7 @@ import {
   apiStartSchema,
   exportSchema,
   generateApiClientSchema,
-  generateContractSchema,
+  exportContractSchema,
   generateTypesSchema,
   provisionSchema,
   websiteAddSchema,
@@ -113,9 +113,9 @@ program
   });
 
 program
-  .command('generate:contract')
+  .command('export:contract')
   .description(
-    "Generates a theme's elek.contract.json from the Collections and Components of a Project"
+    "Exports the Collections and Components of a Project as a theme's elek.contract.json"
   )
   .requiredOption(
     '-p, --project <id>',
@@ -137,13 +137,13 @@ program
   )
   .action(async (outDir, options) => {
     const { contractVersion, ...rest } = options;
-    const props = generateContractSchema.parse({
+    const props = exportContractSchema.parse({
       outDir,
       ...rest,
       ...(contractVersion === undefined ? {} : { version: contractVersion }),
     });
 
-    await generateContractAction(props);
+    await exportContractAction(props);
   });
 
 program

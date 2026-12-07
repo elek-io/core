@@ -3,7 +3,7 @@ import Path from 'node:path';
 import {
   contractSchema,
   CONTRACT_FILE_NAME,
-  type GenerateContractProps,
+  type ExportContractProps,
 } from '../schema/index.js';
 import { CoreError } from '../util/shared.js';
 import { getCore } from './util.js';
@@ -17,12 +17,12 @@ import { getCore } from './util.js';
  * given. The first run has no file to read them from, so it needs both.
  * Throws on failure, the binary entry presents the error.
  */
-export const generateContractAction = async ({
+export const exportContractAction = async ({
   project,
   outDir,
   name,
   version,
-}: GenerateContractProps) => {
+}: ExportContractProps) => {
   const core = getCore();
   const resolvedOutDir = Path.resolve(outDir);
   const filePath = Path.join(resolvedOutDir, CONTRACT_FILE_NAME);
@@ -36,7 +36,7 @@ export const generateContractAction = async ({
     );
   }
 
-  const contract = await core.contracts.generate({
+  const contract = await core.contracts.export({
     projectId: project,
     name: resolvedName,
     version: resolvedVersion,

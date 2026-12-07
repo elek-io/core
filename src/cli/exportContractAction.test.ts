@@ -10,16 +10,16 @@ import {
   createRefCollection,
   expectCoreError,
 } from '../test/util.js';
-import { generateContractAction } from './generateContractAction.js';
+import { exportContractAction } from './exportContractAction.js';
 import { getCore } from './util.js';
 
 /**
- * Exercises generateContractAction in process. The CLI Core of this worker
+ * Exercises exportContractAction in process. The CLI Core of this worker
  * resolves its data directory from the worker's ELEK_IO_DATA_DIR, so the
  * shared test Core's Projects are the ones it reads. Error presentation and
  * the exit code live in the binary entry, covered by index.cli.test.ts.
  */
-describe('generateContractAction', function () {
+describe('exportContractAction', function () {
   let projectId = '';
   let collection: Collection;
   let outDir = '';
@@ -42,7 +42,7 @@ describe('generateContractAction', function () {
   }
 
   it('writes the Contract of a Project under the given name and version', async function () {
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir,
       name: '@acme/dealer-site',
@@ -59,7 +59,7 @@ describe('generateContractAction', function () {
   it('creates the directory it writes into', async function () {
     const fresh = Path.join(core.options.dataDir, 'fresh-theme');
 
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir: fresh,
       name: '@acme/fresh-site',
@@ -70,7 +70,7 @@ describe('generateContractAction', function () {
   });
 
   it('keeps the name and the version of the Contract already there', async function () {
-    await generateImpliedRerun();
+    await exportImpliedRerun();
 
     const contract = await written();
     expect(contract.name).toEqual('@acme/dealer-site');
@@ -80,7 +80,7 @@ describe('generateContractAction', function () {
   it('follows the Project when it is run again', async function () {
     const added = await createRefCollection(projectId);
 
-    await generateImpliedRerun();
+    await exportImpliedRerun();
 
     expect(
       (await written()).collections.map(({ id }) => id).toSorted()
@@ -90,7 +90,7 @@ describe('generateContractAction', function () {
   });
 
   it('takes a new name and a new version over the ones already there', async function () {
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir,
       name: '@acme/renamed-site',
@@ -101,7 +101,7 @@ describe('generateContractAction', function () {
     expect(contract.name).toEqual('@acme/renamed-site');
     expect(contract.version).toEqual('2.0.0');
 
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir,
       name: '@acme/dealer-site',
@@ -110,7 +110,7 @@ describe('generateContractAction', function () {
   });
 
   it('takes a new version alone and keeps the name', async function () {
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir,
       version: '1.1.0',
@@ -120,7 +120,7 @@ describe('generateContractAction', function () {
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.1.0');
 
-    await generateContractAction({
+    await exportContractAction({
       project: projectId,
       outDir,
       version: '1.0.0',
@@ -133,7 +133,7 @@ describe('generateContractAction', function () {
     // The option the command registers, not `--version`, which answers with
     // the CLI's own version and writes nothing
     await expectCoreError(
-      generateContractAction({
+      exportContractAction({
         project: projectId,
         outDir: first,
         version: '1.0.0',
@@ -142,7 +142,7 @@ describe('generateContractAction', function () {
       'Pass --name and --contract-version.'
     );
     await expectCoreError(
-      generateContractAction({
+      exportContractAction({
         project: projectId,
         outDir: first,
         name: '@acme/first-site',
@@ -163,7 +163,7 @@ describe('generateContractAction', function () {
       '{ "something": "else" }'
     );
 
-    const error = await generateContractAction({
+    const error = await exportContractAction({
       project: projectId,
       outDir: foreign,
     }).then(
@@ -182,7 +182,7 @@ describe('generateContractAction', function () {
       await Fs.readFile(Path.join(foreign, CONTRACT_FILE_NAME), 'utf8')
     ).toEqual('{ "something": "else" }');
     await expectCoreError(
-      generateContractAction({
+      exportContractAction({
         project: projectId,
         outDir: foreign,
         name: '@acme/foreign-site',
@@ -202,7 +202,7 @@ describe('generateContractAction', function () {
     let logFile = '';
 
     try {
-      await generateContractAction({
+      await exportContractAction({
         project: projectId,
         outDir,
         name: '@acme/dealer-site',
@@ -229,7 +229,7 @@ describe('generateContractAction', function () {
     );
 
     await expectCoreError(
-      generateContractAction({
+      exportContractAction({
         project: uuid(),
         outDir,
         name: '@acme/dealer-site',
@@ -244,7 +244,7 @@ describe('generateContractAction', function () {
   });
 
   /** A rerun the way the command runs it with neither option given */
-  async function generateImpliedRerun() {
-    await generateContractAction({ project: projectId, outDir });
+  async function exportImpliedRerun() {
+    await exportContractAction({ project: projectId, outDir });
   }
 });

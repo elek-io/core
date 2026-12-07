@@ -451,7 +451,7 @@ export default class ElekIoCore {
 
   /**
    * Contracts, each stating what a theme needs as Collections and
-   * Components. Generate one from a Project, read one from a theme's git
+   * Components. Export one from a Project, read one from a theme's git
    * address, and keep it in the Project for its Destinations.
    *
    * @see ../docs/destinations.md

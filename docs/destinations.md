@@ -1,6 +1,6 @@
 # Destinations
 
-Where a Project's content goes, and what the place it goes to needs. A Destination is one such place, a website first. A Contract states what it needs, and a Mapping says which Project content fills it. This page covers generating a Contract from a Project, adding a website from its theme's git address, and asking what the website cannot take.
+Where a Project's content goes, and what the place it goes to needs. A Destination is one such place, a website first. A Contract states what it needs, and a Mapping says which Project content fills it. This page covers exporting a Contract from a Project, adding a website from its theme's git address, and asking what the website cannot take.
 
 ## Terms
 
@@ -19,7 +19,7 @@ One theme runs many websites, and one Project keeps each Contract once however m
 A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
 
 ```typescript
-const contract = await core.contracts.generate({
+const contract = await core.contracts.export({
   projectId: project.id,
   name: '@acme/dealer-site',
   version: '1.0.0',
@@ -32,11 +32,11 @@ const contract = await core.contracts.generate({
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
 - Every Collection and Component a field definition points at is included. A field definition naming one the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 
-`generate()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek generate:contract`, see [the CLI](./usage.md#the-cli).
+`export()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek export:contract`, see [the CLI](./usage.md#the-cli).
 
-## Keep the Project a Contract was generated in
+## Keep the Project a Contract was exported from
 
-Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing. Generate a theme's Contract from the Project it was built against, and keep that Project.
+Field definition ids are what a Mapping binds to, so recreating a Collection by hand gives every field a new id and fills nothing. Export a theme's Contract from the Project it was built against, and keep that Project.
 
 ## A theme's own words
 
@@ -96,7 +96,7 @@ Either way it reads the theme, keeps the Contract in the Project and writes the 
 
 A second website on the same address shares the Contract the Project already keeps rather than a copy of its own, and removing one leaves that Contract to the others.
 
-- The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract generated from this Project gives. Nothing is guessed.
+- The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from this Project gives. Nothing is guessed.
 - A name another Destination of the Project already carries throws `Conflict`.
 - `core.destinations.update()` replaces the Mapping, renames the website, or both. No version in use changes there. Whatever the Mapping leaves unfilled is saved, so an editor maps in steps, and it refuses a Mapping filling a Collection the Contract does not hold with `BadRequest`.
 - `core.destinations.delete()` removes the website and leaves every Contract as it is.
@@ -370,7 +370,7 @@ See [the Astro integration](./usage.md#building-on-the-sites-own-contract) for t
 - [`concepts.md`](./concepts.md) - Collections, Components and Entries, which a Contract is made of
 - [`fields.md`](./fields.md) - the field types a Contract's field definitions carry
 - [`git-and-sync.md`](./git-and-sync.md#reading-an-address-with-your-own-git-access) - the git access reading a theme's address takes
-- [`usage.md`](./usage.md#the-cli) - `elek generate:contract`
+- [`usage.md`](./usage.md#the-cli) - `elek export:contract`
 - [`usage.md`](./usage.md#building-on-the-sites-own-contract) - the Astro site that builds on its Contract
 - [`releases.md`](./releases.md#the-check-before-a-release) - the check every Release of the Project passes
 - [`error-handling.md`](./error-handling.md) - `CoreError`, its types and its reasons

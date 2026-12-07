@@ -195,7 +195,7 @@ const siteTelephone = textField('telephone', { isRequired: true });
 
 /**
  * A Collection, pointed at itself where one of its fields references
- * Entries, which is what the Contract generated from it needs
+ * Entries, which is what the Contract exported from it needs
  */
 async function createCollectionOf(props: {
   projectId: string;
@@ -335,7 +335,7 @@ describe('a Mapping with an editor’s options', function () {
       fieldDefinitions: [themePhone],
       isSingleEntry: true,
     });
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',
@@ -405,7 +405,7 @@ describe('a Mapping with an editor’s options', function () {
       fieldDefinitions: [textField('headline')],
     });
     creating = { pages, landings, galleries, tours, news };
-    creatingContract = await core.contracts.generate({
+    creatingContract = await core.contracts.export({
       projectId: creatingProject.id,
       name: '@acme/blocks-site',
       version: '1.0.0',
@@ -419,7 +419,7 @@ describe('a Mapping with an editor’s options', function () {
       slug: { singular: 'vehicle', plural: 'vehicles' },
       fieldDefinitions: [demandedTitle, demandedVin],
     });
-    demandingContract = await core.contracts.generate({
+    demandingContract = await core.contracts.export({
       projectId: demandingProject.id,
       name: '@acme/vin-site',
       version: '1.0.0',
@@ -451,7 +451,7 @@ describe('a Mapping with an editor’s options', function () {
         dynamicField('marks', [stamp.id]),
       ],
     });
-    blockingContract = await core.contracts.generate({
+    blockingContract = await core.contracts.export({
       projectId: blockingProject.id,
       name: '@acme/blocks-theme',
       version: '1.0.0',
@@ -1208,7 +1208,7 @@ describe('a Mapping with an editor’s options', function () {
         description: null,
         fieldDefinitions: [dynamicField('inner', [names])],
       });
-      // A ring Core's own generate() cannot write, because a Project refuses
+      // A ring Core's own export() cannot write, because a Project refuses
       // a Component naming one that names it back
       const ring = await createWebsite({
         projectId: siteProjectId,
@@ -1548,7 +1548,7 @@ describe('a Mapping with an editor’s options', function () {
             : field
         ),
       });
-      halfway = await core.contracts.generate({
+      halfway = await core.contracts.export({
         projectId: themeProject.id,
         name: '@acme/halfway-theme',
         version: '1.0.0',
@@ -1943,7 +1943,7 @@ describe('a Mapping with an editor’s options', function () {
         entryTitleFieldDefinitionId: captionFieldDefinition.id,
         fieldDefinitions: [captionFieldDefinition],
       });
-      const narrow = await core.contracts.generate({
+      const narrow = await core.contracts.export({
         projectId: oneLanguage.id,
         name: '@acme/english-site',
         version: '1.0.0',

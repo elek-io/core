@@ -65,7 +65,7 @@ async function publishTheme(
   projectId: string
 ): Promise<string> {
   const url = await gitHost.createRepository(themeHost, themePath);
-  const contract = await core.contracts.generate({
+  const contract = await core.contracts.export({
     projectId,
     name: '@acme/dealer-site',
     version: '1.0.0',

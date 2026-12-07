@@ -21,7 +21,7 @@ describe('upgrading a Project that has a website', function () {
   beforeAll(async function () {
     project = await createProject('Upgraded website');
     collection = await createCollection(project.id);
-    contract = await core.contracts.generate({
+    contract = await core.contracts.export({
       projectId: project.id,
       name: '@acme/upgrade-site',
       version: '1.0.0',

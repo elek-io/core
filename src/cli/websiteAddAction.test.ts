@@ -34,7 +34,7 @@ describe('websiteAddAction', function () {
   async function themeWith(versions: string[]) {
     const theme = await createFakeTheme();
     for (const version of versions) {
-      const contract = await core.contracts.generate({
+      const contract = await core.contracts.export({
         projectId,
         name: '@acme/dealer-site',
         version,
@@ -100,7 +100,7 @@ describe('websiteAddAction', function () {
 
   it('refuses while the website cannot take the Project, and keeps it', async function () {
     const theme = await createFakeTheme();
-    const demanding = await core.contracts.generate({
+    const demanding = await core.contracts.export({
       projectId,
       name: '@acme/demanding-site',
       version: '1.0.0',
@@ -133,7 +133,7 @@ describe('websiteAddAction', function () {
 
   it("prints what the website cannot take and keeps the Project's own words out of the log", async function () {
     const theme = await createFakeTheme();
-    const demanding = await core.contracts.generate({
+    const demanding = await core.contracts.export({
       projectId,
       name: '@acme/printed-site',
       version: '1.0.0',

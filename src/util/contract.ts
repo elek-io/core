@@ -47,11 +47,11 @@ export function referencedIdsOf(fieldDefinitions: FieldDefinition[]): {
 
 /**
  * Every Collection and Component the Contract's own Collections and
- * Components name and the Contract does not hold, so generating one refuses
+ * Components name and the Contract does not hold, so exporting one refuses
  * instead of writing a Contract whose references lead nowhere.
  *
  * Empty for a Contract whose references are closed, which is what a Contract
- * generated from a Project with no dangling reference yields.
+ * exported from a Project with no dangling reference yields.
  */
 export function missingContractReferences(props: {
   collections: readonly CollectionFile[];

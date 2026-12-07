@@ -115,7 +115,7 @@ export const provisionSchema = z.object({
 });
 export type ProvisionProps = z.infer<typeof provisionSchema>;
 
-export const generateContractSchema = z.object({
+export const exportContractSchema = z.object({
   /**
    * The ID of the Project to write the Contract of
    */
@@ -128,7 +128,7 @@ export const generateContractSchema = z.object({
   name: contractNameSchema.optional(),
   version: versionSchema.optional(),
 });
-export type GenerateContractProps = z.infer<typeof generateContractSchema>;
+export type ExportContractProps = z.infer<typeof exportContractSchema>;
 
 export const websiteAddSchema = z.object({
   /**

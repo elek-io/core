@@ -14,7 +14,7 @@ import {
 } from '../test/util.js';
 
 /**
- * Generating a Contract from a Project, and keeping one in the Project once
+ * Exporting a Contract from a Project, and keeping one in the Project once
  * per origin. Reading one from a theme's git address is in
  * `ContractService.theme.test.ts`, which needs repositories.
  */
@@ -36,14 +36,14 @@ describe('ContractService', function () {
     await destroy();
   });
 
-  /** A Contract as a theme would carry it, generated from the Project */
-  async function generated(name = '@acme/dealer-site', version = '1.0.0') {
-    return core.contracts.generate({ projectId, name, version });
+  /** A Contract as a theme would carry it, exported from the Project */
+  async function exported(name = '@acme/dealer-site', version = '1.0.0') {
+    return core.contracts.export({ projectId, name, version });
   }
 
-  describe('generate', function () {
+  describe('export', function () {
     it('writes every Collection and Component of the Project, with the given name and version', async function () {
-      const contract = await generated();
+      const contract = await exported();
 
       expect(contract.name).toEqual('@acme/dealer-site');
       expect(contract.version).toEqual('1.0.0');
@@ -52,7 +52,7 @@ describe('ContractService', function () {
     });
 
     it('refuses while a Collection of the Project cannot be read', async function () {
-      // A Contract states what a theme needs, so one generated without a
+      // A Contract states what a theme needs, so one exported without a
       // Collection the Project holds would be a Contract of another Project
       const project = await createProject('Contract of a broken Project');
       await createCollection(project.id);
@@ -63,7 +63,7 @@ describe('ContractService', function () {
       });
 
       await expectCoreError(
-        core.contracts.generate({
+        core.contracts.export({
           projectId: project.id,
           name: '@acme/broken-site',
           version: '1.0.0',
@@ -75,20 +75,20 @@ describe('ContractService', function () {
     });
 
     it('keeps the field definition ids a Mapping binds to', async function () {
-      const contract = await generated();
+      const contract = await exported();
       const written = contract.collections[0];
 
       expect(written?.fieldDefinitions).toEqual(collection.fieldDefinitions);
     });
 
     it('states no languages, because a theme renders every language the Project holds', async function () {
-      expect(await generated()).not.toHaveProperty('languages');
+      expect(await exported()).not.toHaveProperty('languages');
     });
 
     it('writes nothing into the Project', async function () {
       const before = await core.contracts.count({ projectId });
 
-      await generated();
+      await exported();
 
       expect(await core.contracts.count({ projectId })).toEqual(before);
       expect(
@@ -97,14 +97,14 @@ describe('ContractService', function () {
     });
 
     it('follows the Project after a Collection changed', async function () {
-      const before = await generated();
+      const before = await exported();
       const renamed = await core.collections.update({
         ...collection,
         projectId,
         description: { en: 'Renamed', de: 'Renamed' },
       });
 
-      const after = await generated();
+      const after = await exported();
 
       expect(before.collections[0]?.description).not.toEqual({
         en: 'Renamed',
@@ -121,7 +121,7 @@ describe('ContractService', function () {
 
     it('refuses a name that is no package-like name', async function () {
       await expectCoreError(
-        core.contracts.generate({
+        core.contracts.export({
           projectId,
           name: 'Dealer Site',
           version: '1.0.0',
@@ -132,7 +132,7 @@ describe('ContractService', function () {
 
     it('refuses a version that is no semantic version', async function () {
       await expectCoreError(
-        core.contracts.generate({
+        core.contracts.export({
           projectId,
           name: '@acme/dealer-site',
           version: '1.0',
@@ -143,7 +143,7 @@ describe('ContractService', function () {
 
     it('refuses a Project that does not exist', async function () {
       await expectCoreError(
-        core.contracts.generate({
+        core.contracts.export({
           projectId: uuid(),
           name: '@acme/dealer-site',
           version: '1.0.0',
@@ -165,7 +165,7 @@ describe('ContractService', function () {
       });
 
       await expectCoreError(
-        generated(),
+        exported(),
         'BadRequest',
         `collection "${dangling}"`
       );
@@ -176,7 +176,7 @@ describe('ContractService', function () {
         projectId,
         fieldDefinitions: collection.fieldDefinitions,
       });
-      await expect(generated()).resolves.toBeDefined();
+      await expect(exported()).resolves.toBeDefined();
     });
   });
 
@@ -187,7 +187,7 @@ describe('ContractService', function () {
       const kept = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
 
@@ -211,13 +211,13 @@ describe('ContractService', function () {
       const first = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
       const second = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
 
@@ -229,13 +229,13 @@ describe('ContractService', function () {
       const first = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
       const next = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated('@acme/dealer-site', '1.1.0'),
+        contract: await exported('@acme/dealer-site', '1.1.0'),
         commit: 'e4f5a6b',
       });
 
@@ -258,7 +258,7 @@ describe('ContractService', function () {
         kept = await core.contracts.keep({
           projectId: project.id,
           origin: { kind: 'git', url: '/srv/themes/versioned.git' },
-          contract: await core.contracts.generate({
+          contract: await core.contracts.export({
             projectId: project.id,
             name: '@acme/versioned-site',
             version,
@@ -276,13 +276,13 @@ describe('ContractService', function () {
       const kept = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
       await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'another-commit',
       });
 
@@ -299,13 +299,13 @@ describe('ContractService', function () {
       await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
       const other = await core.contracts.keep({
         projectId,
         origin: { kind: 'git', url: '/srv/themes/other-site.git' },
-        contract: await generated('@acme/other-site'),
+        contract: await exported('@acme/other-site'),
         commit: 'f6a7b8c',
       });
 
@@ -317,13 +317,13 @@ describe('ContractService', function () {
       const first = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
       const renamed = await core.contracts.keep({
         projectId,
         origin,
-        contract: await generated('@acme/renamed-site', '2.0.0'),
+        contract: await exported('@acme/renamed-site', '2.0.0'),
         commit: 'e4f5a6b',
       });
 
@@ -342,7 +342,7 @@ describe('ContractService', function () {
             kind: 'git',
             url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
           },
-          contract: await generated(),
+          contract: await exported(),
           commit: 'a1b2c3d',
         }),
         'BadRequest',
@@ -360,7 +360,7 @@ describe('ContractService', function () {
         core.contracts.keep({
           projectId,
           origin: { kind: 'git', url: 'ext::sh -c id' },
-          contract: await generated(),
+          contract: await exported(),
           commit: 'a1b2c3d',
         }),
         'BadRequest',
@@ -377,7 +377,7 @@ describe('ContractService', function () {
         readOnly.contracts.keep({
           projectId,
           origin,
-          contract: await generated(),
+          contract: await exported(),
           commit: 'a1b2c3d',
         }),
         'PreconditionFailed',
@@ -400,7 +400,7 @@ describe('ContractService', function () {
       const kept = await core.contracts.keep({
         projectId,
         origin: { kind: 'git', url: '/srv/themes/listed.git' },
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
 
@@ -418,7 +418,7 @@ describe('ContractService', function () {
       await core.contracts.keep({
         projectId,
         origin: { kind: 'git', url: '/srv/themes/listed.git' },
-        contract: await generated(),
+        contract: await exported(),
         commit: 'a1b2c3d',
       });
 
@@ -491,7 +491,7 @@ describe('ContractService', function () {
         await core.contracts.keep({
           projectId: project.id,
           origin: { kind: 'git', url: `/srv/themes/${name}.git` },
-          contract: await core.contracts.generate({
+          contract: await core.contracts.export({
             projectId: project.id,
             name,
             version: '1.0.0',

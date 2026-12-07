@@ -55,7 +55,7 @@ import type { LogService } from './LogService.js';
  * Contracts, each the folder `contracts/<uuid>/` holding `contract.json`
  * and one `<version>.json` copy per version a Destination uses.
  *
- * A Contract states what a theme needs. `generate()` writes one from a
+ * A Contract states what a theme needs. `export()` writes one from a
  * Project, `readFromTheme()` reads one from a git address with the person's
  * own git access, and `keep()` puts it into the Project once per origin.
  *
@@ -93,9 +93,9 @@ export class ContractService extends AbstractEntityService {
    * definition points at that the Project does not hold, because a Contract
    * whose references lead nowhere cannot be filled.
    */
-  public async generate(props: ContractFromProjectProps): Promise<Contract> {
+  public async export(props: ContractFromProjectProps): Promise<Contract> {
     return this.validated(
-      'generate',
+      'export',
       contractFromProjectSchema,
       props,
       async (validatedProps) => {
@@ -110,7 +110,7 @@ export class ContractService extends AbstractEntityService {
             return `${reference.objectType} "${reference.id}", which field definition "${reference.fieldDefinitionId}" of "${reference.referencedBy}" points at`;
           });
           throw CoreError.badRequest(
-            `Cannot generate a Contract of Project "${validatedProps.projectId}", because it would leave out ${named.join(', ')}. Point the field definition at something the Project holds, or add what is missing.`
+            `Cannot export a Contract of Project "${validatedProps.projectId}", because it would leave out ${named.join(', ')}. Point the field definition at something the Project holds, or add what is missing.`
           );
         }
 
@@ -188,7 +188,7 @@ export class ContractService extends AbstractEntityService {
           }
           if (parsed.data.version !== version) {
             throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${parsed.data.version}" rather than "${version}". Generate it with the version its tag names.`
+              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${parsed.data.version}" rather than "${version}". Export it with the version its tag names.`
             );
           }
           return { contract: parsed.data, version, commit: read.commit };
@@ -573,7 +573,7 @@ export class ContractService extends AbstractEntityService {
       error.message.includes('cat-file')
     ) {
       return CoreError.notFound(
-        `The theme has no ${CONTRACT_FILE_NAME} at "${tag}". Generate it with "elek generate:contract", commit it and tag that version again.`
+        `The theme has no ${CONTRACT_FILE_NAME} at "${tag}". Export it with "elek export:contract", commit it and tag that version again.`
       );
     }
     return error;
