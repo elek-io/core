@@ -685,10 +685,12 @@ describe('Releasing a Project that has a website', function () {
     });
 
     it("names the theme's version the website moved to", async function () {
+      // 2.0.0 waits from the test before, which 1.1.0 replaces
       await core.destinations.keepVersion({
         projectId: project.id,
         id: website.id,
         version: '1.1.0',
+        replacing: '2.0.0',
       });
       const switched = await core.destinations.switchVersion({
         projectId: project.id,

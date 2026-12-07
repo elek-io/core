@@ -722,6 +722,29 @@ describe('CLI', function () {
       page.list.find((website) => website.name === 'updated.example')?.contract
         .version
     ).toEqual('1.1.0');
+
+    // The flag reaches the call: naming a version to replace while none
+    // waits is refused rather than switching to the next one
+    await execCommand({
+      command: 'node',
+      args: [...contractArgs, '--contract-version', '1.2.0'],
+    });
+    await releaseThemeVersion(themeDir, themeUrl, 'v1.2.0');
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [
+          cliBinary,
+          'website:update',
+          '--project',
+          project1.id,
+          '--name',
+          'updated.example',
+          '--replace-waiting',
+          '1.1.5',
+        ],
+      })
+    ).rejects.toThrow('No version waits');
   });
 
   it('should fail loudly when website:add gets an address with a credential', async function () {

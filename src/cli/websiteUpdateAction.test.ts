@@ -391,7 +391,7 @@ describe('websiteUpdateAction', function () {
     expect(logFile).not.toContain('Too big');
   });
 
-  it('switches on the next run once the Project holds the field the version needs', async function () {
+  it('keeps refusing once the Project holds the field the version needs, which only the Mapping fills', async function () {
     // Its own slug, because the Project's Collection keeps the field
     // definition this test adds to it
     const added = requiredField('gained-subtitle');
@@ -405,9 +405,11 @@ describe('websiteUpdateAction', function () {
       'keeps using'
     );
 
-    // No CLI command writes a Mapping, so what a developer with the CLI
-    // alone does is add the field definition the refusal named, with the id
-    // the Contract carries
+    // The field definition the refusal named, with the id the Contract
+    // carries, which a new website's Mapping would match. The version that
+    // waits keeps its own Mapping, so the editor maps it
+    const waiting = (await cli.destinations.read({ projectId, id: website.id }))
+      .waiting;
     await cli.collections.update({
       ...collection,
       projectId,
@@ -422,14 +424,56 @@ describe('websiteUpdateAction', function () {
         },
       },
     });
-    await websiteUpdateAction({ project: projectId, name: 'gained.example' });
+    await expectCoreError(
+      websiteUpdateAction({ project: projectId, name: 'gained.example' }),
+      'PreconditionFailed',
+      'keeps using'
+    );
 
     const after = await cli.destinations.read({ projectId, id: website.id });
-    expect(after.contract.version).toEqual('2.0.0');
-    expect(after.waiting).toBeNull();
-    expect(after.mapping.collections[collection.id]?.fields[added.id]).toEqual({
-      fill: 'field',
-      fieldDefinitionId: added.id,
+    expect(after.contract.version).toEqual('1.0.0');
+    expect(after.waiting).toEqual(waiting);
+  });
+
+  it('refuses a newer version while another waits, until --replace-waiting names it', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf(at('1.0.0')),
     });
+    await websiteAddAction({
+      project: projectId,
+      name: 'replaced.example',
+      theme: theme.url,
+    });
+    await theme.release({
+      tag: 'v1.1.0',
+      files: contractFileOf(demanding('1.1.0')),
+    });
+    await expectCoreError(
+      websiteUpdateAction({ project: projectId, name: 'replaced.example' }),
+      'PreconditionFailed',
+      'keeps using'
+    );
+    await theme.release({
+      tag: 'v1.2.0',
+      files: contractFileOf(at('1.2.0')),
+    });
+
+    await expectCoreError(
+      websiteUpdateAction({ project: projectId, name: 'replaced.example' }),
+      'PreconditionFailed',
+      'Version "1.1.0" waits beside version "1.0.0"'
+    );
+    await websiteUpdateAction({
+      project: projectId,
+      name: 'replaced.example',
+      replacing: '1.1.0',
+    });
+
+    const { list } = await cli.destinations.list({ projectId, limit: 0 });
+    const website = list.find(({ name }) => name === 'replaced.example');
+    expect(website?.contract.version).toEqual('1.2.0');
+    expect(website?.waiting).toBeNull();
   });
 });

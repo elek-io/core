@@ -327,10 +327,10 @@ kept.outcome; // 'waiting', or 'in-use' for the version the website uses
 
 - `newerVersions()` lists the versions tagged at the theme that are newer than the one in use, newest first, read with your own git access. A pre-release is listed and is taken only when it is named. `isPreReleaseVersion(version)` says which of them is one, so an app offering a version reads that the way Core does.
 - `keepVersion()` takes the newest version tagged there unless it is given one, keeps a copy of its Contract in the Project and puts that version beside the one in use, with a Mapping of its own. The website goes on using the version it uses.
-- The Mapping of the waiting version starts out as what the Mapping in use fills, plus every field the new version added whose id one of the Project's own field definitions carries. It is read against the copy of that version the Project keeps, which a theme moving a tag afterwards does not change.
-- Which Entries it takes carries over as it is, a condition on a field definition the Collection no longer holds included. The check names that condition, so switching to the version waits for the editor to replace it rather than taking every Entry of the Collection.
-- Every version newer than the one in use replaces the one that waits, keeping what was mapped for it. That holds for a version older than the one that waits too, so an app that offers a list of versions puts the one it is given beside the version in use whatever waits there. What the editor mapped for a field only the replaced version had is gone with it.
-- Keeping the version that already waits again builds its Mapping the same way, so what was mapped stays and what the Project has gained since fills what was left unmapped. Nothing is written while it fills the same.
+- The Mapping of the waiting version starts out as the Mapping it replaces, the one in use or the one of the version that waits, every row as it is. A field the new version added is unmapped until the editor maps it, and the check names a required one. It is read against the copy of that version the Project keeps, which a theme moving a tag afterwards does not change.
+- A row whose field definition is gone, and which Entries it takes, a condition on a field definition the Collection no longer holds included, carry over as they are. The check names each, so switching to the version waits for the editor to replace them. A row for a Collection or a field the new version does not hold fills nothing of it and is left out.
+- Keeping another version while one waits replaces the one that waits, and what the editor mapped for a field only that one had is gone with it. So `keepVersion()` refuses with `PreconditionFailed` naming the version that waits unless `replacing` names it exactly, and refuses a `replacing` while nothing waits. That holds for a version older than the one that waits too.
+- Keeping the version that already waits again needs no `replacing`, keeps its Mapping as it is and writes nothing.
 - The version the website already uses is answered with the outcome `in-use` and writes nothing.
 - `check()` and `checkAll()` take `isWaitingVersion: true` for what the waiting version cannot take, and `update()` takes `waitingMapping` to replace its Mapping. Each of the three throws `PreconditionFailed` while no version waits.
 
@@ -349,16 +349,18 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 | The version named is older than the one the website uses | `PreconditionFailed` |
 | The Contract at that version carries another name than the version the website uses, at the theme or in the copy the Project keeps of it | `BadRequest` |
 | No version waits, for a switch, a waiting Mapping or a check of one | `PreconditionFailed` |
+| Another version waits and `replacing` does not name it, or `replacing` is given while none waits | `PreconditionFailed` |
 | The version is one the Project keeps no copy of, while a Contract the Project keeps cannot be read | `PreconditionFailed`, reason `unreadable_objects` |
 
 Each of these is refused before anything is written, so the Project stays as it was and the website keeps the version it uses.
 
 `keepVersion()` reads which copies the Project keeps before it writes, and a call running at the same time can save a copy of that version in between, through another website's `create()`. Another name in such a copy is not refused, and the waiting Mapping is read against what the theme answers rather than that copy. A caller that writes to one Project in parallel serializes those calls itself.
 
-The CLI does both steps in one command. While anything is left it prints each item, leaves the website on the version it uses and exits non-zero. A website of the Project that Core cannot read refuses it before anything is kept:
+The CLI does both steps in one command. While anything is left it prints each item, leaves the website on the version it uses and exits non-zero. A website of the Project that Core cannot read refuses it before anything is kept, and so does another version while one waits, until `--replace-waiting` names the one that waits:
 
 ```bash
 elek website:update --project <id> --name autohaus-ebersfelde.de
+elek website:update --project <id> --name autohaus-ebersfelde.de --replace-waiting 1.1.0
 ```
 
 ## What the Project holds

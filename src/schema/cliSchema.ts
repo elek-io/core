@@ -186,5 +186,10 @@ export const websiteUpdateSchema = z.object({
    * The newest version the theme tagged when left out
    */
   version: versionSchema.optional(),
+  /**
+   * The version that waits, which another version replaces. Required while
+   * one waits
+   */
+  replacing: versionSchema.optional(),
 });
 export type WebsiteUpdateProps = z.infer<typeof websiteUpdateSchema>;

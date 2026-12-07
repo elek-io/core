@@ -8,6 +8,8 @@ Boolean properties and options read as predicates. Prefix them with `is`, or `ha
 
 Examples: `isReadOnly`, `isRequired`, `isUnique`, `isProvisioned`, `hasToken`.
 
+An optional boolean prop means `false` when it is left out, and code reads it as `=== true`, never `=== false`. So a call that leaves `isWaitingVersion` out and one passing `false` behave alike, and nothing reads a left-out prop as `true`.
+
 ## Exception: names that mirror an external tool
 
 When a key maps directly to another tool's flag or option, keep that tool's name. The reader can then look the option up in the external documentation without translating it first.

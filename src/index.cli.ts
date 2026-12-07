@@ -288,11 +288,16 @@ program
     '--theme-version <version>',
     'The version of the theme to switch to. Defaults to the newest version tagged at its address.'
   )
+  .option(
+    '--replace-waiting <version>',
+    'The version that waits beside the one in use, which another version replaces along with its Mapping. Required while one waits.'
+  )
   .action(async (options) => {
-    const { themeVersion, ...rest } = options;
+    const { themeVersion, replaceWaiting, ...rest } = options;
     const props = websiteUpdateSchema.parse({
       ...rest,
       ...(themeVersion === undefined ? {} : { version: themeVersion }),
+      ...(replaceWaiting === undefined ? {} : { replacing: replaceWaiting }),
     });
 
     await websiteUpdateAction(props);

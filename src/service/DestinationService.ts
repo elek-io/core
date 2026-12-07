@@ -635,9 +635,9 @@ export class DestinationService
    * a Mapping of its own, and commits. The newest version tagged is taken
    * unless one is given, and the website stays on the version it uses.
    *
-   * Every newer version replaces the one that waits, and one already waiting
-   * is built again, keeping what was mapped and filling what the Project
-   * carries by id. Throws `PreconditionFailed` for an older version, or for a
+   * The new Mapping is the one it replaces, every row as it is. Another
+   * version replaces the one that waits only where `replacing` names it.
+   * Throws `PreconditionFailed` otherwise, for an older version, and for a
    * new copy while a kept Contract is unreadable, `BadRequest` for a rename.
    *
    * @see ../../docs/destinations.md
@@ -685,6 +685,12 @@ export class DestinationService
             `Version "${theme.version}" of the theme is older than version "${destination.contract.version}", which Destination "${destination.id}" uses. Name a newer version, or add a website on the older one.`
           );
         }
+        this.assertReplacesWhatWaits(
+          destination,
+          theme.version,
+          validatedProps.replacing
+        );
+
         // The name of the version this website uses, rather than the one
         // `contract.json` carries, which a second website keeping a renamed
         // version of the same theme writes
@@ -734,22 +740,15 @@ export class DestinationService
             commit: theme.commit,
           });
         }
-        const carryFrom =
-          destination.waiting === null
-            ? [destination.mapping]
-            : [destination.waiting.mapping, destination.mapping];
         const waiting = {
           version: theme.version,
           mapping: mappingForVersion({
             contract: copy,
-            collections: await this.readCollections(validatedProps.projectId),
-            carryFrom,
+            replaced: destination.waiting?.mapping ?? destination.mapping,
           }),
         };
-        // The Mapping of a version that already waits is built again, so a
-        // field definition the Project gained under an id the Contract
-        // carries fills what the run before left unmapped. Nothing is
-        // written while it fills the same
+        // Keeping the version that already waits carries its own Mapping, so
+        // nothing is written
         if (
           destination.waiting?.version === waiting.version &&
           isDeepStrictEqual(destination.waiting.mapping, waiting.mapping)
@@ -1686,6 +1685,34 @@ export class DestinationService
         return { collection, entries };
       },
     });
+  }
+
+  /**
+   * Throws `PreconditionFailed` naming the version that waits when keeping
+   * another one would replace it while `replacing` does not name it exactly,
+   * because the replacement drops its Mapping's rows for what only it held.
+   * A `replacing` while nothing waits is refused too, so a stale one is heard.
+   */
+  private assertReplacesWhatWaits(
+    destination: DestinationFile,
+    version: string,
+    replacing: string | undefined
+  ): void {
+    const waiting = destination.waiting?.version;
+    if (waiting === undefined) {
+      if (replacing !== undefined) {
+        throw CoreError.preconditionFailed(
+          `No version waits beside version "${destination.contract.version}", which Destination "${destination.id}" uses, so there is no version "${replacing}" to replace. Keep the version without naming one to replace.`
+        );
+      }
+      return;
+    }
+    if (waiting === version || replacing === waiting) {
+      return;
+    }
+    throw CoreError.preconditionFailed(
+      `Version "${waiting}" waits beside version "${destination.contract.version}", which Destination "${destination.id}" uses. Keeping version "${version}" replaces it and its Mapping, so name version "${waiting}" as the one it replaces.`
+    );
   }
 
   /**

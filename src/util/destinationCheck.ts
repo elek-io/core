@@ -2,7 +2,6 @@ import {
   flattenFieldDefinitions,
   getValuesSchema,
   type CollectionFile,
-  type CollectionMapping,
   type Contract,
   type EntryCondition,
   type EntryFile,
@@ -36,78 +35,25 @@ export function mappingByMatchingIds(props: {
   contract: Contract;
   collections: readonly CollectionFile[];
 }): Mapping {
-  return mappingForVersion({ ...props, carryFrom: [] });
-}
-
-/**
- * The Mapping a version of a Contract starts out with: what the Mappings in
- * `carryFrom` already fill and the Project still holds, the first of them
- * that does per Collection, and otherwise what `mappingByMatchingIds` gives.
- *
- * So a version put beside the one in use keeps what the editor mapped, which
- * Entries the website takes included. An entry naming a Collection or field
- * definition that is gone is dropped rather than carried, while a condition
- * is carried whatever it reads, because a Mapping without one takes every
- * Entry of its Collection rather than leaving the check what to report.
- */
-export function mappingForVersion(props: {
-  contract: Contract;
-  collections: readonly CollectionFile[];
-  carryFrom: ReadonlyArray<Mapping>;
-}): Mapping {
   const projectCollections = new Map(
     props.collections.map((collection) => [collection.id, collection])
   );
   const mapping: Mapping = { collections: {} };
-
   for (const contractCollection of props.contract.collections) {
-    // Every carried entry for this Collection of the Contract whose source
-    // the Project still holds, in the order they were given
-    const carried: CollectionMapping[] = [];
-    for (const one of props.carryFrom) {
-      const entry = one.collections[contractCollection.id];
-      if (
-        entry !== undefined &&
-        projectCollections.has(entry.from.collectionId)
-      ) {
-        carried.push(entry);
-      }
-    }
-    const first = carried[0];
-    const projectCollection =
-      first === undefined
-        ? projectCollections.get(contractCollection.id)
-        : projectCollections.get(first.from.collectionId);
+    const projectCollection = projectCollections.get(contractCollection.id);
     if (projectCollection === undefined) {
       continue;
     }
-    const contractFields = flattenFieldDefinitions(
-      contractCollection.fieldDefinitions
-    );
     const projectFieldIds = new Set(
       flattenFieldDefinitions(projectCollection.fieldDefinitions).map(
         ({ id }) => id
       )
     );
     const fields: Record<Uuid, FieldMapping> = {};
-    for (const contractField of contractFields) {
-      // What was mapped by hand wins over the matching id, and only where
-      // it comes from the Collection this version reads through and every
-      // field definition it reads is still there
-      const fromCarried = carried
-        .filter((one) => one.from.collectionId === projectCollection.id)
-        .flatMap((one) => {
-          const fieldMapping = one.fields[contractField.id];
-          return fieldMapping === undefined ? [] : [fieldMapping];
-        })
-        .find((fieldMapping) => {
-          return sourceFieldIdsOf(fieldMapping).every((id) => {
-            return projectFieldIds.has(id);
-          });
-        });
-      if (fromCarried !== undefined) {
-        fields[contractField.id] = fromCarried;
-      } else if (projectFieldIds.has(contractField.id)) {
+    for (const contractField of flattenFieldDefinitions(
+      contractCollection.fieldDefinitions
+    )) {
+      if (projectFieldIds.has(contractField.id)) {
         fields[contractField.id] = {
           fill: 'field',
           fieldDefinitionId: contractField.id,
@@ -115,18 +61,44 @@ export function mappingForVersion(props: {
       }
     }
     mapping.collections[contractCollection.id] = {
-      // A condition reading a field definition that is gone is carried as it
-      // is, unlike a field mapping naming one, because dropping it would
-      // take every Entry of the Collection rather than leave the check
-      // something to report
-      from: {
-        collectionId: projectCollection.id,
-        where: first?.from.where ?? [],
-      },
+      from: { collectionId: projectCollection.id, where: [] },
       fields,
     };
   }
+  return mapping;
+}
 
+/**
+ * The Mapping a new version of a Contract starts out with, which is the one
+ * it replaces, every row as it is: the conditions, a row whose source is
+ * gone, which the check then reports, and a field left unfilled.
+ *
+ * A row for a Collection or field the new version does not hold fills
+ * nothing of it, so it is left out. Nothing else is added, because what
+ * fills the new version is the editor's to decide.
+ */
+export function mappingForVersion(props: {
+  contract: Contract;
+  replaced: Mapping;
+}): Mapping {
+  const mapping: Mapping = { collections: {} };
+  for (const contractCollection of props.contract.collections) {
+    const entry = props.replaced.collections[contractCollection.id];
+    if (entry === undefined) {
+      continue;
+    }
+    const held = new Set(
+      flattenFieldDefinitions(contractCollection.fieldDefinitions).map(
+        ({ id }) => id
+      )
+    );
+    mapping.collections[contractCollection.id] = {
+      from: entry.from,
+      fields: Object.fromEntries(
+        Object.entries(entry.fields).filter(([id]) => held.has(id))
+      ),
+    };
+  }
   return mapping;
 }
 

@@ -8,7 +8,7 @@
 elek website:update --project <id> --name autohaus-ebersfelde.de
 ```
 
-One command brings the theme's newest tagged version to the website and switches to it. While anything the new version needs is unmapped or any Entry does not fit, it names each item, leaves the website on the version it uses and exits non-zero, so the site goes on building. Each run fills what the Project has gained into the waiting Mapping, so a field definition carrying the id the new version's Contract names switches a run that was refused before. `--theme-version` switches to a version of your choice, and a website already on the version asked for is left alone.
+One command brings the theme's newest tagged version to the website and switches to it. While anything the new version needs is unmapped or any Entry does not fit, it names each item, leaves the website on the version it uses and exits non-zero, so the site goes on building. The waiting version keeps the Mapping the editor gives it, so a run after the Mapping covers it switches. `--theme-version` switches to a version of your choice, and a website already on the version asked for is left alone. Another version while one waits is refused until `--replace-waiting` names the one that waits.
 
 **`core.destinations` follows a theme's versions in three calls**, which is what an app offers an editor:
 
@@ -22,8 +22,8 @@ switched.outcome; // 'switched', or 'kept' while switched.issues names what is l
 ```
 
 - `newerVersions()` lists the versions tagged at the website's theme that are newer than the one in use, newest first, read with your own git access. A pre-release is listed and is taken only when it is named. The new `isPreReleaseVersion(version)` says which one is a pre-release, so an app offering a version reads that the way Core does.
-- `keepVersion()` keeps a copy of that version's Contract in the Project and puts the version beside the one in use. Its Mapping starts out as what the Mapping in use fills, plus every field the new version added whose id one of the Project's own field definitions carries.
-- Every version newer than the one in use replaces the one that waits, a version older than that one included, keeping what was mapped for it. A version older than the one in use throws `PreconditionFailed`, and one whose Contract carries another name than the version in use `BadRequest`, whether that name comes from the theme or from the copy the Project already keeps of that version.
+- `keepVersion()` keeps a copy of that version's Contract in the Project and puts the version beside the one in use. Its Mapping starts out as the Mapping it replaces, every row as it is, so a field the new version added waits for the editor to map it.
+- A version newer than the one in use replaces the one that waits, a version older than that one included, keeping what was mapped for it, once `replacing` names the one that waits. Without it, `keepVersion()` throws `PreconditionFailed` naming it. A version older than the one in use throws `PreconditionFailed`, and one whose Contract carries another name than the version in use `BadRequest`, whether that name comes from the theme or from the copy the Project already keeps of that version.
 - `switchVersion()` switches only once nothing of the Project is left that the waiting version cannot take. Otherwise nothing is written and `issues` names each item, the way `checkAll()` does.
 - `check()` and `checkAll()` take `isWaitingVersion: true` for what the waiting version cannot take, and `update()` takes `waitingMapping` to replace its Mapping, so an editor maps the new version while the old one stays in use.
 - `core.contracts.versionsFromTheme({ url })` lists every version tagged at an address, without reading a Contract there.

@@ -14,12 +14,14 @@ import { getCore } from './util.js';
  * Project of Core's data directory, on its `draft` branch, which a Project
  * off that branch is refused for. A synchronize takes it to the Project's
  * remote. Exits non-zero while anything is left, so a pipeline hears it.
- * Throws on failure, the binary entry presents the error.
+ * Refuses another version while one waits, unless `replacing` names that
+ * one. Throws on failure, the binary entry presents the error.
  */
 export const websiteUpdateAction = async ({
   project,
   name,
   version,
+  replacing,
 }: WebsiteUpdateProps) => {
   const core = getCore();
   const website = await websiteOf(core, project, name);
@@ -27,6 +29,7 @@ export const websiteUpdateAction = async ({
     projectId: project,
     id: website.id,
     ...(version === undefined ? {} : { version }),
+    ...(replacing === undefined ? {} : { replacing }),
   });
 
   // Ids rather than the website's name, which somebody typed. This goes

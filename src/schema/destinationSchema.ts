@@ -302,6 +302,11 @@ export type NewerDestinationVersionsProps = z.infer<
 export const keepDestinationVersionSchema = destinationScopeSchema.extend({
   /** The newest version tagged at the theme when left out */
   version: versionSchema.optional(),
+  /**
+   * The version that waits, which keeping another one replaces along with
+   * its Mapping. Required while one waits, and refused while none does
+   */
+  replacing: versionSchema.optional(),
 });
 export type KeepDestinationVersionProps = z.infer<
   typeof keepDestinationVersionSchema
