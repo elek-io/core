@@ -391,6 +391,14 @@ export class LogService {
         format.json({ deterministic: false })
       ),
     });
+    // The transport is done with a record once it handed it to its file
+    // stream, so its `finish`, and winston's with it, would come while the
+    // stream is still writing the last ones. winston's own file transport
+    // holds its `finish` until its stream finished, and this one is given
+    // the same wait, so a closed logger has written its last records
+    rotatingFile._final = (callback) => {
+      rotatingFile.logStream.end(() => callback());
+    };
 
     const consoleTransport = new transports.Console({
       format: format.combine(
