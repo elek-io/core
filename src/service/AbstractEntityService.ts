@@ -1,10 +1,12 @@
 import Fs from 'fs-extra';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Path from 'node:path';
+import type { ZodType } from 'zod';
 import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   componentFileSchema,
+  contractFileSchema,
   destinationFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
@@ -12,6 +14,7 @@ import {
   projectFileSchema,
   type CollectionFile,
   type ComponentFile,
+  type ContractFile,
   type DestinationFile,
   type ElekIoCoreOptions,
   type FileReference,
@@ -236,9 +239,10 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
-   * Writes the file of a new object into a folder of its own, then adds and
-   * commits it as a `create`. A failure removes the folder and resets the
-   * working tree, so nothing of it stays.
+   * Writes the file of a new object into a folder of its own, with every file
+   * of `beside` inside that folder, then adds and commits them as one
+   * `create`. A failure removes the folder and resets the working tree, so
+   * nothing of it stays.
    *
    * The id is the one the file carries, which the caller picks: `create()` a
    * new one, and an import the Contract's own. So no public call takes an id
@@ -246,13 +250,15 @@ export abstract class AbstractEntityService extends AbstractService {
    */
   protected async createObjectFile(
     projectId: Uuid,
-    created: ObjectFileToCreate
+    created: ObjectFileToCreate,
+    beside: readonly FileBeside[] = []
   ): Promise<void> {
     const projectPath = this.pathTo.project(projectId);
     const { id } = created.file;
     const folderPath = {
       collection: this.pathTo.collection,
       component: this.pathTo.component,
+      contract: this.pathTo.contract,
       destination: this.pathTo.destination,
     }[created.objectType](projectId, id);
 
@@ -276,6 +282,14 @@ export abstract class AbstractEntityService extends AbstractService {
             componentFileSchema
           );
           break;
+        case 'contract':
+          filePath = this.pathTo.contractFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            contractFileSchema
+          );
+          break;
         case 'destination':
           filePath = this.pathTo.destinationFile(projectId, id);
           await this.jsonFileService.create(
@@ -285,7 +299,13 @@ export abstract class AbstractEntityService extends AbstractService {
           );
           break;
       }
-      await this.gitService.add(projectPath, [filePath]);
+      for (const { file, path, schema } of beside) {
+        await this.jsonFileService.create(file, path, schema);
+      }
+      await this.gitService.add(projectPath, [
+        filePath,
+        ...beside.map(({ path }) => path),
+      ]);
       await this.gitService.commit(projectPath, {
         method: 'create',
         reference: { objectType: created.objectType, id },
@@ -465,7 +485,19 @@ export abstract class AbstractEntityService extends AbstractService {
 type ObjectFileToCreate =
   | { objectType: 'collection'; file: CollectionFile }
   | { objectType: 'component'; file: ComponentFile }
+  | { objectType: 'contract'; file: ContractFile }
   | { objectType: 'destination'; file: DestinationFile };
+
+/**
+ * A file that is no object file, written into the folder of the object
+ * `createObjectFile()` creates, such as a Contract's copy of one version
+ */
+interface FileBeside {
+  file: unknown;
+  /** Inside the object's folder, so removing that folder undoes it */
+  path: string;
+  schema: ZodType;
+}
 
 /**
  * Turns a missing directory into the `NotFound` an absent entity answers

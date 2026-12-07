@@ -1467,17 +1467,23 @@ export class DestinationService
     }
 
     const id = kept?.id ?? uuid();
-    const projectPath = this.pathTo.project(projectId);
-    const contractPath = this.pathTo.contract(projectId, id);
-    const contractFilePath = this.pathTo.contractFile(projectId, id);
     const versionFilePath = this.pathTo.contractVersionFile(
       projectId,
       id,
       contract.version
     );
-    const contractFile: ContractFile =
-      kept === undefined
-        ? {
+    const versionFile: ContractVersionFile = {
+      version: contract.version,
+      commit,
+      contract,
+    };
+
+    if (kept === undefined) {
+      await this.createObjectFile(
+        projectId,
+        {
+          objectType: 'contract',
+          file: {
             objectType: 'contract',
             id,
             coreVersion: this.coreVersion,
@@ -1485,40 +1491,35 @@ export class DestinationService
             updated: null,
             name: contract.name,
             origin,
-          }
-        : {
+          },
+        },
+        [
+          {
+            file: versionFile,
+            path: versionFilePath,
+            schema: contractVersionFileSchema,
+          },
+        ]
+      );
+      return this.contractService.read({ projectId, id });
+    }
+
+    const projectPath = this.pathTo.project(projectId);
+    const contractFilePath = this.pathTo.contractFile(projectId, id);
+    // Only what this call creates. A rollback removes it before it resets,
+    // so a file that was already there must not be in the list: a reset
+    // that fails too would leave it gone
+    const created = hasVersion ? [] : [versionFilePath];
+    await this.withGitRollback(
+      projectPath,
+      async () => {
+        const written: string[] = [];
+        if (isNameChanged) {
+          const contractFile: ContractFile = {
             ...withoutVersions(kept),
             name: contract.name,
             updated: datetime(),
           };
-    const versionFile: ContractVersionFile = {
-      version: contract.version,
-      commit,
-      contract,
-    };
-    // Only what this call creates. A rollback removes these before it
-    // resets, so a file that was already there must not be in the list: a
-    // reset that fails too would leave it gone
-    const created: string[] = [];
-    if (kept === undefined) {
-      created.push(contractPath);
-    } else if (hasVersion === false) {
-      created.push(versionFilePath);
-    }
-
-    await this.withGitRollback(
-      projectPath,
-      async () => {
-        await Fs.ensureDir(contractPath);
-        const written: string[] = [];
-        if (kept === undefined) {
-          await this.jsonFileService.create(
-            contractFile,
-            contractFilePath,
-            contractFileSchema
-          );
-          written.push(contractFilePath);
-        } else if (isNameChanged) {
           await this.jsonFileService.update(
             contractFile,
             contractFilePath,
@@ -1536,7 +1537,7 @@ export class DestinationService
         }
         await this.gitService.add(projectPath, written);
         await this.gitService.commit(projectPath, {
-          method: kept === undefined ? 'create' : 'update',
+          method: 'update',
           reference: { objectType: 'contract', id },
         });
       },

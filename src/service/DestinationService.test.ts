@@ -1,5 +1,5 @@
 import Fs from 'fs-extra';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type {
   Contract,
   CreateDestinationProps,
@@ -19,6 +19,7 @@ import {
   createEntry,
   createProject,
   createRefCollection,
+  execGit,
   expectCoreError,
   titleFieldDefinition,
   titleValue,
@@ -160,6 +161,68 @@ describe('DestinationService', function () {
       expect(
         (await core.git.status(core.util.pathTo.project(projectId))).files
       ).toEqual([]);
+    });
+
+    it("commits a new theme's Contract with the copy of its version, then the website", async function () {
+      const { website } = await websiteOf('commits.example');
+      const projectPath = core.util.pathTo.project(projectId);
+      const contractId = website.contract.id;
+
+      const [websiteCommit, contractCommit] = await core.git.log(projectPath, {
+        limit: 2,
+      });
+
+      expect(websiteCommit?.message).toEqual({
+        method: 'create',
+        reference: { objectType: 'destination', id: website.id },
+      });
+      expect(contractCommit?.message).toEqual({
+        method: 'create',
+        reference: { objectType: 'contract', id: contractId },
+      });
+      const files = await execGit(projectPath, [
+        'show',
+        '--name-only',
+        '--format=',
+        contractCommit?.hash ?? '',
+      ]);
+      expect(files.trim().split('\n').toSorted()).toEqual([
+        `contracts/${contractId}/1.0.0.json`,
+        `contracts/${contractId}/contract.json`,
+      ]);
+    });
+
+    it("keeps nothing of a new theme's Contract when adding its files fails", async function () {
+      const theme = await themeOf();
+      const projectPath = core.util.pathTo.project(projectId);
+      const contracts = core.util.pathTo.contracts(projectId);
+      const kept = await core.contracts.count({ projectId });
+      const folders = await Fs.readdir(contracts);
+      // Before git holds them, so only removing their folder undoes them
+      const add = core.git.add.bind(core.git);
+      const spy = vi
+        .spyOn(core.git, 'add')
+        .mockImplementation(async (path, files) => {
+          if (files.some((file) => file.startsWith(contracts))) {
+            throw new Error('The disk is full');
+          }
+          return add(path, files);
+        });
+
+      await expectCoreError(
+        core.destinations.create({
+          projectId,
+          kind: 'website',
+          name: 'unkept.example',
+          url: theme.url,
+        }),
+        'Internal'
+      );
+
+      spy.mockRestore();
+      expect(await core.contracts.count({ projectId })).toEqual(kept);
+      expect(await Fs.readdir(contracts)).toEqual(folders);
+      expect((await core.git.status(projectPath)).files).toEqual([]);
     });
 
     it('maps every Collection and field whose id the Project carries', async function () {
