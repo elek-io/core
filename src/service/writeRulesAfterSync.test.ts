@@ -14,6 +14,7 @@ import {
   createLocalRemoteRepository,
   createMediaComponent,
   createProject,
+  createRefCollection,
   createSingleEntryCollection,
   expectCoreError,
   singleEntryValues,
@@ -297,6 +298,44 @@ describe('A sync keeps every rule one write keeps', function () {
       ],
     });
     expect(error instanceof CoreError && error.message).toContain(broken);
+  });
+
+  it('clears a refusal over two Entries Core cannot read by deleting each through Core', async function () {
+    const project = await setupClient();
+    const collectionIds = [
+      (await createRefCollection(project.id)).id,
+      (await createRefCollection(project.id)).id,
+    ];
+    await core.projects.synchronize({ id: project.id });
+    const broken: Array<{ collectionId: string; id: string }> = [];
+    await pushFromOtherClient(project.id, async (copyId) => {
+      const copyPath = core.util.pathTo.project(copyId);
+      for (const collectionId of collectionIds) {
+        const id = uuid();
+        const path = core.util.pathTo.entryFile(copyId, collectionId, id);
+        await Fs.outputJson(path, { id, objectType: 'entry' });
+        await core.git.add(copyPath, [path]);
+        await core.git.commit(copyPath, {
+          method: 'create',
+          reference: { objectType: 'entry', id },
+        });
+        broken.push({ collectionId, id });
+      }
+    });
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+    expect(error).toMatchObject({ type: 'Conflict' });
+    const message = error instanceof CoreError ? error.message : '';
+    for (const { id } of broken) {
+      expect(message).toContain(id);
+    }
+    expect(message).toContain('through Core');
+
+    // Each delete would otherwise read the other Entry to look for references
+    for (const { collectionId, id } of broken) {
+      await core.entries.delete({ projectId: project.id, collectionId, id });
+    }
+    await core.projects.synchronize({ id: project.id });
   });
 
   it('refuses a sync that would integrate a website file Core cannot read', async function () {

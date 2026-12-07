@@ -37,6 +37,21 @@ An index would go stale the moment a pull or a rebase brings in Entries that nev
 
 Entry files an older Core wrote are read through `readEntryFileMigrating`, so a file brought in by a pull is upgraded through the migration chain instead of throwing.
 
+## Deleting an Entry Core cannot read
+
+A sync refuses while a file does not read, and an update reads the file it replaces, so a delete is the way through Core to clear an Entry Core cannot read. The delete gate reads every other Entry, so two such Entries would each block the other's delete.
+
+So `findEntriesReferencing` skips every Entry it cannot read when the target is an Entry Core cannot read either. It still reads every Entry it can, so a readable Entry pointing at the target blocks as before.
+
+| Rejected | Why |
+| --- | --- |
+| Skipping an Entry it cannot read on every delete | A delete of content Core reads would pass a reference nobody saw, and commit it. Only a sync names it, once the Entry holding it reads again |
+| Keeping the gate and naming a repair by hand as the only way out | Two Entries Core cannot read would leave no way out through Core, which is how a Project is changed |
+
+- The target counts as unreadable when the read `EntryService.read` makes fails, the one that puts it in a list's `unreadable`, so every Entry a sync names qualifies. A missing target does not.
+- A skipped Entry still holds its references. Once it reads again, `findDanglingReferences` names each that points at a deleted Entry, so the sync still guards the push.
+- An Asset or a Collection target never skips, so deleting one fails while an Entry it does not delete cannot be read.
+
 ## Two walkers, three gates
 
 Direction and walker are separate axes. The table above gives the direction, and it does not decide the walker:

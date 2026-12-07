@@ -179,7 +179,7 @@ One call, five steps, and nothing reaches the remote until the last:
 1. **Refuse a Project off `draft`, and a dirty working tree**, both with `PreconditionFailed`. A rebase against uncommitted changes fails and could cost you work, so commit or discard first.
 2. **Check the remote** and fetch, refusing a remote that holds anything but this Project. A remote without `draft` skips step 3 and gets [the first push](#the-first-push) in step 5.
 3. **Rebase** onto `origin/draft` rather than pulling, then top up the LFS objects of every ref so switching branches works offline.
-4. **Scan the integrated tree** for what each write keeps out on its own but two merged writes can bring in, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again.
+4. **Scan the integrated tree** for what each write keeps out on its own but two merged writes can bring in, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again, except a file Core cannot read, see [below the steps](#a-file-core-cannot-read).
    - A file Core cannot read, which a line by line merge can make of two files that each parse, carried as `{ objectType, id, type, message }` each, with the `collectionId` of an Entry and the `version` of a Contract copy a website reads. It is checked first, so every other check reads only files that parse.
    - A dangling reference, carried on the `cause` as one `DanglingReference` each.
    - A Single Entry holding several Entries, carried as `{ collectionId, entryIds }` each.
@@ -195,6 +195,15 @@ A remote that advanced between the fetch and the push rejects the push as non-fa
 Every refusal, which is every `PreconditionFailed` a sync raises, names its cause in `error.reason`, so an app can say the one thing to fix, see [A refused sync names its cause](#a-refused-sync-names-its-cause).
 
 There is no pre-check for an `origin`. Without one the underlying git command fails and surfaces as `Internal` carrying git's own message.
+
+### A file Core cannot read
+
+Core's update reads the file it replaces, so it refuses a file Core cannot read. A sync refused over one is cleared another way:
+
+- Delete an Entry, Asset, Collection or Component Core cannot read through Core, Entries first and Components last. Deleting an Entry Core cannot read skips the other Entries Core cannot read. Deleting an Asset, a Collection or an Entry Core can read fails while an Entry it does not delete cannot be read, and deleting a Component fails while a Collection cannot be read.
+- Repair a website, a Contract or any other file by hand and commit the repair, through `core.git` for one, because a sync refuses uncommitted changes.
+
+A skipped Entry still holds its references. Once its file reads again, the sync names each that points at a deleted Entry.
 
 ## Cloning an existing Project
 

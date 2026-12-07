@@ -1490,7 +1490,7 @@ export class ProjectService
         return `the ${objectType} "${id}" (${type})`;
       });
       throw CoreError.conflict(
-        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Repair or remove each, then synchronize again.`,
+        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Delete each Entry, Asset, Collection or Component among them through Core, Entries first and Components last, or repair the file by hand and commit it, then synchronize again.`,
         unreadable
       );
     }

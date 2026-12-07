@@ -390,7 +390,8 @@ export class EntryService
    * Blocked when another Entry's values still reference it, through a flat
    * reference field, an mdast node, or a reference nested in a
    * `dynamic`/component block. That raises `Conflict` with the referring
-   * Entries as its cause. A self-reference does not block.
+   * Entries as its cause. A self-reference does not block. Fails while
+   * another Entry cannot be read, unless this one cannot be read either.
    *
    * @see ../../contributing/error-handling-internals.md
    */
