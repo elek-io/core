@@ -198,12 +198,13 @@ There is no pre-check for an `origin`. Without one the underlying git command fa
 
 ### A file Core cannot read
 
-Core's update reads the file it replaces, so it refuses a file Core cannot read. Clear a sync refused over one in this order, then synchronize again:
+Core's update reads the file it replaces, so it refuses a file Core cannot read. Clear a sync refused over one in this order:
 
 1. Delete each Entry Core cannot read through Core, or repair it by hand. A readable Entry pointing at one blocks its delete until that reference is removed.
 2. Delete each Asset and Collection Core cannot read through Core, or repair it by hand. Deleting a Collection deletes its Entries too, the readable ones included, so repair it to keep them.
 3. Delete each Component Core cannot read through Core, or repair it by hand.
 4. Repair each website and Contract Core cannot read by hand.
+5. Synchronize again. While it still names a file Core cannot read, run these steps again, because a Collection repaired by hand brings in the Entries the sync could not read under it before.
 
 A repair by hand is an exception to [changing a Project only through Core](#change-a-project-only-through-core):
 
