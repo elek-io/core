@@ -194,15 +194,6 @@ export class DestinationService
         });
 
         const id = uuid();
-        const projectPath = this.pathTo.project(validatedProps.projectId);
-        const destinationPath = this.pathTo.destination(
-          validatedProps.projectId,
-          id
-        );
-        const destinationFilePath = this.pathTo.destinationFile(
-          validatedProps.projectId,
-          id
-        );
         const destinationFile: DestinationFile = {
           objectType: 'destination',
           id,
@@ -220,19 +211,10 @@ export class DestinationService
           createdFromTheme: { collectionIds: [], componentIds: [] },
         };
 
-        await this.withGitRollback(projectPath, async () => {
-          await Fs.ensureDir(destinationPath);
-          await this.jsonFileService.create(
-            destinationFile,
-            destinationFilePath,
-            destinationFileSchema
-          );
-          await this.gitService.add(projectPath, [destinationFilePath]);
-          await this.gitService.commit(projectPath, {
-            method: 'create',
-            reference: { objectType: 'destination', id },
-          });
-        }, [destinationPath]);
+        await this.createObjectFile(validatedProps.projectId, {
+          objectType: 'destination',
+          file: destinationFile,
+        });
 
         return this.toDestination(destinationFile);
       }

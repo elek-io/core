@@ -5,12 +5,14 @@ import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   componentFileSchema,
+  destinationFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
   type CollectionFile,
   type ComponentFile,
+  type DestinationFile,
   type ElekIoCoreOptions,
   type FileReference,
   type ObjectType,
@@ -248,10 +250,11 @@ export abstract class AbstractEntityService extends AbstractService {
   ): Promise<void> {
     const projectPath = this.pathTo.project(projectId);
     const { id } = created.file;
-    const folderPath =
-      created.objectType === 'collection'
-        ? this.pathTo.collection(projectId, id)
-        : this.pathTo.component(projectId, id);
+    const folderPath = {
+      collection: this.pathTo.collection,
+      component: this.pathTo.component,
+      destination: this.pathTo.destination,
+    }[created.objectType](projectId, id);
 
     await this.withGitRollback(projectPath, async () => {
       await Fs.ensureDir(folderPath);
@@ -271,6 +274,14 @@ export abstract class AbstractEntityService extends AbstractService {
             created.file,
             filePath,
             componentFileSchema
+          );
+          break;
+        case 'destination':
+          filePath = this.pathTo.destinationFile(projectId, id);
+          await this.jsonFileService.create(
+            created.file,
+            filePath,
+            destinationFileSchema
           );
           break;
       }
@@ -453,7 +464,8 @@ export abstract class AbstractEntityService extends AbstractService {
 /** The file of a new object `createObjectFile()` writes, by its type */
 type ObjectFileToCreate =
   | { objectType: 'collection'; file: CollectionFile }
-  | { objectType: 'component'; file: ComponentFile };
+  | { objectType: 'component'; file: ComponentFile }
+  | { objectType: 'destination'; file: DestinationFile };
 
 /**
  * Turns a missing directory into the `NotFound` an absent entity answers

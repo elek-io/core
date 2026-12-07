@@ -387,7 +387,10 @@ describe('DestinationService', function () {
         added[0]?.hash,
       ]);
       expect(history[0]?.message.method).toEqual('update');
-      expect(history[1]?.message.method).toEqual('create');
+      expect(history[1]?.message).toEqual({
+        method: 'create',
+        reference: { objectType: 'destination', id: website.id },
+      });
     });
 
     it('says what is no Destination, half-built props included', async function () {
