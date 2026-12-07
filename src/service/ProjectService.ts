@@ -1796,10 +1796,9 @@ export class ProjectService
    * the in-memory migrated `ProjectFile` an upgrade starts from, in the shape
    * every list answers, never paged. Writes nothing.
    *
-   * A Project whose version cannot be read, or which cannot be brought up to
-   * date, is named in `unreadable` with the error, so an app offers no
-   * upgrade it cannot run and says why. A Project a newer Core wrote is skew
-   * rather than outdated and stays out, which `list()` names instead.
+   * A Project whose `project.json` cannot be read or migrated is named in
+   * `unreadable` with the error. A Project a newer Core wrote is skew rather
+   * than outdated and stays out, which `list()` names instead.
    */
   public async listOutdated(): Promise<PaginatedList<ProjectFile>> {
     const references = await this.listReferences(objectTypeSchema.enum.project);

@@ -28,9 +28,9 @@ async function exportFile({
 }
 
 /**
- * Everything of one Project an export writes, read in full before anything
- * is written, so an object Core cannot read stops the export with nothing
- * of it on disk
+ * The objects of one Project an export writes, read before anything is
+ * written, so an object Core cannot read stops the export with nothing of
+ * it on disk
  */
 interface ProjectContent {
   project: Project;
@@ -244,8 +244,8 @@ async function exportProjects({
     }
   }
 
-  // Everything is read before the first write, so a refusal leaves no part
-  // of an export behind
+  // Every object is read before the first write, so a refusal leaves no
+  // part of an export behind
   const contents: ProjectContent[] = [];
   for (const project of projectsToExport) {
     contents.push(await readProjectContent(project));
