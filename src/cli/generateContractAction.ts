@@ -3,7 +3,6 @@ import Path from 'node:path';
 import {
   contractSchema,
   CONTRACT_FILE_NAME,
-  type ContractFromProjectProps,
   type GenerateContractProps,
 } from '../schema/index.js';
 import { CoreError } from '../util/shared.js';
@@ -23,7 +22,6 @@ export const generateContractAction = async ({
   outDir,
   name,
   version,
-  languages,
 }: GenerateContractProps) => {
   const core = getCore();
   const resolvedOutDir = Path.resolve(outDir);
@@ -38,13 +36,11 @@ export const generateContractAction = async ({
     );
   }
 
-  const props: ContractFromProjectProps = {
+  const contract = await core.contracts.generate({
     projectId: project,
     name: resolvedName,
     version: resolvedVersion,
-    ...(languages === undefined ? {} : { languages }),
-  };
-  const contract = await core.contracts.generate(props);
+  });
 
   await Fs.ensureDir(resolvedOutDir);
   await Fs.writeFile(filePath, `${JSON.stringify(contract, null, 2)}\n`);

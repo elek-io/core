@@ -139,7 +139,6 @@ function contractOf(props: {
   return {
     name: '@acme/dealer-site',
     version: '1.0.0',
-    languages: 'any',
     collections: props.collections,
     components: props.components ?? [],
   };

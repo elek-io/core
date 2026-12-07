@@ -135,10 +135,6 @@ program
     '--contract-version <version>',
     'The version of the Contract, such as "1.2.0". Kept from the Contract already in the directory when left out, which the first run has none of.'
   )
-  .option(
-    '-l, --languages <languages>',
-    'The languages the theme serves: "any", or the codes of the languages separated by commas. Defaults to the Project\'s own supported languages.'
-  )
   .action(async (outDir, options) => {
     const { contractVersion, ...rest } = options;
     const props = generateContractSchema.parse({

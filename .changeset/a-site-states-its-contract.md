@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**A theme states what it needs as a Contract, generated from the Project it was built against rather than written by hand.** A Contract is a set of Collections and Components in Core's own schemas, plus a name, a version and the languages the theme serves. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
+**A theme states what it needs as a Contract, generated from the Project it was built against rather than written by hand.** A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
 
 ```bash
 elek generate:contract --project <id> --name @acme/dealer-site --contract-version 1.0.0
@@ -10,7 +10,6 @@ elek generate:contract --project <id> --name @acme/dealer-site --contract-versio
 
 It writes `elek.contract.json` into the directory you name, which defaults to the current one, so it lands in the theme's own repository next to the code it describes. Run it again after the Project changed and the Contract follows, keeping the name and the version the file already carries unless you pass new ones. The first run has no file to read them from and needs both. The option is `--contract-version`, because `--version` answers with the CLI's own version.
 
-- `--languages` takes `any` or the codes of the languages separated by commas, and defaults to the Project's own supported languages.
 - A field definition pointing at a Collection or Component the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 - A Contract carries the Collections and Components whole: their names, slugs and descriptions, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read a Contract before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
@@ -74,6 +73,5 @@ elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://gi
 - The Mapping is read against the Collections the Project holds now, so an entry of it naming a Collection or a field definition that is gone is reported rather than taken as mapped. That is what a Project changing under a Mapping leaves behind.
 - Values are read against the Contract's own field definitions, with every Entry reference moved onto the Contract's Collection ids through the Mapping first, so one pointing into a Collection of the Project that fills nothing is refused, whatever the Contract's field allows.
 - A `dynamic` field is checked by the Components its items name, their count and whether one is there at all, never inside an item. A Value holding something other than Component items is refused, required or not.
-- A Contract's `languages` is recorded rather than checked, because which Project language fills a field belongs to a Mapping.
 
 **A Project without a website is unchanged.** `list()` and `count()` answer with nothing for a Project whose folders predate Contracts and Destinations, and neither file gets a migration step. A new Project adds an empty `contracts/` and `destinations/` folder beside `collections/` and `components/`. See `docs/destinations.md`.

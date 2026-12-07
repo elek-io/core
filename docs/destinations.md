@@ -16,7 +16,7 @@ One theme runs many websites, and one Project keeps each Contract once however m
 
 ## A Contract
 
-A Contract is a set of Collections and Components in Core's own schemas, plus a name, a version and the languages the theme serves. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
+A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
 
 ```typescript
 const contract = await core.contracts.generate({
@@ -30,7 +30,6 @@ const contract = await core.contracts.generate({
 - So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
-- `languages` defaults to the Project's own supported languages, and `any` says the theme renders whatever the Project holds. It is recorded rather than checked, because which Project language fills a field is part of a Mapping.
 - Every Collection and Component a field definition points at is included. A field definition naming one the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 
 `generate()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek generate:contract`, see [the CLI](./usage.md#the-cli).

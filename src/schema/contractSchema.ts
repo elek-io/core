@@ -1,10 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import {
-  supportedLanguageSchema,
-  uuidSchema,
-  versionSchema,
-  objectTypeSchema,
-} from './baseSchema.js';
+import { uuidSchema, versionSchema, objectTypeSchema } from './baseSchema.js';
 import { collectionFileSchema } from './collectionSchema.js';
 import { componentFileSchema } from './componentSchema.js';
 import { baseFileSchema } from './fileSchema.js';
@@ -25,16 +20,6 @@ export const contractNameSchema = z
 export type ContractName = z.infer<typeof contractNameSchema>;
 
 /**
- * The languages a Contract serves: the listed ones, or `any` for a theme
- * that renders whatever the Project holds.
- */
-export const contractLanguagesSchema = z.union([
-  z.literal('any'),
-  z.array(supportedLanguageSchema).nonempty(),
-]);
-export type ContractLanguages = z.infer<typeof contractLanguagesSchema>;
-
-/**
  * What a theme states it needs, as Collections and Components in Core's own
  * schemas. This is the `elek.contract.json` of a theme's repository, and the
  * copy a Project keeps per version in use.
@@ -42,7 +27,6 @@ export type ContractLanguages = z.infer<typeof contractLanguagesSchema>;
 export const contractSchema = z.object({
   name: contractNameSchema,
   version: versionSchema,
-  languages: contractLanguagesSchema,
   collections: z.array(collectionFileSchema),
   components: z.array(componentFileSchema),
 });
@@ -93,7 +77,6 @@ export const contractFromProjectSchema = z.object({
   projectId: uuidSchema.readonly(),
   name: contractNameSchema,
   version: versionSchema,
-  languages: contractLanguagesSchema.optional(),
 });
 export type ContractFromProjectProps = z.infer<
   typeof contractFromProjectSchema

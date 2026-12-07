@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  supportedLanguageSchema,
-  uuidSchema,
-  versionSchema,
-} from './baseSchema.js';
+import { uuidSchema, versionSchema } from './baseSchema.js';
 import { contractNameSchema } from './contractSchema.js';
 import { contentRefSchema } from './projectSchema.js';
 
@@ -119,37 +115,6 @@ export const provisionSchema = z.object({
 });
 export type ProvisionProps = z.infer<typeof provisionSchema>;
 
-/**
- * The languages a generated Contract serves, as the command takes them:
- * `any`, or the codes of the languages separated by commas. Left out, the
- * Project's own supported languages are written.
- */
-const contractLanguagesArgumentSchema = z
-  .string()
-  .transform((value, context) => {
-    if (value.trim() === 'any') {
-      return 'any' as const;
-    }
-    const languages = value
-      .split(',')
-      .map((code) => code.trim())
-      .filter((code) => code !== '');
-    const parsed = z
-      .array(supportedLanguageSchema)
-      .nonempty()
-      .safeParse(languages);
-    if (parsed.success === false) {
-      context.addIssue({
-        code: 'custom',
-        message:
-          'Languages must be "any" or the codes of at least one supported language, separated by commas',
-        input: value,
-      });
-      return z.NEVER;
-    }
-    return parsed.data;
-  });
-
 export const generateContractSchema = z.object({
   /**
    * The ID of the Project to write the Contract of
@@ -162,7 +127,6 @@ export const generateContractSchema = z.object({
    */
   name: contractNameSchema.optional(),
   version: versionSchema.optional(),
-  languages: contractLanguagesArgumentSchema.optional(),
 });
 export type GenerateContractProps = z.infer<typeof generateContractSchema>;
 

@@ -81,8 +81,8 @@ describe('ContractService', function () {
       expect(written?.fieldDefinitions).toEqual(collection.fieldDefinitions);
     });
 
-    it("writes the Project's own languages when none are given", async function () {
-      expect((await generated()).languages).toEqual(['en', 'de']);
+    it('states no languages, because a theme renders every language the Project holds', async function () {
+      expect(await generated()).not.toHaveProperty('languages');
     });
 
     it('writes nothing into the Project', async function () {
@@ -94,17 +94,6 @@ describe('ContractService', function () {
       expect(
         (await core.git.status(core.util.pathTo.project(projectId))).files
       ).toEqual([]);
-    });
-
-    it('writes the languages it is given instead', async function () {
-      const contract = await core.contracts.generate({
-        projectId,
-        name: '@acme/dealer-site',
-        version: '1.0.0',
-        languages: 'any',
-      });
-
-      expect(contract.languages).toEqual('any');
     });
 
     it('follows the Project after a Collection changed', async function () {

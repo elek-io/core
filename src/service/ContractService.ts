@@ -89,10 +89,9 @@ export class ContractService extends AbstractEntityService {
    * The Project's Collections and Components as a Contract, under the given
    * name and version. Nothing is written, the caller decides where it goes.
    *
-   * `languages` defaults to the Project's own supported languages. Throws
-   * `BadRequest` naming every Collection and Component a field definition
-   * points at that the Project does not hold, because a Contract whose
-   * references lead nowhere cannot be filled.
+   * Throws `BadRequest` naming every Collection and Component a field
+   * definition points at that the Project does not hold, because a Contract
+   * whose references lead nowhere cannot be filled.
    */
   public async generate(props: ContractFromProjectProps): Promise<Contract> {
     return this.validated(
@@ -115,14 +114,9 @@ export class ContractService extends AbstractEntityService {
           );
         }
 
-        const languages =
-          validatedProps.languages ??
-          (await this.readProjectLanguages(validatedProps.projectId));
-
         return contractSchema.parse({
           name: validatedProps.name,
           version: validatedProps.version,
-          languages,
           collections,
           components,
         });

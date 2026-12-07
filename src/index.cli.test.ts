@@ -578,6 +578,7 @@ describe('CLI', function () {
     );
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.0.0');
+    expect(contract).not.toHaveProperty('languages');
     expect(
       contract.collections.map((written: Collection) => written.id)
     ).toContain(collection.id);
@@ -733,6 +734,27 @@ describe('CLI', function () {
         ],
       })
     ).rejects.toThrow();
+  });
+
+  it('should refuse languages on generate:contract, since a theme renders every language the Project holds', async function () {
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [
+          cliBinary,
+          'generate:contract',
+          out('contract-theme-languages'),
+          '--project',
+          project1.id,
+          '--name',
+          '@acme/dealer-site',
+          '--contract-version',
+          '1.0.0',
+          '--languages',
+          'en',
+        ],
+      })
+    ).rejects.toThrow(/unknown option '--languages'/);
   });
 
   it('should fail loudly when generate:contract has no name and no version', async function () {

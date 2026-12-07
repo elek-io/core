@@ -54,7 +54,6 @@ describe('generateContractAction', function () {
     expect(contract.version).toEqual('1.0.0');
     expect(contract.collections.map(({ id }) => id)).toEqual([collection.id]);
     expect(contract.components).toHaveLength(1);
-    expect(contract.languages).toEqual(['en', 'de']);
   });
 
   it('creates the directory it writes into', async function () {
@@ -126,20 +125,6 @@ describe('generateContractAction', function () {
       outDir,
       version: '1.0.0',
     });
-  });
-
-  it("writes the languages it is given instead of the Project's", async function () {
-    const anyLanguage = Path.join(core.options.dataDir, 'any-theme');
-
-    await generateContractAction({
-      project: projectId,
-      outDir: anyLanguage,
-      name: '@acme/any-site',
-      version: '1.0.0',
-      languages: 'any',
-    });
-
-    expect((await written(anyLanguage)).languages).toEqual('any');
   });
 
   it('needs both a name and a version on a first run', async function () {

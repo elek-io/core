@@ -121,7 +121,6 @@ function contractOf(components: ComponentFile[]): Contract {
   return {
     name: '@acme/dealer-site',
     version: '1.0.0',
-    languages: 'any',
     collections: [],
     components,
   };
