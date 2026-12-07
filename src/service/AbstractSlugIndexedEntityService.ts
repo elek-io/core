@@ -59,9 +59,8 @@ export abstract class AbstractSlugIndexedEntityService<
   protected abstract entityFilePath(projectId: string, id: string): string;
   /**
    * Extract the slug value from a parsed entity file. It has to be unique
-   * across the Project: `lookupBySlug` scans the map and returns the first
-   * match, so a duplicate leaves one entity unreachable by slug while both
-   * stay in the index.
+   * across the Project: `lookupBySlug` throws `Conflict` naming every id a
+   * slug matches, rather than picking one.
    */
   protected abstract extractSlug(file: TFile): string;
   /**
@@ -157,20 +156,27 @@ export abstract class AbstractSlugIndexedEntityService<
   }
 
   private async lookupBySlug(projectId: string, slug: string): Promise<string> {
-    const index = await this.getSlugIndex(projectId);
-    for (const [uuid, slugValue] of Object.entries(index)) {
-      if (slugValue === slug) {
-        return uuid;
-      }
+    const [only, ...more] = idsWithSlug(
+      await this.getSlugIndex(projectId),
+      slug
+    );
+    if (only !== undefined && more.length === 0) {
+      return only;
     }
 
-    // Rebuild and retry once (handles stale cache)
+    // Rebuild and look again, because a cached index can be stale either way
     this.cachedSlugIndex.delete(projectId);
-    const freshIndex = await this.getSlugIndex(projectId);
-    for (const [uuid, slugValue] of Object.entries(freshIndex)) {
-      if (slugValue === slug) {
-        return uuid;
-      }
+    const ids = idsWithSlug(await this.getSlugIndex(projectId), slug);
+    const [fresh] = ids;
+    if (fresh !== undefined && ids.length === 1) {
+      return fresh;
+    }
+    if (ids.length > 1) {
+      // The ids alone, because the slug is made from a name a User typed
+      throw CoreError.conflict(
+        `${this.type}s ${ids.map((id) => `"${id}"`).join(' and ')} share one slug, so it names neither. Rename all but one, then look it up again.`,
+        ids
+      );
     }
 
     throw CoreError.notFound(
@@ -225,4 +231,12 @@ export abstract class AbstractSlugIndexedEntityService<
 
     return index;
   }
+}
+
+/** Every id the index holds under the slug, sorted */
+function idsWithSlug(index: Record<string, string>, slug: string): string[] {
+  return Object.entries(index)
+    .filter(([, slugValue]) => slugValue === slug)
+    .map(([id]) => id)
+    .toSorted();
 }

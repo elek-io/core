@@ -5,7 +5,7 @@ import {
   logLevels as levels,
   type LoggedLine,
 } from '../test/astro.js';
-import core, { uuid, type Collection } from '../test/setup.js';
+import core, { CoreError, uuid, type Collection } from '../test/setup.js';
 import {
   createAsset,
   createCollection,
@@ -282,7 +282,7 @@ describe('the Entries loader on a Single Entry', function () {
     expect(summarize(lines)).toContain('warn: No Entries found');
   });
 
-  it('reads the first Entry of a Collection written outside Core', async function () {
+  it('stops the build on a Single Entry holding two Entries, naming the Collection and both', async function () {
     const project = await createProject();
     onTestFinished(() => project.destroy());
     const collection = await createSingleEntryCollection(project.id);
@@ -300,19 +300,17 @@ describe('the Entries loader on a Single Entry', function () {
       { ...entry, id: second }
     );
 
-    const { store, lines } = await loadOnce(project.id, collection.id);
+    const loaded = await loadOnce(project.id, collection.id).then(
+      () => null,
+      (caught: unknown) => caught
+    );
 
-    const warnings = lines
-      .filter((line) => line.level === 'warn')
-      .map((line) => line.message);
-
-    expect([...store.keys()]).toEqual([SINGLE_ENTRY_ID]);
-    expect(warnings).toEqual([
-      expect.stringContaining('is a Single Entry holding 2 Entries'),
-    ]);
-    // The warning is all a developer has to go on, so it says how a second
-    // Entry gets there rather than denying that one can
-    expect(warnings[0]).toContain("a sync of two editors' work can leave two");
+    expect(loaded).toBeInstanceOf(CoreError);
+    expect(loaded).toMatchObject({ type: 'Conflict' });
+    const message = loaded instanceof CoreError ? loaded.message : '';
+    expect(message).toContain(`Collection "${collection.id}"`);
+    expect(message).toContain(`"${entry.id}"`);
+    expect(message).toContain(`"${second}"`);
   });
 });
 

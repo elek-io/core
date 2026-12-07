@@ -593,11 +593,17 @@ describe('a site reading its Entries through its own Contract', function () {
         destination: 'autohaus-ebersfelde.de',
       });
 
-      await expectCoreError(
-        site.load(),
-        'BadRequest',
-        '- Collection "articles" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one.'
+      const error = await site.load().then(
+        () => null,
+        (caught: unknown) => caught
       );
+      expect(error).toMatchObject({ type: 'BadRequest' });
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain(
+        '- Collection "articles" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, '
+      );
+      expect(message).toContain(`"${firstEntryId}"`);
+      expect(message).toContain(`"${secondEntryId}"`);
       // Nothing is stored, so no page renders whichever Entry came first
       expect([...site.store.keys()]).toEqual([]);
     });
@@ -633,11 +639,17 @@ describe('a site reading its Entries through its own Contract', function () {
 
     // The Collection filling it is a Single Entry itself, so the way out is
     // the Entry rather than the Mapping
-    await expectCoreError(
-      site.load(),
-      'BadRequest',
-      '- Collection "imprints" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one.'
+    const error = await site.load().then(
+      () => null,
+      (caught: unknown) => caught
     );
+    expect(error).toMatchObject({ type: 'BadRequest' });
+    const message = error instanceof CoreError ? error.message : '';
+    expect(message).toContain(
+      '- Collection "imprints" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, '
+    );
+    expect(message).toContain(`"${one.id}"`);
+    expect(message).toContain(`"${secondId}"`);
     expect([...site.store.keys()]).toEqual([]);
   });
 
@@ -931,6 +943,36 @@ describe('a site reading its Entries through its own Contract', function () {
       'BadRequest',
       'This site\'s Contract is "@acme/other-site" while Destination "autohaus-ebersfelde.de" of Project "website" follows "@acme/dealer-site"'
     );
+  });
+
+  it('stops a site naming a website two Destinations of the Project are named', async function () {
+    // A copy under its own id, which is what another writer leaves behind
+    const twinId = uuid();
+    const folder = core.util.pathTo.destination(siteProjectId, websiteId);
+    const twin = core.util.pathTo.destination(siteProjectId, twinId);
+    await Fs.copy(folder, twin);
+    const twinFile = core.util.pathTo.destinationFile(siteProjectId, twinId);
+    await Fs.writeJson(twinFile, {
+      ...(await Fs.readJson(twinFile)),
+      id: twinId,
+    });
+    onTestFinished(async function () {
+      await Fs.remove(twin);
+    });
+
+    const error = await buildSite({
+      collectionIdOrSlug: 'posts',
+      contract,
+      destination: 'autohaus-ebersfelde.de',
+    }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(error).toMatchObject({ type: 'Conflict' });
+    const message = error instanceof CoreError ? error.message : '';
+    expect(message).toContain(`"${websiteId}"`);
+    expect(message).toContain(`"${twinId}"`);
   });
 
   it('names the Destinations the Project has when it holds none of that name', async function () {

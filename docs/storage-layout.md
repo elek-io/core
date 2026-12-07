@@ -82,7 +82,7 @@ The `coreVersion` stamp on each file is what the migration chain reads when upgr
 
 ## The slug index
 
-Resolving a Collection or Component slug to an id, and checking that a new slug is free, both go through a UUID-to-slug map. It lives in memory, per Core instance, and is built by scanning the entity folders and reading each entity file the first time something needs it.
+Resolving a Collection or Component slug to an id, and checking that a new slug is free, both go through a UUID-to-slug map. It lives in memory, per Core instance, and is built by scanning the entity folders and reading each entity file the first time something needs it. A slug two of them share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids.
 
 Nothing on disk backs it:
 

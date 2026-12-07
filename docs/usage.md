@@ -322,8 +322,9 @@ Passing `isSingleEntry: true` to `create()` limits the Collection to one Entry, 
 
 - `core.entries.create()` throws `Conflict` naming the Entry the Single Entry already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
 - That count is a scan-then-write, the assumption uniqueness makes as well, see [`fields.md`](./fields.md#uniqueness). Two `create()` calls at once can both pass it, so a caller that writes in parallel serializes them itself.
-- A Single Entry can therefore end up holding two, and so can two Project copies that each filled the same empty one before a sync. Core refuses a third, an Astro site reads the first, and the build log warns.
-  - A site reading through a Contract stops its build there instead, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
+- A Single Entry can therefore end up holding two, and so can another writer. Core refuses a third, and an Astro site stops its build with `Conflict`, naming the Collection and the ids of its Entries.
+  - Two Project copies that each filled the same empty one meet in a sync, which refuses with `Conflict` before it pushes, see [synchronizing](./git-and-sync.md#synchronizing).
+  - A site reading through a Contract stops its build there too, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
 - `core.collections.update()` throws `Conflict` for any other value than the one the Collection was created with. It takes that value, so sending back a Collection you read changes nothing.
 - A Collection never turns into a Single Entry or back. Create the Collection you need and add its Entries there.
 
@@ -775,7 +776,7 @@ filled by Project "website" through Destination "autohaus-ebersfelde.de":
 
 Nothing of that collection is stored while it does not fit, so no page renders half a Collection. Astro loads its collections together and stops on the first one that fails, so the Entries of one Collection are named at a time.
 
-A Single Entry of the Contract filled from a Collection of the Project holding several Entries is named there too, because which of them the site would read is arbitrary.
+A Single Entry of the Contract filled from a Collection of the Project holding several Entries is named there too, with the ids of its Entries, because which of them the site would read is arbitrary.
 
 A pipeline of your own needs this site's repository and read access to the Project's content remote, and nothing else:
 

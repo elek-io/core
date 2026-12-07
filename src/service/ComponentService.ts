@@ -125,7 +125,8 @@ export class ComponentService
    *
    * A UUID is accepted only when that Component folder exists on disk,
    * otherwise it falls back to the slug index, rebuilt once on a miss.
-   * Throws `NotFound` when neither matches.
+   * Throws `NotFound` when neither matches, and `Conflict` naming both ids
+   * when two Components share the slug.
    */
   public async resolveComponentId(
     props: ResolveComponentIdProps

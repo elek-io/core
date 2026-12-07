@@ -12,6 +12,18 @@ How Core stops a reference from pointing at content that is gone. For the consum
 | Write validation | forward, per Entry | create and update | `validateValueReferences` |
 | Sync integrity | forward, whole tree | synchronize | `findDanglingReferences` |
 
+## A rule that holds for one write holds after a sync
+
+Git merges files one by one, so a rule Core checks when one object is written cannot see another editor's write. So the rule is checked again on the merged state, after the rebase and before the push, and a sync that would break it refuses with `Conflict` naming what breaks it. The editor resolves it on their machine, where the integrated commits stay.
+
+| Rule a write keeps | Checked again on sync by |
+| --- | --- |
+| A reference points at something that is there | `findDanglingReferences` |
+| A Single Entry holds one Entry | `ProjectService.assertWriteRulesHold` |
+| A Collection's plural slug, a Component's slug and a Destination's name are unique | `ProjectService.assertWriteRulesHold` |
+
+A unique Value of a field is not checked again on sync. A rule added to a write gets its row here and its check on sync in the same change. A lookup by slug or name that meets two objects refuses with `Conflict` too, rather than picking one, because a sync is not the only way two can meet.
+
 ## No persisted reverse index
 
 Detection scans the live working tree on every delete rather than reading a stored index.

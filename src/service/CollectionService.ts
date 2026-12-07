@@ -127,8 +127,9 @@ export class CollectionService
    * Resolves a UUID-or-slug string to a Collection UUID.
    *
    * Throws `NotFound` when the string matches neither a Collection folder nor
-   * an indexed slug. A UUID whose folder does not exist is not returned as
-   * is, it falls through to the slug lookup and throws.
+   * an indexed slug, and `Conflict` naming both ids when two Collections
+   * share the slug. A UUID whose folder does not exist is not returned as is,
+   * it falls through to the slug lookup and throws.
    */
   public async resolveCollectionId(
     props: ResolveCollectionIdProps

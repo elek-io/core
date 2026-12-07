@@ -10,6 +10,7 @@ import type {
 } from '../schema/index.js';
 import {
   cloneProjectSchema,
+  componentFileSchema,
   contentChannelSchema,
   contractFileSchema,
   createProjectSchema,
@@ -1287,10 +1288,9 @@ export class ProjectService
    * when the remote holds no `draft`. Refused while the Project is off
    * `draft`, so unreleased edits never reach the remote's `main`.
    *
-   * A refusal pushes no ref and names its cause in `reason`, one value of
-   * the table the doc holds, `not_on_draft` for the branch and
-   * `uncommitted_changes` for a dirty tree among them. Dangling references
-   * raise `Conflict` instead.
+   * A refusal pushes no ref and names its cause in `reason`, such as
+   * `not_on_draft` or `uncommitted_changes`. A merged tree breaking a rule a
+   * write keeps, such as a dangling reference, raises `Conflict` instead.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -1352,6 +1352,7 @@ export class ProjectService
               danglingReferences
             );
           }
+          await this.assertWriteRulesHold(props.id);
 
           try {
             // The first push lands `main` and `draft` together or not at
@@ -1378,6 +1379,94 @@ export class ProjectService
           }
         }
       }
+    );
+  }
+
+  /**
+   * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
+   * every write, because git merges files one by one: a Single Entry holding
+   * several Entries, or two Collections, Components or Destinations under one
+   * slug or name. The ids are on the `cause`, the names stay out of it.
+   *
+   * @see ../../contributing/reference-integrity.md
+   */
+  private async assertWriteRulesHold(projectId: string): Promise<void> {
+    const collections = await this.readCollections(projectId);
+    const crowded: Array<{ collectionId: string; entryIds: string[] }> = [];
+    for (const collection of collections) {
+      if (collection.isSingleEntry === false) {
+        continue;
+      }
+      const entries = await this.listReferences(
+        objectTypeSchema.enum.entry,
+        projectId,
+        collection.id
+      );
+      if (entries.length > 1) {
+        crowded.push({
+          collectionId: collection.id,
+          entryIds: entries.map(({ id }) => id).toSorted(),
+        });
+      }
+    }
+    if (crowded.length > 0) {
+      const named = crowded.map(({ collectionId, entryIds }) => {
+        return `the Single Entry "${collectionId}" holding ${quotedIds(entryIds)}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Keep one Entry in each, then synchronize again.`,
+        crowded
+      );
+    }
+
+    const components = await this.readObjectFiles(
+      projectId,
+      objectTypeSchema.enum.component,
+      (id) => this.pathTo.componentFile(projectId, id),
+      componentFileSchema
+    );
+    const destinations = await this.readObjectFiles(
+      projectId,
+      objectTypeSchema.enum.destination,
+      (id) => this.pathTo.destinationFile(projectId, id),
+      destinationFileSchema
+    );
+    const shared = [
+      ...sharedBy(
+        'collection',
+        collections.map(({ id, slug }) => [id, slug.plural])
+      ),
+      ...sharedBy(
+        'component',
+        components.map(({ id, slug }) => [id, slug])
+      ),
+      ...sharedBy(
+        'destination',
+        destinations.map(({ id, name }) => [id, name])
+      ),
+    ];
+    if (shared.length > 0) {
+      const named = shared.map(({ objectType, ids }) => {
+        const under = objectType === 'destination' ? 'name' : 'slug';
+        return `the ${objectType}s ${quotedIds(ids)} under one ${under}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Rename all but one of each, then synchronize again.`,
+        shared
+      );
+    }
+  }
+
+  /** Every file of one kind of object in the Project, parsed */
+  private async readObjectFiles<T>(
+    projectId: string,
+    objectType: ObjectType,
+    pathOf: (id: string) => string,
+    schema: ZodType<T>
+  ): Promise<T[]> {
+    const references = await this.listReferences(objectType, projectId);
+    return Promise.all(
+      references.map(({ id }) => this.jsonFileService.read(pathOf(id), schema))
     );
   }
 
@@ -1975,4 +2064,30 @@ interface ProvisionFetch {
   remoteRefs: string[];
   /** Origin URL the copy pointed at before, restored when the refresh fails */
   previousOriginUrl: string | null;
+}
+
+/**
+ * The groups of ids that share one key, each sorted, for objects a write
+ * keeps unique by that key
+ */
+function sharedBy<T extends string>(
+  objectType: T,
+  keyed: ReadonlyArray<readonly [string, string]>
+): Array<{ objectType: T; ids: string[] }> {
+  const byKey = new Map<string, string[]>();
+  for (const [id, key] of keyed) {
+    byKey.set(key, [...(byKey.get(key) ?? []), id]);
+  }
+  return [...byKey.values()]
+    .filter((ids) => ids.length > 1)
+    .map((ids) => ({ objectType, ids: ids.toSorted() }));
+}
+
+/** Ids in quotes, joined for a sentence */
+function quotedIds(ids: readonly string[]): string {
+  const quoted = ids.map((id) => `"${id}"`);
+  const last = quoted.pop();
+  return quoted.length === 0
+    ? (last ?? '')
+    : `${quoted.join(', ')} and ${last ?? ''}`;
 }

@@ -21,10 +21,10 @@ export interface SiteContract {
  * through, or undefined for a declaration that names no Destination and so
  * reads the Project's own Collections.
  *
- * Reads the Contract's name from the Project's own copy and never from the
- * theme's address, so a build needs no access to the theme. Throws `NotFound`
- * for a Destination the Project does not hold, `BadRequest` where the site's
- * Contract is another theme's, `PreconditionFailed` on any unreadable one.
+ * Reads the Contract's name from the Project's own copy, never from the
+ * theme, so a build needs no access to it. Throws `NotFound` for a Destination
+ * the Project does not hold, `Conflict` for a name two share, `BadRequest`
+ * for another theme's Contract, `PreconditionFailed` on an unreadable one.
  *
  * @see ../../docs/usage.md
  */
@@ -44,9 +44,17 @@ export async function readSiteContract(props: {
     limit: 0,
   });
   refuseUnreadable(unreadable, `Destinations of Project "${props.alias}"`);
-  const destination = list.find((candidate) => {
+  const matching = list.filter((candidate) => {
     return candidate.name === named || candidate.id === named;
   });
+  if (matching.length > 1) {
+    throw CoreError.conflict(
+      `Project "${props.alias}" has ${matching.length} Destinations named "${named}": ${matching
+        .map((candidate) => `"${candidate.id}"`)
+        .join(', ')}. Rename all but one, or name the Destination by its id.`
+    );
+  }
+  const [destination] = matching;
   if (destination === undefined) {
     throw CoreError.notFound(
       `Project "${props.alias}" has no Destination "${named}". It has ${

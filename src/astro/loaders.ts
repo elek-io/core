@@ -638,7 +638,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       entries.length > 1
     ) {
       named.push(
-        `- Collection "${source.slug.plural}" of Project "${alias}" fills the Single Entry "${through.collection.slug.plural}" of the Contract with ${entries.length} Entries, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one.`
+        `- Collection "${source.slug.plural}" of Project "${alias}" fills the Single Entry "${through.collection.slug.plural}" of the Contract with ${entries.length} Entries, ${entryIdsOf(entries)}, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one.`
       );
     }
     if (named.length === 0) {
@@ -769,17 +769,15 @@ export function elekEntriesLoader<const T extends ElekConfig>(
 
     // A Single Entry holds one Entry, which the site reads without knowing
     // its id. `entries.create` refuses a second one while the Collection
-    // holds one, which a pull, a merge or two unserialized creates get past,
-    // so the rest is left out rather than overwriting the one the site reads
-    const loaded = plan.isSingleEntry ? entries.slice(0, 1) : entries;
-    if (loaded.length < entries.length) {
-      context.logger.warn(
-        `Collection "${props.collectionIdOrSlug}" of Project "${alias}" is a Single Entry holding ${entries.length} Entries, of which the site reads the first. Creating an Entry there is refused while it holds one, so a sync of two editors' work can leave two, as can two creates at once. Delete the ones the site should not read.`
+    // holds one, which another writer or two unserialized creates get past,
+    // so which one the site would read is not decided and the build stops
+    if (plan.isSingleEntry && entries.length > 1) {
+      throw CoreError.conflict(
+        `Collection "${source?.id ?? props.collectionIdOrSlug}" of Project "${alias}" is a Single Entry holding ${entries.length} Entries, ${entryIdsOf(entries)}, so which one the site reads is not decided. Delete all but one, then build again.`
       );
     }
-
     const seen = new Set<string>();
-    for (const entry of loaded) {
+    for (const entry of entries) {
       const storeId = plan.isSingleEntry ? SINGLE_ENTRY_ID : entry.id;
       seen.add(storeId);
       // Read in the Contract's shape where the site names a Destination, so
@@ -887,4 +885,13 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       }
     },
   };
+}
+
+/** The ids of Entries in quotes, joined for a sentence */
+function entryIdsOf(entries: readonly Entry[]): string {
+  const quoted = entries.map(({ id }) => `"${id}"`);
+  const last = quoted.pop();
+  return quoted.length === 0
+    ? (last ?? '')
+    : `${quoted.join(', ')} and ${last ?? ''}`;
 }
