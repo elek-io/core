@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**Two of Core's own dependencies moved:**
+**Two of Core's own dependencies moved.**
 
 | Dependency                   | From    | To      |
 | ---------------------------- | ------- | ------- |
@@ -11,15 +11,15 @@
 
 Four packages they bring moved with them: `@scalar/client-side-rendering` 0.4.24 to 0.4.27, `@scalar/helpers` 0.20.0 to 0.21.0, `@scalar/schemas` 0.20.1 to 0.22.1 and `@scalar/types` 0.32.1 to 0.34.1.
 
-These moves add, remove or rename no export of any entry point and change no public type. Each of the four entry points declares exactly the exports it declared in 0.29.0.
+These moves add, remove or rename no export of any entry point and change no public type.
 
-What differs in the declaration files is a generated import alias and the order union members are printed in, which two builds of one source differ on anyway. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+What these moves change in the declaration files is a generated import alias and the order union members are printed in, which two builds of one source differ on anyway. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
 
-**hono 4.13.23 closes the three advisories 0.29.0 was published without**, [GHSA-586x-c76g-h528](https://github.com/honojs/hono/security/advisories/GHSA-586x-c76g-h528), [GHSA-656w-x92q-369m](https://github.com/honojs/hono/security/advisories/GHSA-656w-x92q-369m) and [GHSA-mhwf-w6q6-q58w](https://github.com/honojs/hono/security/advisories/GHSA-mhwf-w6q6-q58w). The local API took none of the three paths before the fix either:
+**hono 4.13.23 closes the three advisories 0.29.0 was published without.** The local API took none of the three paths before the fix either:
 
-- The router treating `__proto__` as a method needs a request whose method is a name of your choosing, which takes HTTP/2 or `hono/method-override`. The local API listens over HTTP/1.1 and imports no method override.
-- `except()` skipping a middleware needs `hono/combine`, which the local API does not import.
-- `getPath()` dropping a path segment needs a request with no usable `Host` header, which is a Bun behavior. The local API runs on Node.
+- [GHSA-656w-x92q-369m](https://github.com/honojs/hono/security/advisories/GHSA-656w-x92q-369m), the router treating `__proto__` as a method, needs a request whose method is a name of your choosing, which takes HTTP/2 or `hono/method-override`. The local API listens over HTTP/1.1 and imports no method override.
+- [GHSA-586x-c76g-h528](https://github.com/honojs/hono/security/advisories/GHSA-586x-c76g-h528), `except()` skipping a middleware, needs `hono/combine`, which the local API does not import.
+- [GHSA-mhwf-w6q6-q58w](https://github.com/honojs/hono/security/advisories/GHSA-mhwf-w6q6-q58w), `getPath()` dropping a path segment, needs a request with no usable `Host` header, which is a Bun behavior. The local API runs on Node.
 
 **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.86.1 instead of 1.84.0. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
 
