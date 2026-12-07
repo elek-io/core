@@ -1,5 +1,358 @@
 # @elek-io/core
 
+## 0.30.0
+
+### Minor Changes
+
+- 536e04c: **A Mapping fills each field of a Contract in one of four ways, so a theme's field takes what the Project holds however the two are shaped.** `fill` says which way, and a field filled from one field definition of the Project is one of them.
+  
+  ```typescript
+  await core.destinations.update({
+    projectId: project.id,
+    id: website.id,
+    mapping: {
+      collections: {
+        [contractCarsId]: {
+          from: {
+            collectionId: vehicles.id,
+            where: [{ fieldDefinitionId: status.id, equals: ['for-sale'] }],
+          },
+          fields: {
+            [contractTitleId]: {
+              fill: 'combined',
+              fieldDefinitionIds: [make.id, model.id],
+              separator: ' ',
+            },
+            [contractStatusId]: {
+              fill: 'options',
+              fieldDefinitionId: status.id,
+              options: [{ from: 'for-sale', to: 'available' }],
+            },
+            [contractBodyId]: {
+              fill: 'field',
+              fieldDefinitionId: body.id,
+            },
+          },
+        },
+      },
+    },
+  });
+  ```
+  
+  - `fixed` takes a Value typed into the Mapping, in every language of the Project, and the field's own rules are read against it. A reference and Component items cannot be fixed, their ids belong to one Project.
+  - `combined` joins the Values of two field definitions or more into one text per language, leaving out the ones holding nothing there. A row one of whose field definitions is gone fills nothing and is reported, rather than joining what is left.
+  - `options` matches each option of a `select` field onto an option of the Contract's own, once in the Mapping rather than per Entry. Two rows starting from one option are refused with `BadRequest` naming it.
+  
+  **A website takes the Entries its Mapping's conditions let through, such as only the cars for sale.** `from.where` holds the conditions an Entry has to meet, all of them, and a Collection without one gives the website every Entry of it. An Entry the website leaves out raises nothing in a check and reaches no site, and one it takes while pointing at an Entry it leaves out is reported, because a page of it would link to something the website does not hold.
+  
+  **The check says why a field cannot be filled the way it is mapped, before any Entry is read.** Two issues join the ones a Destination reports, `does_not_fit` for a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare and a Single Entry of the Contract filled from a Collection holding a list, and `option_not_matched` for an option of the Project's field that becomes none of the Contract's. `reference_not_taken` joins them for an Entry pointing at one the website does not take.
+  
+  ```typescript
+  const issues = await core.destinations.checkMapping({
+    projectId: project.id,
+    id: website.id,
+    mapping: edited,
+  });
+  const values = await core.destinations.values({
+    projectId: project.id,
+    id: website.id,
+    contractCollectionId: contractCarsId,
+    entryId: entry.id,
+  });
+  ```
+  
+  `checkMapping()` answers what a Mapping that is not saved yet leaves the Contract without and reads no Entry, so an app checks what an editor is building before it saves it. `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, every way of filling applied, which is the shape a site reads and what an editor mapping a field sees of their own content. `update()` saves whatever a Mapping leaves unfilled, so an editor maps in steps, and the one Mapping it refuses is one filling a Collection or a field its Contract does not hold. Its `BadRequest`, and that of `checkMapping()`, names every such row, of both Mappings when an `update()` is given both, each on the `cause` as `{ destinationId, version, contractCollectionId, contractFieldDefinitionId }`, the last left out for a Collection.
+  
+  **A website creates the Collection or the field its theme needs and the Project has nothing for, and the Mapping points at it right away.**
+  
+  ```typescript
+  await core.destinations.createCollection({
+    projectId: project.id,
+    id: website.id,
+    contractCollectionId: contractCarsId,
+  });
+  ```
+  
+  - `createCollection()` writes the Collection the theme states with the Components its `dynamic` fields need, and `createFieldDefinition()` adds one field of the theme to the Collection of the Project filling its Collection.
+  - Every id is the Project's own, and the names, slugs, labels, descriptions, default values and rules are the theme's, the field definition titling the created Collection's Entries included. A field a create writes that points at another Collection of the Contract points at the Collection of the Project filling it then, and one pointing at its own Collection at the created one.
+  - No Collection, Component or field definition the Project already holds is replaced. One the Project already carries under the theme's slug throws `Conflict` naming it, and so does a Collection or field of the Contract something already fills. A Component this website created from its theme before is used again rather than created twice, and it is recorded as this website's the moment it is written, so a `createFieldDefinition()` that refuses afterwards leaves a call made again that Component to use.
+  - A `createCollection()` that does not finish is undone down to the commit it started on: the Components it wrote, the Collection and the Mapping filled from it go together. The same call made again starts the create over rather than refusing on one of them.
+  - A `createFieldDefinition()` undoes a Component whose record did not land the same way. A failure of either undo is logged and leaves what the create wrote in place, so that Project wants a `git reset` by hand. A call made again before that uses the Components the website recorded, and throws `Conflict` on a Collection, or an unrecorded Component, it finds under the theme's slug.
+  - `createdCollections()` answers which Collections the website created from its theme, so an app groups them under the website, and leaves out one deleted since.
+  - Adding a required field of the theme to a Collection that already holds Entries throws `Conflict`, the way a field definition change does, naming every Entry needing the Value. Send that Value per Entry under `resolutions`.
+  
+  An Astro site reads all of it: the Values the way the Mapping fills them and the Entries its conditions let through. A site whose website leaves an Entry out never renders a page for it, and the build stops naming an Entry it takes that points at one it does not.
+- cf8dc91: **A Release is refused while a website of the Project cannot take one of its Entries.** Every Destination is checked against what `draft` holds before a Release is tagged, and `prepare()` answers the same items before the editor starts one. A Destination this Core cannot read refuses the Release, and `prepare()` with it, as `PreconditionFailed` with the reason `unreadable_objects`.
+  
+  ```typescript
+  const prepared = await core.releases.prepare({ projectId: project.id });
+  prepared.destinationIssues; // each Entry a website cannot take, and why
+  ```
+  
+  - `prepare()` returns a `ReleasePreparation`, which is the `ReleaseDiff` it answered before plus `destinationIssues`, empty while nothing stops the Release.
+  - `create()` and `createPreview()` throw `Conflict` while anything is left, with every item on the `cause` in the shape `core.destinations.checkAll()` answers. Nothing is written first, so the call is retried once the Mapping covers the rest.
+  - It holds from the moment a website is added. A field definition or a Collection a website needs that is deleted stops the next Release and is named.
+  - A version of a theme waiting beside the one a website uses never stops a Release, and neither does a Contract no website follows.
+  - A Project without a Destination releases as it did before, and its `destinationIssues` is an empty array.
+  
+  **What a Release changes names the websites of the Project and the Contracts it keeps**, beside the Collections, Components, Assets and Entries it named before.
+  
+  - `destinationChanges` reports a website added, gone or renamed, the version of its theme's Contract it uses, its Mapping, the version waiting beside it and what it created from its theme.
+  - `contractChanges` reports a Contract the Project keeps, one it keeps no longer, its name and each copy of a version it gained.
+  - A website or a Contract that is gone, and either of them renamed, is a major bump, because a site naming that website by name, or stating that Contract's old name in its own, can no longer build. Everything else either of them holds is a patch, while either of them added and a copy of a version the Project gained are a minor.
+- 270188e: **A theme states what it needs as a Contract, exported from the Project it was built against rather than written by hand.** A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
+  
+  ```bash
+  elek export:contract --project <id> --name @acme/dealer-site --contract-version 1.0.0
+  ```
+  
+  It writes `elek.contract.json` into the directory you name, which defaults to the current one, so it lands in the theme's own repository next to the code it describes. Run it again after the Project changed and the Contract follows, keeping the name the file already carries unless you pass a new one. The first run has no file to read it from and needs `--name`. `--contract-version` is required on every run, because a Project never rewrites the copy of a version it keeps, so a changed Contract is a new version. The option is `--contract-version`, because `--version` answers with the CLI's own version.
+  
+  - A field definition pointing at a Collection or Component the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
+  - A Contract carries the Collections and Components whole: their names, slugs and descriptions, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
+  - Read a Contract before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
+  - A Contract states no languages, so a theme takes every language the Project holds. Keep the theme's own words, such as a button's label, in a Collection of the Project rather than in its code, so an editor translates them like every other Value.
+  
+  **`elek import:contract` makes a new Project from a theme's `elek.contract.json`, under the Contract's own Collection and Component ids.** Field definition ids are what a Mapping binds to, so a theme's author changes the Contract in that Project and exports the next version with the ids every website already maps.
+  
+  ```bash
+  elek import:contract --default-language en
+  elek export:contract --project <id> --contract-version 1.1.0
+  ```
+  
+  - `core.contracts.import({ contract, name, description, defaultLanguage })` does the same from code. The Project supports every language the Contract carries and `defaultLanguage`, and holds no Entry, Contract or Destination.
+  - A duplicate id or slug, a reference the Contract does not hold and Components pointing at each other in a ring throw `BadRequest` before anything is written. A write that fails once the Project exists removes it again.
+  
+  **`core.contracts` reads a theme's Contract from its git address, at the newest version it tagged.** A theme releases a version by tagging it `v<version>` with an `elek.contract.json` carrying that same version. A pre-release is taken only when it is named.
+  
+  ```typescript
+  const theme = await core.contracts.readFromTheme({
+    url: 'https://github.com/acme/dealer-site.git',
+  });
+  ```
+  
+  Core lists the tags, then fetches the one commit into a scratch repository under `tmp/`, which it removes again. Nothing is checked out and no Project is touched. An address that tagged no version throws `PreconditionFailed` with the reason `theme_without_version`, one whose version holds no `elek.contract.json` throws `NotFound`, and a file that is no Contract, does not parse as JSON or carries another version than its tag throws `BadRequest`. An address nothing answers at throws `Internal` saying the theme could not be read there, with the git command that failed on the `cause`.
+  
+  **Core reads a theme's address with your own git access and never with `ELEK_IO_REMOTE_ACCESS_TOKEN`.** It is the one git call that gets no token of Core's, because the address is kept in the Project and a credential must not be. A public theme needs nothing, and a private one answers to your own SSH key or git credential helper, with prompts off so a theme you have no access to fails with `Unauthorized` rather than hanging. The message names your own access and sends you to whoever maintains the address.
+  
+  Three shapes of address are refused before git runs, each `BadRequest`, so `core.destinations.create()` never writes one into the Project:
+  
+  - A password under any scheme, and a user alone under http or https, as in `https://user:token@host/org/repo.git`. `ssh://git@host/org/repo.git` is accepted, because an SSH user is part of the address rather than a credential, as it is in `git@host:org/repo.git`.
+  - A remote helper address such as `ext::sh -c ...`, which git runs as a command, and anything starting with `-`, which git reads as one of its own options.
+  - A path on the machine that is not absolute, such as `./dealer-site.git`. Core lists the tags from one directory and fetches the commit from another, so a relative path would name two different repositories.
+  
+  **`core.destinations` adds a website to a Project from its theme's git address.** A Destination is one place a Project's content goes, named by its `kind`, and a website is the one kind there is. It is shown by its own name, such as `autohaus-ebersfelde.de`.
+  
+  ```typescript
+  const website = await core.destinations.create({
+    projectId: project.id,
+    kind: 'website',
+    name: 'autohaus-ebersfelde.de',
+    url: 'https://github.com/acme/dealer-site.git',
+  });
+  ```
+  
+  - The Project keeps each Contract once per address, with a copy of every version a website uses, so it stays self-contained and offline. A second website on one theme shares that Contract, and removing one leaves it to the others.
+  - The Mapping starts out filling every field of the Contract whose id one of the Project's own field definitions carries, which is what a Contract exported from that Project gives. Nothing is guessed.
+  - The CLI does it too, and prints what the website cannot take yet. It exits non-zero while anything is left, and the website stays so you can map the rest. It writes and commits in the data directory, on the Project's `draft` branch, and a synchronize takes it to the remote.
+  
+  ```bash
+  elek website:add --project <id> --name autohaus-ebersfelde.de --theme https://github.com/acme/dealer-site.git
+  ```
+  
+  - `--theme-version` pins a version rather than taking the newest tagged one. It is not `--version`, which answers with the CLI's own version.
+  - `read()`, `update()`, `delete()`, `list()` and `count()` complete the set, the calls and shapes `core.collections` has. An update replaces the Mapping, renames the website, or both, and never changes the version in use.
+  - `read()` takes a `commitHash` to read a website as it was then, `history()` lists the commits that wrote it, and `isDestination()` says whether an object is one. A `destination.json` and a `contract.json` an older Core wrote both migrate, with every other file of a Project.
+  - A name another Destination already carries throws `Conflict`, a `kind` Core does not know `BadRequest`, and every refusal happens before anything is written.
+  - A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves nothing to Core.
+  
+  **`check()` and `checkAll()` say what a website cannot take**, one Entry or every Entry of every mapped Collection, as an array that is empty when it fits.
+  
+  | `issue` | What is wrong |
+  | --- | --- |
+  | `collection_not_mapped` | No Collection of the Project fills a Collection the Contract names, or the Mapping fills it from a Collection the Project no longer holds |
+  | `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills a field, required or not, from a field definition its Collection no longer holds |
+  | `reference_not_mapped` | A mapped reference field points at a Collection of the Contract that nothing fills |
+  | `missing_required` | The Entry holds no Value for a required field of the Contract |
+  | `constraint_violation` | The Entry's Value does not satisfy the Contract's field definition |
+  
+  - The first three are about the Mapping and come back whatever the Entries hold, so `checkAll()` reports each once.
+  - The last two name both sides, the Contract's field and the Project's own `collectionId`, `fieldDefinitionId` and `fieldSlug`, so an app can open the Entry at the field that raised it. They are spelled like the issues a field definition change raises, so an app words both the same way.
+  - The Mapping is read against the Collections the Project holds now, so an entry of it naming a Collection or a field definition that is gone is reported rather than taken as mapped. That is what a Project changing under a Mapping leaves behind.
+  - Values are read against the Contract's own field definitions, with every Entry reference moved onto the Contract's Collection ids through the Mapping first, so one pointing into a Collection of the Project that fills nothing is refused, whatever the Contract's field allows.
+  - A reference lands in the Collection of the Contract whose conditions take the Entry it points at. One the website takes into no Collection the field allows, or into more than one, is refused.
+  - A `dynamic` field is checked by the Components its items name, their count and whether one is there at all, never inside an item. A Value holding something other than Component items is refused, required or not.
+  
+  **A Project without a website is unchanged.** Neither file gets a migration step. A new Project adds an empty `contracts/` and `destinations/` folder beside `collections/` and `components/`. An older Project needs an empty `contracts/` and `destinations/` folder, each with a `.gitkeep`, committed on `draft`. See `docs/destinations.md`.
+- d7a5104: **An Astro site reads a Project's Entries in the shape of its own Contract, and stops its build on everything that does not fit.** The site names the website that follows its theme and imports the `elek.contract.json` beside it, and from there its collections, schemas and types are the Contract's rather than one Project's.
+  
+  ```typescript
+  // elek.config.ts
+  import { defineElekConfig } from '@elek-io/core/astro';
+  import contract from './elek.contract.json';
+  
+  export const config = defineElekConfig({
+    projects: {
+      website: {
+        id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+        destination: 'autohaus-ebersfelde.de',
+      },
+    },
+    contract,
+  });
+  ```
+  
+  - `destination` is the website's own name, the one the editor gave it, or its id. `elekCollections()` then derives one collection per Collection of the Contract, so a Contract with a `posts` Collection gives `websitePosts` however the Project's own Collection is named, and a page reads `post.data.title.en` under the Contract's own field slug.
+  - A Collection is named under `collections` by the Contract's plural slug or its id, the same two as before.
+  - Values stay keyed by the Project's languages, an Entry reference carries the `collectionId` of the Contract Collection it landed in, and a Single Entry of the Contract is read under `single`.
+  - An optional field of the Contract nothing fills is empty, `null` in every language or an empty list, the same as a field the editor left empty. A required one stops the build instead. A Value the Contract does not ask for is left out.
+  - `destination` and `contract` go together. Either one alone fails the config where you wrote it, because a site with one of them would read the Project's own Collections while its code expects the Contract's.
+  
+  **The build names every Collection, every required field and every Entry the Project does not fill, and why.** The Mapping comes first, in one error over the Collections the site derives, before an Entry is read:
+  
+  ```text
+  Destination "autohaus-ebersfelde.de" of Project "website" does not fill the
+  Contract "@acme/dealer-site" at version 1.1.0 while the website uses 1.0.0:
+  - No Collection of the Project fills "pages"
+  - No field of the Project fills the required field "author" of "posts"
+  ```
+  
+  Then every Entry a Collection of the Contract refuses, named with its field and its language, such as `Entry "0b1f...", field "title" in "en": Too big: expected string to have <=10 characters`. A Single Entry of the Contract filled from a Collection holding several Entries is named there too, because which of them the site would read is arbitrary. Nothing of that collection is stored while it does not fit, so no page renders half a Collection. Astro loads its collections together and stops on the first one that fails, so the Entries of one Collection are named at a time. Every one of these but the Single Entry is an issue `core.destinations.check()` reports as well, so a build and the editor's check give each problem the same message, the build putting the Entry, the field and the language in front of a Value's. The count is the build's own, because the check reads one Entry at a time.
+  
+  **A pipeline of your own needs the site's repository and read access to the content remote, and nothing else.** The Contract comes from the site's own file and its name from the Project's own copy, never from the theme's git address, so no build needs access to the theme. The version in use is the Project's, and the build reads the Project against the site's own Contract rather than the order of versions, so a site behind or ahead of the version in use builds what its Contract names as long as the Mapping fills every Collection and required field of it, and otherwise stops naming what the Project does not fill yet. No elek.io Cloud takes part.
+  
+  A site that names no website is untouched and reads the Project's own Collections exactly as before. In `astro dev` the Mapping and the Collection it reads through join the content model, so changing either in the app asks for a restart of the dev server the way a field definition change does.
+- 0935544: Core now says which part of closing the logger never finished, where it used to give up on that step and name nothing inside it.
+  
+  **`dispose()` answers `loggerStall` beside `stalledSteps`.** It is `null` when the logger closed, and otherwise carries `waitingFor`, the parts whose own end never came, and `errors`, the codes the transports raised. The `logger` step is the one step that leaves no `warn` record behind, because the stream such a record would go to is the stream that is ending, so until now a host reporting it could say no more than the word `logger`. A stuck log file now reads as `['file', 'logger']`: the transport that stopped coming back, and winston waiting on it.
+  
+  - The parts are `file` for the rotating log file, `console` for the console and `logger` for winston confirming both. `logClosePartNames` holds the words for them, like `disposeStepNames` does for a step.
+  - `errors` carries an error's `code`, or its `name` where it has none, and never its message, which names the log file's own path. It is usually empty, because a transport that raises is unpiped from the logger and stops being something the close waits for.
+  - The bound is unchanged. Each step of `dispose()` still gets 5,000ms, and the logger's close is given up on inside it rather than bounded twice.
+  
+  **`core.logger.close()` answers `LogCloseResult`, `{ isFinished, waitingFor, errors }`, instead of a boolean.** `isFinished` is the boolean it used to resolve, so a caller reading the old return value reads `isFinished` now. A condition on the result itself, `if (await core.logger.close())`, is where the compiler stays silent: it still type-checks and is now true whatever the close reached, so read it as `isFinished`. A close winston confirmed reports no part and no stalled `logger` step.
+- 8df3f84: **Each website keeps the version of its theme's Contract it uses until the Mapping covers a newer one, so a theme update never stops a Release.** A theme releases a version by tagging it, and a newer one waits beside the version in use with a Mapping of its own.
+  
+  ```bash
+  elek website:update --project <id> --name autohaus-ebersfelde.de
+  ```
+  
+  One command brings the theme's newest tagged version to the website and switches to it. While anything the new version needs is unmapped or any Entry does not fit, it names each item, leaves the website on the version it uses and exits non-zero, so the site goes on building. Each run fills what the Project has gained into the waiting Mapping under an id the version in use does not hold, so a field definition carrying the id the new version's Contract names switches a run that was refused before. `--theme-version` switches to a version of your choice, and a website already on the version asked for is left alone. Another version while one waits is refused until `--replace-waiting` names the one that waits.
+  
+  **`core.destinations` follows a theme's versions in three calls**, which is what an app offers an editor:
+  
+  ```typescript
+  const newer = await core.destinations.newerVersions({ projectId, id });
+  const kept = await core.destinations.keepVersion({ projectId, id });
+  kept.outcome; // 'waiting', or 'in-use' for the version the website uses
+  
+  const switched = await core.destinations.switchVersion({ projectId, id });
+  switched.outcome; // 'switched', or 'kept' while switched.issues names what is left
+  ```
+  
+  - `newerVersions()` lists the versions tagged at the website's theme that are newer than the one in use, newest first, read with your own git access. A pre-release is listed and is taken only when it is named. The new `isPreReleaseVersion(version)` says which one is a pre-release, so an app offering a version reads that the way Core does.
+  - `keepVersion()` keeps a copy of that version's Contract in the Project and puts the version beside the one in use. Its Mapping starts out as the Mapping it replaces, every row as it is. A field the version in use holds keeps exactly the row it had, or none, and one it does not hold fills by matching id where the Project carries it.
+  - A version newer than the one in use replaces the one that waits, a version older than that one included, keeping what was mapped for it, once `replacing` names the one that waits. Without it, `keepVersion()` throws `PreconditionFailed` naming it. A version older than the one in use throws `PreconditionFailed`, and one whose Contract carries another name than the version in use `BadRequest`, whether that name comes from the theme or from the copy the Project already keeps of that version.
+  - `switchVersion()` switches only once nothing of the Project is left that the waiting version cannot take. Otherwise nothing is written and `issues` names each item, the way `checkAll()` does.
+  - `check()` and `checkAll()` take `isWaitingVersion: true` for what the waiting version cannot take, and `update()` takes `waitingMapping` to replace its Mapping, so an editor maps the new version while the old one stays in use.
+  - `core.contracts.versionsFromTheme({ url })` lists every version tagged at an address, without reading a Contract there.
+  
+  **Two websites on one theme each keep their own version.** Switching one leaves the other as it is. Finding and keeping a new version reads the theme's address, while switching, checking and building read the Contract copies the Project keeps, so a switch needs no access to the theme. A site's build reads the version its website uses and never one that waits, so a theme's new version changes nothing until the website switches to it.
+  
+  A website with nothing waiting carries `waiting: null` in its `destination.json`. See `docs/destinations.md`.
+- f2bf1b4: **A version is a string `semver` reads and writes back unchanged**, so every version Core keeps can be compared and ordered, and two versions that compare equal are the same string. Build metadata is what that leaves out, such as `1.0.0+build.1`, which `semver` drops when it reads a version and ignores when it orders one. A `v` prefix and surrounding space are left out the same way.
+  
+  Core took such a version before and refuses it now, wherever it reads one:
+  
+  - The `coreVersion` every file carries, and the version of a Project.
+  - The version of a Release and of a preview release.
+  - The Contract of a theme, the version a website uses and the one waiting beside it.
+  - The version a report carries and the host version a log line carries.
+  - The content ref the local API and `elek provision` take, where it is a version rather than a channel.
+  
+  **A theme's tag names one of its versions exactly when it is `v` and such a version**, such as `v1.2.0` or `v2.0.0-beta.1`. `V1.2.0` and `v1.0.0+build.1` name none, so a theme whose only tags are those has tagged no version. See `docs/destinations.md`.
+- 8478ee2: **Every `list()` says what it could not read, and nothing ships without it.** A list answered a file it could not read by leaving it out with a warning, so a site's build, an export and the check before a Release went on without it. Each list now answers it in `unreadable`, beside the page, by its id and the error reading it raised.
+  
+  ```typescript
+  const { list, unreadable } = await core.entries.list({
+    projectId,
+    collectionId,
+    limit: 0,
+  });
+  unreadable; // [{ id, type: 'Internal', message }] for an Entry whose file does not parse
+  ```
+  
+  - `PaginatedList<T>` gains `unreadable: UnreadableObject[]`, empty when everything was read. An object literal typed as one needs the key. The local API and the generated API client answer it too.
+  - The lists of Assets, Collections, Components, Entries and Projects name the unreadable objects of their page.
+  - `core.projects.listOutdated()` answers in the same shape rather than an array, and names in `unreadable` every Project whose `project.json` it cannot read or migrate, so an app does not quietly leave one out of its upgrade offer. A Project a newer Core wrote stays out. The lists of Contracts and Destinations name every one, whichever page is asked for. `count()` does not change.
+  - A site's build, `elek export`, `elek generate:types`, `elek generate:client` and `elek website:update` stop with `PreconditionFailed` while anything they list cannot be read. An export reads every Asset, Component, Collection and Entry before it writes, so one stopped this way writes nothing. So do adding a website, and keeping a version of a theme the Project holds no copy of, while a Contract the Project keeps cannot be read. The new reason `unreadable_objects` names it, and the `cause` holds each item.
+  - `CoreErrorType` and `CoreErrorReason` are derived from the zod enums `coreErrorTypeSchema` and `coreErrorReasonSchema`, so a schema can describe an error.
+- 05bb051: **Two of Core's own dependencies moved.**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@scalar/hono-api-reference` | 0.12.25 | 0.12.28 |
+  | `hono`                       | 4.13.22 | 4.13.23 |
+  
+  Four packages they bring moved with them: `@scalar/client-side-rendering` 0.4.24 to 0.4.27, `@scalar/helpers` 0.20.0 to 0.21.0, `@scalar/schemas` 0.20.1 to 0.22.1 and `@scalar/types` 0.32.1 to 0.34.1.
+  
+  These moves add, remove or rename no export of any entry point and change no public type.
+  
+  What these moves change in the declaration files is a generated import alias and the order union members are printed in, which two builds of one source differ on anyway. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+  
+  **hono 4.13.23 closes the three advisories 0.29.0 was published without.** The local API took none of the three paths before the fix either:
+  
+  - [GHSA-656w-x92q-369m](https://github.com/honojs/hono/security/advisories/GHSA-656w-x92q-369m), the router treating `__proto__` as a method, needs a request whose method is a name of your choosing, which takes HTTP/2 or `hono/method-override`. The local API listens over HTTP/1.1 and imports no method override.
+  - [GHSA-586x-c76g-h528](https://github.com/honojs/hono/security/advisories/GHSA-586x-c76g-h528), `except()` skipping a middleware, needs `hono/combine`, which the local API does not import.
+  - [GHSA-mhwf-w6q6-q58w](https://github.com/honojs/hono/security/advisories/GHSA-mhwf-w6q6-q58w), `getPath()` dropping a path segment, needs a request with no usable `Host` header, which is a Bun behavior. The local API runs on Node.
+  
+  **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.86.1 instead of 1.84.0. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
+  
+  - **The page asks for no font file and for no font host at all.** Scalar moved to the system font stack in 1.85.0, so `fonts.scalar.com` is gone from the bundle and the page renders in the interface and monospace typefaces of the machine it opens on, rather than falling back to them.
+  - **The `withDefaultFonts: false` Core passed to keep those fonts off is gone**, because Scalar marks that switch deprecated and says it has no effect. That key leaving the inline configuration is the only change to the HTML the page is served as.
+  - **The bundle is 4.73 MB instead of 4.68 MB.** Part of that growth is the AsyncAPI Protobuf parser Scalar replaced with pbkit, whose notice and Apache 2.0 license text now sit inside the file. The notice Core ships beside the bundle names that license, so the package declares both licenses the file carries.
+  - The media type picker of a response, the server picker and the search behave differently in several places, and the OpenAPI document behind the page is unchanged.
+  - The page still asks the machine Core runs on and no other host, and still lists the same content routes.
+- cebd45b: **A Collection can be limited to one Entry, a Single Entry, which is where one-off content such as contact details or the logo belongs.** Pass `isSingleEntry: true` to `core.collections.create()`. Left out, the Collection holds a list. Every `collection.json` a Core before this release wrote needs `"isSingleEntry": false` added by hand, or reading it throws.
+  
+  ```typescript
+  const contactDetails = await core.collections.create({
+    projectId: project.id,
+    isSingleEntry: true,
+    icon: 'phone',
+    name: {
+      singular: { en: 'Contact details', de: 'Kontaktdaten' },
+      plural: { en: 'Contact details', de: 'Kontaktdaten' },
+    },
+    slug: { singular: 'contact-details', plural: 'contact-details' },
+    description: { en: 'How to reach us', de: 'Wie man uns erreicht' },
+    fieldDefinitions: [/* as on any other Collection */],
+  });
+  ```
+  
+  - `core.entries.create()` throws `Conflict` for a second Entry, naming the Entry the Single Entry already holds, and writes nothing.
+  - Whether a Collection is a Single Entry is decided when it is created. `core.collections.update()` throws `Conflict` for any other value than the one it was created with, and takes that value, so sending back a Collection you read changes nothing.
+  - A Release diff says of an added or a deleted Collection whether it is a Single Entry, so an app need not read it from the one side that still holds it.
+  - A Contract holds a Collection as it is, so whether it is a Single Entry travels with it into a theme's `elek.contract.json`.
+  - `core.projects.synchronize()` refuses with `Conflict` before it pushes when the merged work of two editors leaves a Single Entry holding several Entries, naming the Collection and its Entries on the `cause`. It refuses the same way for two Collections or two Components under one slug and two websites under one name, naming both ids.
+  - Before those checks it reads every Collection, Component, Asset, website and Contract, and the Entries of every Collection it can read, through the lists, and refuses with `Conflict` naming every file of those it cannot read, which a line by line merge of two files that each parse can make. It also refuses a unique Value two Entries hold, per Collection and language, a field whose `ofComponents` names a Component that is not there, Components pointing at each other in a ring, and a row of a website's Mapping, or of the Mapping of the version that waits, keyed by a Collection or a field the Contract does not hold.
+  - A sync refused over a file Core cannot read is cleared in order, as `docs/git-and-sync.md` says: delete through Core or repair by hand each Entry, then each Asset and Collection, then each Component, and repair each website and Contract by hand. A readable Entry pointing at an Entry blocks its delete until that reference is removed, and deleting a Collection deletes its readable Entries too. A repair by hand is an exception to changing a Project only through Core. It is made while no app has the Project open, because a running Core keeps the files and slugs it read, and then committed. The next sync can name more, such as the Entries of a Collection repaired by hand, so the steps run again until it names none. `core.entries.delete()` of an Entry Core cannot read skips the other Entries Core cannot read, so two of them no longer block each other's delete.
+  - A `unique_collision` issue carries `conflictingEntryIds`, every other holder of the Value, in place of `conflictingEntryId`, and every holder gets one, so no holder is kept for the editor. `UniqueValueConflict` on an Entry save carries `conflictingEntryIds` too, the Entries already holding the Value.
+  - Resolving a slug two Collections or two Components share throws `Conflict` naming both ids, rather than answering the first, and so does a site or `elek website:update` naming a website two Destinations are named.
+  
+  **An Astro site reads a Single Entry as one item.** `elekCollections()` derives its collection like every other one, and `elekEntriesLoader` stores the one Entry under the id `single`, so no page needs the Entry's own id.
+  
+  ```typescript
+  const contact = await getEntry('websiteContactDetails', 'single');
+  const phone = contact?.data.phone.en ?? null;
+  ```
+  
+  `getEntry` answers `undefined` while the Single Entry holds no Entry yet, so such a site builds and the page decides what an empty one shows. One holding several Entries, which another writer can leave, stops the build with `Conflict` naming the Collection and its Entries. A reference pointing into a Single Entry carries the referenced Entry's own id, which is no store id there, so read it with `single` too. How the rest of Core reads a Single Entry stays as it was: `core.entries.list()` answers it with a list of one, as it does for every other Collection, and so do the local API and the generated client that read through it.
+
+### Patch Changes
+
+- 4e70291: **`dispose()` waits up to 5,000ms for the log file to hold the last records Core wrote.** The log file used to count as closed as soon as it had taken them, while they were still being written, so a host reading it right after `dispose()` could miss the last lines, and a host exiting there could lose them. A file slower than that bound stalls the step, and `dispose()` resolves with `logger` in `stalledSteps` and `file` in `loggerStall.waitingFor`, so check `stalledSteps` before relying on the last records being there. `core.logger.close()` waits the same way, and answers `isFinished: false` when the file did not finish in time.
+
 ## 0.29.0
 
 ### Minor Changes
