@@ -71,7 +71,7 @@
     "@changesets/cli": "3.1.0",
     "@commander-js/extra-typings": "15.1.0",
     "@faker-js/faker": "10.6.0",
-    "@scalar/api-reference": "1.86.1",
+    "@scalar/api-reference": "1.87.0",
     "@tsconfig/node24": "24.0.6",
     "@tsconfig/strictest": "2.0.9",
     "@types/fs-extra": "11.0.4",
