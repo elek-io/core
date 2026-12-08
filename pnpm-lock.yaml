@@ -192,8 +192,8 @@ importers:
         specifier: 1.6.3
         version: 1.6.3(hono@4.13.23)(zod@4.6.7)
       '@scalar/hono-api-reference':
-        specifier: 0.12.28
-        version: 0.12.28(hono@4.13.23)
+        specifier: 0.12.30
+        version: 0.12.30(hono@4.13.23)
       '@sindresorhus/slugify':
         specifier: 4.0.1
         version: 4.0.1
@@ -1266,8 +1266,8 @@ packages:
     resolution: {integrity: sha512-PwQuxVSwUivUCNe9ZIZ9Lk5jkw7ZlTvniSsBFqTgNYWCVkUNiRxSGhmbX5XW63XLd8RoYNk9Um8qSkurFZBMBg==}
     engines: {node: '>=22'}
 
-  '@scalar/client-side-rendering@0.4.27':
-    resolution: {integrity: sha512-S7a3n/Vqh28wDca1tyh4M9K/iSX2RBMWe5BXsx5fbOiNxyw5oUOkwAc6ZxCd2ksXeupUrKUZ1l+5DBmABfeiEQ==}
+  '@scalar/client-side-rendering@0.4.29':
+    resolution: {integrity: sha512-qAwGjjYXdUrZ+pxI+7evZoW43T+ZhtC5+7kz9dzVOTqstXvLNTWGWbW9q+9AvF3OSrEBboPdrPkW/d4I21M+DQ==}
     engines: {node: '>=22'}
 
   '@scalar/components@0.37.0':
@@ -1278,12 +1278,16 @@ packages:
     resolution: {integrity: sha512-nHjnvFOspXPRwxPh7lrykO2PhF1WrCtfPZa6dLqZt55+eIhfuFzacv3K/O1yLipvQ/vUbw0/2x2WXXoMDiCSDg==}
     engines: {node: '>=22'}
 
+  '@scalar/helpers@0.21.2':
+    resolution: {integrity: sha512-chB1k4RMUNfZZozfn8tQpgX//s1yKd5rTqBAwdeiAvbqU71mhf6mAGG4o7EFMdy/Fs1/X2yoNF/7Zbc2014UHw==}
+    engines: {node: '>=22'}
+
   '@scalar/highlight@0.9.0':
     resolution: {integrity: sha512-RUe87wbtLTpGpUghtw623jjdtktIJ+h/U0nXDAP+VHTotiAPj4CpuJ65KWDS2Zx14TkNP5j1skoPg3b+ubSU3A==}
     engines: {node: '>=22'}
 
-  '@scalar/hono-api-reference@0.12.28':
-    resolution: {integrity: sha512-A2PqkAvaG8zMd5hi8nOUt+3Kt6ErQb2/q2Bvd12KAX/54GABwCWAqNk24DM+/JkJReKxarO4DMM2hon2MUG2Cw==}
+  '@scalar/hono-api-reference@0.12.30':
+    resolution: {integrity: sha512-QqpDamAmDkbg3WFo8vqqdubOlVupXNPzlA7Jer3wjuRHw16gkt85dEY6hs7HDtZgO9+XZVCE7pdbSC8PWFbQMw==}
     engines: {node: '>=22'}
     peerDependencies:
       hono: ^4.12.5
@@ -1324,6 +1328,10 @@ packages:
     resolution: {integrity: sha512-cbB/fNQuVMNEBStv8mo4SG24cBE/gw5IXZ+tK4McczHdZdPqKsRlwCt/ckRWZoerl9zfsGHH5yhst7S4CijUQQ==}
     engines: {node: '>=22'}
 
+  '@scalar/schemas@0.23.0':
+    resolution: {integrity: sha512-sFu77YCAi7CcRcQWix2q1V2xDWfR8GWBi/Rgxbstru3Gm3niw7u6g4g06lpGtZqN3GEn40exBht0iAbFBAVdBQ==}
+    engines: {node: '>=22'}
+
   '@scalar/sidebar@0.13.6':
     resolution: {integrity: sha512-/kCzDXEv4xPC+0lV7DaiJcsHgasoopgrEf0LFIr2mInyA2UwPwWyjhVjrD6dYdHuh/DXFBPwtI2mJb70IyBqHA==}
     engines: {node: '>=22'}
@@ -1341,6 +1349,10 @@ packages:
 
   '@scalar/types@0.34.1':
     resolution: {integrity: sha512-bamoN6HE41k8Gv8JFBZCgCdkPbGs26Qt7AEtoZZvNLI2fD7DqqgAlOEe2fBMzMw5UEjNt13tnIeIJdbQKdgNdg==}
+    engines: {node: '>=22'}
+
+  '@scalar/types@0.35.0':
+    resolution: {integrity: sha512-1GM06JR70vA+31veU5bClLE4zZJt5/amHg8WG4wsBWRN+rL6M4UKT+2ERlRGvglNBjUUIe6gojGsHhENq5xBDQ==}
     engines: {node: '>=22'}
 
   '@scalar/use-codemirror@0.14.21':
@@ -4856,11 +4868,11 @@ snapshots:
       - tailwindcss
       - typescript
 
-  '@scalar/client-side-rendering@0.4.27':
+  '@scalar/client-side-rendering@0.4.29':
     dependencies:
-      '@scalar/helpers': 0.21.0
-      '@scalar/schemas': 0.22.1
-      '@scalar/types': 0.34.1
+      '@scalar/helpers': 0.21.2
+      '@scalar/schemas': 0.23.0
+      '@scalar/types': 0.35.0
       '@scalar/validation': 0.6.9
 
   '@scalar/components@0.37.0(tailwindcss@4.3.5)(typescript@6.0.3)':
@@ -4891,13 +4903,15 @@ snapshots:
 
   '@scalar/helpers@0.21.0': {}
 
+  '@scalar/helpers@0.21.2': {}
+
   '@scalar/highlight@0.9.0':
     dependencies:
       '@types/hast': 3.0.5
 
-  '@scalar/hono-api-reference@0.12.28(hono@4.13.23)':
+  '@scalar/hono-api-reference@0.12.30(hono@4.13.23)':
     dependencies:
-      '@scalar/client-side-rendering': 0.4.27
+      '@scalar/client-side-rendering': 0.4.29
       hono: 4.13.23
 
   '@scalar/icons@0.7.12(typescript@6.0.3)':
@@ -4982,6 +4996,12 @@ snapshots:
       '@scalar/types': 0.34.1
       '@scalar/validation': 0.6.9
 
+  '@scalar/schemas@0.23.0':
+    dependencies:
+      '@scalar/helpers': 0.21.2
+      '@scalar/types': 0.35.0
+      '@scalar/validation': 0.6.9
+
   '@scalar/sidebar@0.13.6(tailwindcss@4.3.5)(typescript@6.0.3)':
     dependencies:
       '@scalar/components': 0.37.0(tailwindcss@4.3.5)(typescript@6.0.3)
@@ -5015,6 +5035,13 @@ snapshots:
   '@scalar/types@0.34.1':
     dependencies:
       '@scalar/helpers': 0.21.0
+      nanoid: 6.0.2
+      type-fest: 5.10.0
+      zod: 4.6.7
+
+  '@scalar/types@0.35.0':
+    dependencies:
+      '@scalar/helpers': 0.21.2
       nanoid: 6.0.2
       type-fest: 5.10.0
       zod: 4.6.7
