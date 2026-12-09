@@ -10,6 +10,7 @@ import type { CollectionFile } from '../schema/collectionSchema.js';
 import { mappingIssuesOf } from '../util/destinationCheck.js';
 import { assertElekConfig, type ElekConfig } from './elekConfig.js';
 import { elekAssetsLoader, elekEntriesLoader } from './loaders.js';
+import { selectCollections } from './siteContent.js';
 import { getCore, ensureProjectAvailable } from './core.js';
 import { readSiteContract, type SiteContract } from './siteContract.js';
 
@@ -61,44 +62,6 @@ function optionFor<V>(
     return undefined;
   }
   return Object.entries(option).find(([key]) => key === alias)?.[1];
-}
-
-/**
- * Narrows the Collections to the selection, matching each name against the
- * plural slug and the id, the same two a loader's `collectionIdOrSlug`
- * accepts.
- *
- * A name that matches nothing throws rather than being skipped. The
- * selection exists to leave Collections out, so a silently dropped one
- * is indistinguishable from the feature working.
- */
-function selectCollections(
-  list: readonly CollectionFile[],
-  selection: string[],
-  holder: string
-): CollectionFile[] {
-  const unknown = selection.filter(
-    (name) =>
-      !list.some(
-        (collection) =>
-          collection.slug.plural === name || collection.id === name
-      )
-  );
-  if (unknown.length > 0) {
-    throw CoreError.notFound(
-      `${holder} has no Collection ${unknown
-        .map((name) => `"${name}"`)
-        .join(', ')}. It has ${list
-        .map((collection) => `"${collection.slug.plural}"`)
-        .join(', ')}. Name a Collection by its plural slug or its id.`
-    );
-  }
-
-  return list.filter(
-    (collection) =>
-      selection.includes(collection.slug.plural) ||
-      selection.includes(collection.id)
-  );
 }
 
 /**

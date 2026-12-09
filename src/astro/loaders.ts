@@ -4,32 +4,20 @@ import { z } from '@hono/zod-openapi';
 import Path from 'node:path';
 import Url from 'node:url';
 import Fs from 'fs-extra';
-import {
-  assetSchema,
-  CoreError,
-  flattenFieldDefinitions,
-} from '../index.node.js';
+import { assetSchema, CoreError } from '../index.node.js';
 import type { CollectionFile } from '../schema/collectionSchema.js';
-import {
-  makeComponentsContext,
-  type Component,
-} from '../schema/componentSchema.js';
+import { makeComponentsContext } from '../schema/componentSchema.js';
 import type { Entry } from '../schema/entrySchema.js';
-import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
-  contractValuesOf,
-  entryTakers,
   entryIssuesOf,
   isValueIssue,
   mappingIssuesOf,
-  takesEntry,
 } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
 import {
   buildEntryValuesSchema,
   buildEntryValuesTypeString,
-  buildModelDigest,
 } from './schema.js';
 import { transformEntryValues } from './transform.js';
 import {
@@ -38,10 +26,10 @@ import {
   type ElekConfig,
 } from './elekConfig.js';
 import {
-  contractCollectionOf,
-  readSiteContract,
-  type SiteContract,
-} from './siteContract.js';
+  readEntriesPlan,
+  readTakenEntries,
+  type EntriesPlan,
+} from './siteContent.js';
 import { getCore, ensureProjectAvailable, logReadingProject } from './core.js';
 import { watchContent } from './watch.js';
 import { toPascalCase } from '../cli/util.js';
@@ -373,32 +361,6 @@ interface WatchedSources {
 }
 
 /**
- * What one sync of a collection reads: where the Entries come from, what the
- * schema and the types describe, and what the site reads them through.
- */
-interface EntriesPlan {
-  /**
-   * The Collection of the Project the Entries come from, undefined where a
-   * Mapping fills the Contract's Collection from nothing
-   */
-  source: CollectionFile | undefined;
-  /** Whether the collection holds the one Entry a site reads under `single` */
-  isSingleEntry: boolean;
-  /** The field definitions the schema and the types describe */
-  fieldDefinitions: FieldDefinition[];
-  /** The Components those field definitions name */
-  components: readonly Component[];
-  /** The languages every translatable Value is keyed by */
-  languages: ProjectLanguages;
-  /** The plural slug Astro names the collection and its `Entry` type after */
-  pluralSlug: string;
-  /** What the site reads through, absent where it reads a Project's own */
-  through: (SiteContract & { collection: CollectionFile }) | undefined;
-  /** Fingerprint of everything a reload cannot rebuild */
-  digest: string;
-}
-
-/**
  * Astro content loader for elek.io Collection Entries, which also supplies
  * Astro with the Collection's schema and its generated `Entry` type, built
  * from the content model once, when Astro loads the content config. A Single
@@ -451,131 +413,6 @@ export function elekEntriesLoader<const T extends ElekConfig>(
    * Collections, which has none.
    */
   let destinationId: string | undefined;
-
-  /**
-   * Everything one sync reads, which is the Collection, the Project's
-   * languages and the Components without a Destination, and the site's own
-   * Contract and the Mapping with one.
-   *
-   * Takes the resolved Collection id of a caller that resolved it already,
-   * which also keeps this from throwing `NotFound` on a Collection renamed
-   * since.
-   */
-  const readPlan = async (
-    core: ReturnType<typeof getCore>,
-    knownCollectionId?: string
-  ): Promise<EntriesPlan> => {
-    const project = await core.projects.read({ id: projectId });
-    const languages = project.settings.language.supported;
-    const site = await readSiteContract({ core, config: props.config, alias });
-
-    if (site !== undefined) {
-      const collection = contractCollectionOf(
-        site.contract,
-        props.collectionIdOrSlug
-      );
-      const mapped = site.destination.mapping.collections[collection.id];
-      // A Mapping naming a Collection the Project dropped fills nothing,
-      // which the check reports rather than failing to read here
-      const source =
-        mapped === undefined
-          ? undefined
-          : await core.collections
-              .read({ projectId, id: mapped.from.collectionId })
-              .catch((error: unknown) => {
-                if (error instanceof CoreError && error.type === 'NotFound') {
-                  return undefined;
-                }
-                throw error;
-              });
-      const fieldDefinitions = flattenFieldDefinitions(
-        collection.fieldDefinitions
-      );
-      holding = `Collection "${collection.slug.plural}" of the Contract "${site.contract.name}" of Project "${alias}"`;
-      return {
-        source,
-        isSingleEntry: collection.isSingleEntry,
-        fieldDefinitions,
-        components: site.contract.components,
-        languages,
-        pluralSlug: collection.slug.plural,
-        through: { ...site, collection },
-        digest: buildModelDigest(
-          fieldDefinitions,
-          languages,
-          site.contract.components,
-          { mapped, source }
-        ),
-      };
-    }
-
-    const resolvedId =
-      knownCollectionId ??
-      (await core.collections.resolveCollectionId({
-        projectId,
-        idOrSlug: props.collectionIdOrSlug,
-      }));
-    const collection = await core.collections.read({
-      projectId,
-      id: resolvedId,
-    });
-    const { list: components, unreadable } = await core.components.list({
-      projectId,
-      limit: 0,
-    });
-    refuseUnreadable(unreadable, `Components of Project "${alias}"`);
-    const fieldDefinitions = flattenFieldDefinitions(
-      collection.fieldDefinitions
-    );
-    return {
-      source: collection,
-      isSingleEntry: collection.isSingleEntry,
-      fieldDefinitions,
-      components,
-      languages,
-      pluralSlug: collection.slug.plural,
-      through: undefined,
-      digest: buildModelDigest(fieldDefinitions, languages, components),
-    };
-  };
-
-  /**
-   * Which Collections of the Contract take each Entry of the Project, read
-   * through Core's own calls and weighed by `entryTakers`, which Core's own
-   * check reads through as well. So the build and the check name the same
-   * Entries, and land a reference in the same Collection.
-   */
-  const readEntryTakers = async (
-    core: ReturnType<typeof getCore>,
-    through: NonNullable<EntriesPlan['through']>
-  ): Promise<Map<string, string[]>> => {
-    return entryTakers({
-      mapping: through.destination.mapping,
-      read: async (sourceId) => {
-        const collection = await core.collections
-          .read({ projectId, id: sourceId })
-          .catch((error: unknown) => {
-            if (error instanceof CoreError && error.type === 'NotFound') {
-              return undefined;
-            }
-            throw error;
-          });
-        if (collection === undefined) {
-          return null;
-        }
-        const { list, unreadable } = await core.entries.list({
-          projectId,
-          collectionId: sourceId,
-          limit: 0,
-        });
-        refuseUnreadable(
-          unreadable,
-          `Entries of Collection "${sourceId}" of Project "${alias}"`
-        );
-        return { collection, entries: list };
-      },
-    });
-  };
 
   /**
    * Throws `BadRequest` naming every Collection, required field and Entry the
@@ -697,7 +534,14 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     // the Collection again here would throw rather than warn
     let plan: EntriesPlan;
     try {
-      plan = await readPlan(core, knownCollectionId);
+      plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: props.collectionIdOrSlug,
+        ...(knownCollectionId === undefined ? {} : { knownCollectionId }),
+      });
+      holding = plan.holding;
     } catch (error) {
       // On a reload the Destination or the site's own Contract moved under
       // the schema and the types Astro built once, which needs a restart
@@ -717,52 +561,30 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     context.logger.info(`Loading elek.io Entries of ${holding}`);
 
     const source = plan.source;
-    const all =
-      source === undefined
-        ? { list: [], total: 0, unreadable: [] }
-        : await core.entries.list({
-            projectId,
-            collectionId: source.id,
-            limit: 0,
-          });
-    if (source !== undefined) {
-      refuseUnreadable(
-        all.unreadable,
-        `Entries of Collection "${source.id}" of Project "${alias}"`
-      );
-    }
-    const read = all.list;
-    if (all.total === 0) {
-      context.logger.warn('No Entries found');
-    } else {
-      context.logger.info(`Found ${all.total} Entries`);
-    }
-
     // The website takes what its Mapping's conditions let through, so the
     // rest is neither stored nor checked. A site reads a website's content,
     // not the Project's
-    const through = plan.through;
-    const where =
-      through === undefined
-        ? []
-        : (through.destination.mapping.collections[through.collection.id]?.from
-            .where ?? []);
-    const entries: Entry[] =
-      source === undefined || where.length === 0
-        ? read
-        : read.filter((entry) =>
-            takesEntry({ where, collection: source, entry })
-          );
-    if (entries.length < read.length) {
+    const { total, taken, takers } = await readTakenEntries({
+      core,
+      config: props.config,
+      alias,
+      plan,
+    });
+    if (total === 0) {
+      context.logger.warn('No Entries found');
+    } else {
+      context.logger.info(`Found ${total} Entries`);
+    }
+    if (taken.length < total) {
       context.logger.info(
-        `The website takes ${entries.length} of them, as its Mapping says`
+        `The website takes ${taken.length} of them, as its Mapping says`
       );
     }
 
     // Before anything is stored, so a site never goes live with half a
     // Collection the website cannot take
-    const takers =
-      through === undefined ? undefined : await readEntryTakers(core, through);
+    const through = plan.through;
+    const entries = taken.map(({ entry }) => entry);
     if (through !== undefined && takers !== undefined) {
       assertFits(through, source, entries, plan.languages, takers);
     }
@@ -777,26 +599,12 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       );
     }
     const seen = new Set<string>();
-    for (const entry of entries) {
+    for (const { entry, values: read } of taken) {
       const storeId = plan.isSingleEntry ? SINGLE_ENTRY_ID : entry.id;
       seen.add(storeId);
       // Read in the Contract's shape where the site names a Destination, so
       // the site's code never names the Project's own slugs
-      const values = transformEntryValues(
-        through === undefined || source === undefined
-          ? entry.values
-          : contractValuesOf({
-              contract: through.contract,
-              mapping: through.destination.mapping,
-              contractCollectionId: through.collection.id,
-              collection: source,
-              entry,
-              languages: plan.languages,
-              ...(takers === undefined ? {} : { entryTakers: takers }),
-            }),
-        componentsContext,
-        entry.id
-      );
+      const values = transformEntryValues(read, componentsContext, entry.id);
       const digest = context.generateDigest(values);
 
       // Skip re-validating Entries whose data has not changed.
@@ -824,7 +632,13 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     createSchema: async () => {
       const core = getCore();
       await ensureProjectAvailable(core, alias, projectId);
-      const plan = await readPlan(core);
+      const plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: props.collectionIdOrSlug,
+      });
+      holding = plan.holding;
 
       // Remembered so a reload can tell that the model moved on
       modelDigest = plan.digest;
