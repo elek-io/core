@@ -11,6 +11,7 @@ import core, {
   entryFileSchema,
   uuid,
   type Collection,
+  type MdAstValue,
 } from '../test/setup.js';
 import {
   assetFieldSlug,
@@ -635,6 +636,33 @@ describe('the Assets loader', function () {
     );
   }
 
+  /** A markdown Value whose one node references an Asset */
+  function bodyReferencing(assetId: string): MdAstValue {
+    return {
+      objectType: 'value',
+      valueType: 'mdast',
+      content: {
+        en: {
+          type: 'root',
+          children: [
+            {
+              type: 'paragraph',
+              children: [
+                {
+                  type: 'assetReference',
+                  assetId,
+                  alt: 'The image',
+                  title: null,
+                },
+              ],
+            },
+          ],
+        },
+        de: null,
+      },
+    };
+  }
+
   it('stops on an Asset it cannot read that nothing references', async function () {
     const { project, collection } = await referencingProject();
     const unreferenced = await createDocument(project.id);
@@ -1109,33 +1137,64 @@ describe('the Assets loader', function () {
 
   it('stops the build naming every Entry and field referencing an Asset the Project does not hold', async function () {
     const { project, collection, asset, entry } = await referencingProject();
-    // Only an edit outside Core leaves one, because a write and a sync both
-    // refuse it, so the Entry file is written by hand here
+    const second = await createEntry(project.id, collection.id, asset.id);
+    const markdown = await createMarkdownCollection(project.id);
+    const article = await core.entries.create({
+      projectId: project.id,
+      collectionId: markdown.id,
+      values: { ...titleValue(), body: bodyReferencing(asset.id) },
+    });
     const missing = uuid();
-    const entryPath = core.util.pathTo.entryFile(
-      project.id,
-      collection.id,
-      entry.id
-    );
-    const held = entryFileSchema.parse(await Fs.readJson(entryPath));
-    await Fs.outputJson(entryPath, {
-      ...held,
-      values: {
-        ...held.values,
-        [assetFieldSlug]: {
-          objectType: 'value',
-          valueType: 'reference',
-          content: {
-            en: [{ objectType: 'asset', id: missing }],
-            de: [{ objectType: 'asset', id: asset.id }],
-          },
+
+    /** Points one field of one Entry at the missing Asset, by hand */
+    async function pointAtMissing(
+      collectionId: string,
+      entryId: string,
+      values: Record<string, unknown>
+    ) {
+      const path = core.util.pathTo.entryFile(
+        project.id,
+        collectionId,
+        entryId
+      );
+      const held = entryFileSchema.parse(await Fs.readJson(path));
+      await Fs.outputJson(path, {
+        ...held,
+        values: { ...held.values, ...values },
+      });
+    }
+
+    // Only an edit outside Core leaves one in an Entry's own Value, because
+    // a write and a sync both refuse it, so each file is written by hand.
+    // The first Entry holds it in both languages of one field, which is one
+    // field to repair rather than two
+    await pointAtMissing(collection.id, entry.id, {
+      [assetFieldSlug]: {
+        objectType: 'value',
+        valueType: 'reference',
+        content: {
+          en: [{ objectType: 'asset', id: missing }],
+          de: [{ objectType: 'asset', id: missing }],
         },
       },
+    });
+    await pointAtMissing(collection.id, second.id, {
+      [assetFieldSlug]: {
+        objectType: 'value',
+        valueType: 'reference',
+        content: {
+          en: [{ objectType: 'asset', id: missing }],
+          de: [{ objectType: 'asset', id: asset.id }],
+        },
+      },
+    });
+    await pointAtMissing(markdown.id, article.id, {
+      body: bodyReferencing(missing),
     });
 
     const error = await loadAssets({
       projectId: project.id,
-      collections: [collection.id],
+      collections: [collection.id, markdown.id],
     }).then(
       () => null,
       (caught: unknown) => caught
@@ -1145,8 +1204,19 @@ describe('the Assets loader', function () {
     expect(error instanceof CoreError && error.type).toEqual('Conflict');
     const message = error instanceof CoreError ? error.message : '';
     expect(message).toContain(`"${missing}"`);
-    expect(message).toContain(`"${entry.id}"`);
-    expect(message).toContain(`"${assetFieldSlug}"`);
+    // Every Entry and field holding one, each named once, so the message is
+    // the list of what there is to repair
+    const holders = message
+      .split('\n')
+      .filter((line) => line.startsWith('- Asset '))
+      .toSorted();
+    expect(holders).toEqual(
+      [
+        `- Asset "${missing}", referenced by Entry "${entry.id}" in field "${assetFieldSlug}"`,
+        `- Asset "${missing}", referenced by Entry "${second.id}" in field "${assetFieldSlug}"`,
+        `- Asset "${missing}", referenced by Entry "${article.id}" in field "body"`,
+      ].toSorted()
+    );
   });
 
   it('refuses an imageDir outside the Astro project before it copies anything', async function () {
