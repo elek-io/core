@@ -177,7 +177,14 @@ const IMAGE_IMPORT_PREFIX = '__ASTRO_IMAGE_';
  */
 function toRelativePosix(from: string, path: string): string | null {
   const relative = Path.relative(from, path);
-  if (relative.startsWith('..') || Path.isAbsolute(relative)) {
+  // A step out of `from` is ".." on its own or in front of a separator. A
+  // directory named "..media" begins with the same two characters and is
+  // below `from` like any other
+  if (
+    relative === '..' ||
+    relative.startsWith(`..${Path.sep}`) ||
+    Path.isAbsolute(relative)
+  ) {
     return null;
   }
   return relative.split(Path.sep).join('/');

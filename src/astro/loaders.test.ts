@@ -1266,6 +1266,70 @@ describe('the Assets loader', function () {
     expect(await Fs.pathExists(Path.join(root, 'public'))).toBe(false);
   });
 
+  it('refuses an imageDir inside the public directory whose name begins with ..', async function () {
+    const { project, collection } = await referencingProject();
+    const root = tmpDirPath();
+    // A directory may be called that, and it is inside Astro's public
+    // directory like any other, so it publishes every image as it is
+    const imageDir = Path.join(root, 'public', '..media');
+
+    const error = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+      imageDir,
+    }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('BadRequest');
+    const message = error instanceof CoreError ? error.message : '';
+    expect(message).toContain('imageDir');
+    expect(message).toContain(imageDir);
+    expect(await Fs.pathExists(imageDir)).toBe(false);
+  });
+
+  it('saves into a publicDir whose name begins with .., which is inside', async function () {
+    const { project, collection } = await referencingProject();
+    const markdown = await createMarkdownCollection(project.id);
+    const document = await createDocument(project.id);
+    await core.entries.create({
+      projectId: project.id,
+      collectionId: markdown.id,
+      values: { ...titleValue(), body: bodyReferencing(document.id) },
+    });
+    const root = tmpDirPath();
+    const publicDir = Path.join(root, 'public', '..downloads');
+
+    const { lines } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id, markdown.id],
+      root,
+      publicDir,
+    });
+
+    expect(lines.filter((line) => line.level === 'warn')).toEqual([]);
+    expect(
+      await Fs.pathExists(
+        Path.join(publicDir, `${document.id}.${document.extension}`)
+      )
+    ).toBe(true);
+    // Below the root like any other directory, so what a build wrote there
+    // is recorded and a later build can remove it again
+    expect(
+      await Fs.readJson(
+        Path.join(root, 'src', 'elek', 'website', 'copied-assets.json')
+      )
+    ).toMatchObject({
+      files: {
+        folder: 'public/..downloads',
+        names: [`${document.id}.${document.extension}`],
+      },
+    });
+  });
+
   it('refuses a publicDir outside Astro own public directory, naming both settings at once', async function () {
     const { project, collection } = await referencingProject();
     const root = tmpDirPath();
