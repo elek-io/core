@@ -12,7 +12,7 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `BadRequest` | 400 | Invalid input, bad UUID, unsupported file type |
 | `Unauthorized` | 401 | No user configured, or the remote refused the credentials |
 | `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take |
-| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, an object a site's build, an export or a Release needs that cannot be read |
+| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, an object a site's build, an export or a Release needs that cannot be read, or an Asset a site's content references that the Project does not hold |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
 | `VersionSkew` | 422 | Content written by a newer Core than installed |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |

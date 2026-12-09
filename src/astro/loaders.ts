@@ -197,15 +197,13 @@ interface WatchedSources {
 
 /**
  * Astro content loader for elek.io Assets, which copies the binary of every
- * Asset the content this site reads references into the Astro project as it
- * loads: an image below `imageDir` so `astro:assets` processes it, every
- * other file below `publicDir` so Astro serves it. An Asset nothing the site
- * reads references is neither copied nor stored, and a file an earlier build
- * copied and this one does not is removed.
- *
- * Refuses an `imageDir` or `publicDir` Astro cannot use before copying
- * anything, and an Asset it cannot read or a reference to one the Project
- * does not hold with `PreconditionFailed`.
+ * Asset the content this site reads references into the Astro project: an
+ * image below `imageDir` so `astro:assets` processes it, every other file
+ * below `publicDir` so Astro serves it. An Asset nothing it reads references
+ * is neither copied nor stored, and a file an earlier build copied and this
+ * one does not is removed. Refuses an `imageDir` or `publicDir` Astro cannot
+ * use before copying anything, and a reference to an Asset the Project does
+ * not hold.
  *
  * @see ../../docs/usage.md
  */
