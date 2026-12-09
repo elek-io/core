@@ -296,7 +296,7 @@ Without the split, a Project holding both photos and PDFs would have to choose w
 Both paths resolve against `context.config.root` (a `URL`, so it goes through `fileURLToPath`), not against `process.cwd()`:
 
 - In a normal `astro build` the two are the same, but they diverge when the build is started from elsewhere, and the root is the only one the consumer wrote down.
-- A setting that lands outside the root, or outside the public directory, refuses the build before anything is copied, naming each one. Both outcomes are worse than a failure: an `imageDir` outside the root is not processed, and one inside Astro's `publicDir` publishes the original of every image beside the processed copy, measured on astro 7.4.13.
+- A setting that lands outside the root, or outside the public directory, refuses the build before anything is copied, naming each one. Both outcomes are worse than a failure: an `imageDir` outside the root is not processed, and one inside Astro's `publicDir` publishes the original of every image beside the processed copy, because Astro copies its `publicDir` into the output as it is.
 
 Writing into `src/` during `astro dev` was checked for a watcher loop, since a write under `src/` is exactly what vite watches. It settles:
 

@@ -75,6 +75,7 @@ const siteHeadline = textField('headline', true, 200);
 const siteStandfirst = textField('standfirst', false);
 const siteStatus = textField('status', false);
 const sitePhoto = assetField('photo');
+const siteInternal = assetField('internal');
 
 /**
  * Own test file on purpose, every sync() spins up a full Astro
@@ -87,6 +88,7 @@ describe('a site built on its Contract through astro sync', function () {
   let siteProjectId = '';
   let taken: Asset;
   let dropped: Asset;
+  let unmapped: Asset;
   const destroy: Array<() => Promise<void>> = [];
 
   /** A non-image Asset, the kind a build publishes as it is */
@@ -137,10 +139,11 @@ describe('a site built on its Contract through astro sync', function () {
       siteProjectId,
       'article',
       'articles',
-      [siteHeadline, siteStandfirst, siteStatus, sitePhoto]
+      [siteHeadline, siteStandfirst, siteStatus, sitePhoto, siteInternal]
     );
     taken = await createDocument('A brochure the website shows');
     dropped = await createDocument('A price list the website does not show');
+    unmapped = await createDocument('A file only an unmapped field points at');
     await core.entries.create({
       projectId: siteProjectId,
       collectionId: siteArticles.id,
@@ -149,6 +152,8 @@ describe('a site built on its Contract through astro sync', function () {
         standfirst: text('Fast'),
         status: text('for-sale'),
         photo: assetValue(taken),
+        // A field the Contract does not name, so the site never reads it
+        internal: assetValue(unmapped),
       },
     });
     // An Entry the website's own conditions leave out, so the site reads
@@ -161,6 +166,7 @@ describe('a site built on its Contract through astro sync', function () {
         standfirst: text('Sold'),
         status: text('sold'),
         photo: assetValue(dropped),
+        internal: assetValue(unmapped),
       },
     });
 
@@ -328,6 +334,9 @@ export const collections = {
     // The Entry pointing at it is one the website's conditions leave out,
     // so nothing the site reads references it
     expect(await Fs.pathExists(publicPathOf(dropped))).toBe(false);
+    // Its Value is one the Mapping fills nothing of the Contract with, so
+    // the site reads no reference to it either
+    expect(await Fs.pathExists(publicPathOf(unmapped))).toBe(false);
   });
 
   it('fails the build naming the Entry the Contract refuses', async function () {
@@ -341,6 +350,7 @@ export const collections = {
         // Contract at all
         status: text('for-sale'),
         photo: assetValue(taken),
+        internal: assetValue(unmapped),
       },
     });
     const root = await writeAstroProject();

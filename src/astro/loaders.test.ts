@@ -1160,6 +1160,30 @@ describe('the Assets loader', function () {
     expect(message).toContain(Path.join(root, 'public'));
   });
 
+  it('refuses the default publicDir on a site that renamed Astro own public directory', async function () {
+    const { project, collection } = await referencingProject();
+    const root = tmpDirPath();
+
+    const error = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+      // A site is free to call it something else, and then the default
+      // publicDir of the Assets is served by nothing
+      astroPublicDir: Path.join(root, 'static'),
+    }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('BadRequest');
+    expect(error instanceof CoreError && error.message).toContain('publicDir');
+    expect(error instanceof CoreError && error.message).toContain(
+      Path.join(root, 'static')
+    );
+  });
+
   it('keeps publishing what an earlier build wrote where Astro public directory lies outside the project', async function () {
     const { project, collection, asset } = await referencingProject();
     const markdown = await createMarkdownCollection(project.id);
