@@ -558,6 +558,8 @@ A Project aliased `website` with a `products` and a `blog-posts` Collection prod
 
 Called like that, with no second argument, it derives **everything** and says so in a warning. That is the shape to start with, before you know what a Project holds. Replace it with a selection before you ship, see [Choosing what to derive](#choosing-what-to-derive).
 
+A Project that holds no Collection yet fails instead, because its Assets collection would copy nothing: there is no content to reference an Asset. Add the Collection the site reads to the Project first, in elek.io Desktop.
+
 Nothing discovers `elek.config.ts` automatically, the filename is a convention and the imports are what connect the three files. Put it wherever you like as long as both sides can import it.
 
 ### What an Entry looks like

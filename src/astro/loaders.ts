@@ -214,14 +214,15 @@ export function elekAssetsLoader<const T extends ElekConfig>(
   const alias = props.project;
   const { id: projectId } = readDeclaration(props.config, alias);
   // Copying what nothing references is copying nothing, which no setting
-  // should do without saying so. A config built by hand reaches this with
-  // no list at all, which says the same thing
+  // should do without saying so. A config built by hand reaches this with no
+  // list at all, and elekCollections(config) on a Project that holds no
+  // Collection with an empty one, so the message names a way out for each
   if (
     Array.isArray(props.collections) === false ||
     props.collections.length === 0
   ) {
     throw CoreError.badRequest(
-      `The Assets of Project "${alias}" name no Collection, so no Asset would be copied. Name every Collection the site reads, in the "collections" of elekCollections() or of the loader, or leave the Assets of "${alias}" out.`
+      `The Assets of Project "${alias}" name no Collection, so no Asset would be copied. Name every Collection the site reads, in the "collections" of elekCollections() or of the loader, or leave the Assets of "${alias}" out. A Project that holds no Collection has none to name, so add the Collection the site reads to the Project first.`
     );
   }
 

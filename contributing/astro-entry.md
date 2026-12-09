@@ -146,7 +146,7 @@ These cases throw, all for one reason: each would otherwise produce exactly what
 - **A selection deriving nothing at all**, which `elekCollections(config, {})` does.
 - **A derived Collection that can reference Assets while that Project's Assets are left out.** Following such a reference is `getEntry('<alias>Assets', ref.id)`, which without the collection fails while a page renders, far from the config that caused it.
   - The check reads field definitions only, never Entries, so it needs no ordering between loaders. A reference field, or a markdown field with `assetReferences` enabled, is enough to know.
-- **A Project named under `assets` whose Collections are none.** Its Assets collection copies what those Collections reference, so it would copy nothing. `elekAssetsLoader` throws that one where it is declared, which is also what a loader declared by hand with an empty list meets.
+- **A Project named under `assets` whose Collections are none.** Its Assets collection copies what those Collections reference, so it would copy nothing. `elekAssetsLoader` throws that one where it is declared, which is also what a loader declared by hand with an empty list meets, and what the bare `elekCollections(config)` meets on a Project that holds no Collection. Its message names a way out for each of the three, the last one being to add the Collection the site reads to the Project.
 
 The third check is the one that used to stand in for "copy only the Assets that are referenced", which the loader now does itself. It stays, because a reference the site cannot follow is a different failure from an Asset nobody copied.
 

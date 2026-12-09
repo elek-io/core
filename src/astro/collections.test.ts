@@ -211,9 +211,17 @@ describe('elekCollections', function () {
         projects: { website: { id: empty.id } },
       });
 
-      await expect(elekCollections(config)).rejects.toThrow(
-        /name no Collection/
+      const error = await elekCollections(config).then(
+        () => null,
+        (caught: unknown) => caught
       );
+
+      expect(error).toBeInstanceOf(CoreError);
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain('name no Collection');
+      // The bare call has no options to name a Collection in and nothing in
+      // the Project to name, so the message names the way out it does have
+      expect(message).toContain('add the Collection the site reads');
     } finally {
       await empty.destroy();
     }
