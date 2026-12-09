@@ -79,15 +79,16 @@ const elekProjectDeclarationSchema = z
     ref: contentRefSchema.optional(),
     destination: z.string().trim().min(1).optional(),
   })
-  // A ref says what to fetch from the remote, so without one nothing
-  // reads it and the site would build whatever the data directory
-  // happens to hold, which is the opposite of what the ref asks for
+  // Only elek() reads the ref, and it provisions from the remoteUrl, so
+  // a ref beside no remoteUrl is read by nothing while the site builds
+  // whatever the data directory happens to hold
   .superRefine((declaration, context) => {
     if (declaration.ref !== undefined && declaration.remoteUrl === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['ref'],
-        message: `A ref is what elek() provisions from the remote, so add a remoteUrl to this Project, or drop the ref and let the loaders read the copy in the data directory`,
+        message:
+          'A ref is what elek() provisions from the remote, so add a remoteUrl to this Project, or drop the ref and let the loaders read the copy in the data directory',
       });
     }
   });
