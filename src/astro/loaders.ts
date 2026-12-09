@@ -5,6 +5,7 @@ import Path from 'node:path';
 import Url from 'node:url';
 import Fs from 'fs-extra';
 import { assetSchema, CoreError } from '../index.node.js';
+import type { Asset } from '../schema/assetSchema.js';
 import type { CollectionFile } from '../schema/collectionSchema.js';
 import { makeComponentsContext } from '../schema/componentSchema.js';
 import type { Entry } from '../schema/entrySchema.js';
@@ -15,6 +16,7 @@ import {
   mappingIssuesOf,
 } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
+import { collectReferencesInValue } from '../util/valueReferences.js';
 import {
   buildEntryValuesSchema,
   buildEntryValuesTypeString,
@@ -26,10 +28,20 @@ import {
   type ElekConfig,
 } from './elekConfig.js';
 import {
+  copiedAssetsPath,
+  readCopiedAssets,
+  staleFilesOf,
+  writeCopiedAssets,
+  type CopiedAssets,
+} from './copiedAssets.js';
+import {
+  readCollectionsOf,
   readEntriesPlan,
   readTakenEntries,
+  selectCollections,
   type EntriesPlan,
 } from './siteContent.js';
+import { readSiteContract } from './siteContract.js';
 import { getCore, ensureProjectAvailable, logReadingProject } from './core.js';
 import { watchContent } from './watch.js';
 import { toPascalCase } from '../cli/util.js';
@@ -41,9 +53,17 @@ export interface ElekAssetsLoaderProps<T extends ElekConfig> {
   /** Alias of the Project in config.projects */
   project: keyof T['projects'] & string;
   /**
+   * The Collections this site reads, by plural slug or id, the Contract's
+   * own where the Project is declared with a `destination`. Only the Assets
+   * their Entries reference are copied into the site, so a Collection left
+   * out publishes nothing of its own. A name matching none throws
+   * `NotFound`, and an empty list `BadRequest` where the loader is declared.
+   */
+  collections: string[];
+  /**
    * Where the binaries of image Assets are saved, so Astro can process
-   * them. Has to be inside the Astro project. A relative path resolves
-   * against the Astro project root.
+   * them. Has to be inside the Astro project and outside Astro's own
+   * `publicDir`. A relative path resolves against the Astro project root.
    *
    * @default 'src/elek/<alias>/images'
    */
@@ -164,14 +184,28 @@ function toRelativePosix(from: string, path: string): string | null {
 }
 
 /**
- * Astro content loader for elek.io Assets, which also writes their binaries
- * into the Astro project as it loads: images below `imageDir` so
- * `astro:assets` processes them, everything else below `publicDir` so Astro
- * serves it. Both default to a directory named after the Project's alias.
+ * What a reload follows while `astro dev` runs: the Collection of the Project
+ * the Entries come from, and the Destination whose Mapping decides which
+ * Value fills which field of the Contract. The Collection is undefined where
+ * nothing fills the collection, the Destination for a site that reads a
+ * Project's own Collections.
+ */
+interface WatchedSources {
+  collectionId: string | undefined;
+  destinationId: string | undefined;
+}
+
+/**
+ * Astro content loader for elek.io Assets, which copies the binary of every
+ * Asset the content this site reads references into the Astro project as it
+ * loads: an image below `imageDir` so `astro:assets` processes it, every
+ * other file below `publicDir` so Astro serves it. An Asset nothing the site
+ * reads references is neither copied nor stored, and a file an earlier build
+ * copied and this one does not is removed.
  *
- * An Asset landing outside those directories is still stored, with `src` or
- * `href` null and a warning, rather than failing the build. An Asset that
- * cannot be read stops it with `PreconditionFailed`.
+ * Refuses an `imageDir` or `publicDir` Astro cannot use before copying
+ * anything, and an Asset it cannot read or a reference to one the Project
+ * does not hold with `PreconditionFailed`.
  *
  * @see ../../docs/usage.md
  */
@@ -181,18 +215,84 @@ export function elekAssetsLoader<const T extends ElekConfig>(
   assertElekConfig(props.config);
   const alias = props.project;
   const { id: projectId } = readDeclaration(props.config, alias);
+  // Copying what nothing references is copying nothing, which no setting
+  // should do without saying so
+  if (props.collections.length === 0) {
+    throw CoreError.badRequest(
+      `The Assets of Project "${alias}" name no Collection, so no Asset would be copied. Name every Collection the site reads, in the "collections" of elekCollections() or of the loader, or leave the Assets of "${alias}" out.`
+    );
+  }
 
   /**
-   * Reads every Asset of the Project into the store, saving the
-   * binaries. Runs on load and again on every change in dev.
+   * Which Assets the Entries this site reads reference, by the Asset's id and
+   * with every Entry and field holding one. Read through Core itself, because
+   * Astro decides the order of the loaders, and through the calls the Entries
+   * loader reads through, so the two agree on what the site holds.
    */
-  const syncAssets = async (context: LoaderContext): Promise<void> => {
-    const core = getCore();
-    await ensureProjectAvailable(core, alias, projectId);
-    await logReadingProject(core, projectId, (message) =>
-      context.logger.info(message)
-    );
+  const readReferences = async (
+    core: ReturnType<typeof getCore>
+  ): Promise<{
+    references: Map<string, AssetReference[]>;
+    watched: WatchedSources[];
+  }> => {
+    const site = await readSiteContract({ core, config: props.config, alias });
+    const holder =
+      site === undefined
+        ? `Project "${alias}"`
+        : `the Contract "${site.contract.name}" of Project "${alias}"`;
+    const held =
+      site === undefined
+        ? await readCollectionsOf(core, projectId, alias)
+        : site.contract.collections;
+    const references = new Map<string, AssetReference[]>();
+    const watched: WatchedSources[] = [];
 
+    for (const collection of selectCollections(
+      held,
+      props.collections,
+      holder
+    )) {
+      const plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: collection.id,
+      });
+      const { taken } = await readTakenEntries({
+        core,
+        config: props.config,
+        alias,
+        plan,
+      });
+      watched.push({
+        collectionId: plan.source?.id,
+        destinationId: plan.through?.destination.id,
+      });
+      for (const { entry, values } of taken) {
+        for (const [fieldSlug, value] of Object.entries(values)) {
+          for (const found of collectReferencesInValue(value, fieldSlug, [])) {
+            if (found.refKind !== 'asset') {
+              continue;
+            }
+            addReference(references, found.id, {
+              entryId: entry.id,
+              fieldSlug: found.fieldSlug,
+            });
+          }
+        }
+      }
+    }
+    return { references, watched };
+  };
+
+  /**
+   * Copies the referenced Assets into the store and onto disk, removes what
+   * an earlier build copied and this one does not, and says which files it
+   * made public. Runs on load and again on every change in dev.
+   */
+  const syncAssets = async (
+    context: LoaderContext
+  ): Promise<WatchedSources[]> => {
     // Relative paths belong to the Astro project, not to whatever
     // directory the build was started from
     const root = Url.fileURLToPath(context.config.root);
@@ -205,9 +305,26 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       root,
       props.publicDir ?? defaultPublicDir(alias)
     );
+    // Before anything is read, listed or copied, because a folder Astro
+    // cannot use publishes every image or serves nothing at all
+    assertDirsUsable({ alias, root, astroPublicDir, imageDir, publicDir });
+
+    const core = getCore();
+    await ensureProjectAvailable(core, alias, projectId);
+    await logReadingProject(core, projectId, (message) =>
+      context.logger.info(message)
+    );
     context.logger.info(
       `Loading elek.io Assets of Project "${alias}", saving images to "${imageDir}" and every other file to "${publicDir}"`
     );
+
+    const recordPath = copiedAssetsPath(root, alias);
+    const recorded = await readCopiedAssets({
+      path: recordPath,
+      alias,
+      imageDir,
+      publicDir,
+    });
 
     const {
       list: assets,
@@ -224,11 +341,19 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       context.logger.info(`Found ${total} Assets`);
     }
 
-    const seen = new Set<string>();
-    for (const asset of assets) {
-      seen.add(asset.id);
+    const { references, watched } = await readReferences(core);
+    assertEveryReferenceHeld(alias, assets, references);
+    const copied = assets.filter((asset) => references.has(asset.id));
+    context.logger.info(
+      `The content this site reads references ${copied.length} of them, and those are the ones copied into the site`
+    );
+
+    const names: Record<CopiedKind, string[]> = { images: [], files: [] };
+    const addresses: string[] = [];
+    for (const asset of copied) {
       const isImage = hasImageExtension(asset.extension);
       const fileName = `${asset.id}.${asset.extension}`;
+      names[isImage ? 'images' : 'files'].push(fileName);
       const absoluteAssetFilePath = Path.join(
         isImage ? imageDir : publicDir,
         fileName
@@ -238,16 +363,12 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       // serves a public file at its path below the public directory
       const filePath = toRelativePosix(root, absoluteAssetFilePath);
       const publicPath = toRelativePosix(astroPublicDir, absoluteAssetFilePath);
-
-      if (isImage && filePath === null) {
-        context.logger.warn(
-          `Asset "${asset.id}" is saved outside the Astro project, so it cannot be processed as an image. Point imageDir inside the project to optimize it.`
-        );
-      }
-      if (!isImage && publicPath === null) {
-        context.logger.warn(
-          `Asset "${asset.id}" is saved outside Astro's public directory, so it is not served. Point publicDir inside it to link this Asset.`
-        );
+      const href =
+        isImage || publicPath === null
+          ? null
+          : Path.posix.join(context.config.base, publicPath);
+      if (href !== null) {
+        addresses.push(href);
       }
 
       const data = {
@@ -257,10 +378,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
           isImage && filePath !== null
             ? `${IMAGE_IMPORT_PREFIX}./${fileName}`
             : null,
-        href:
-          !isImage && publicPath !== null
-            ? Path.posix.join(context.config.base, publicPath)
-            : null,
+        href,
       };
       const digest = context.generateDigest(data);
 
@@ -291,12 +409,55 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       });
     }
 
-    // Remove store entries for Assets that no longer exist in the Project.
-    for (const id of context.store.keys()) {
-      if (!seen.has(id)) context.store.delete(id);
+    // Anybody can read a file below the public directory, whether a page
+    // links it or not, so a build says which ones it put there
+    if (addresses.length === 0) {
+      context.logger.info(`No file of Project "${alias}" is public`);
+    } else {
+      context.logger.info(
+        `These files of Project "${alias}" are public, so anyone who knows the address can download them and a search engine can index them: "${addresses.join('", "')}"`
+      );
     }
 
+    // Remove store entries for Assets the site does not read any more.
+    const kept = new Set(copied.map(({ id }) => id));
+    for (const id of context.store.keys()) {
+      if (!kept.has(id)) context.store.delete(id);
+    }
+
+    const wrote = {
+      ...recordOfFolder({
+        root,
+        kind: 'images',
+        folder: imageDir,
+        names: names.images,
+        onOutside: (message) => context.logger.warn(message),
+        alias,
+      }),
+      ...recordOfFolder({
+        root,
+        kind: 'files',
+        folder: publicDir,
+        names: names.files,
+        onOutside: (message) => context.logger.warn(message),
+        alias,
+      }),
+    };
+    const stale = staleFilesOf({ root, recorded, wrote });
+    for (const path of stale) {
+      await Fs.remove(path);
+    }
+    if (stale.length > 0) {
+      context.logger.info(
+        `Removed what an earlier build copied and this one does not: "${stale
+          .map((path) => toRelativePosix(root, path) ?? path)
+          .join('", "')}"`
+      );
+    }
+    await writeCopiedAssets({ path: recordPath, recorded, wrote });
+
     context.logger.info('Finished loading Assets');
+    return watched;
   };
 
   return {
@@ -328,16 +489,22 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       });
     },
     load: async (context) => {
-      await syncAssets(context);
+      const watched = await syncAssets(context);
 
-      // In dev the Desktop app keeps editing the Project, so reload
-      // when its Assets change instead of waiting for a restart
+      // In dev the Desktop app keeps editing the Project, so reload when its
+      // Assets change, and when an Entry or a Mapping deciding which of them
+      // the site references changes, instead of waiting for a restart
       if (context.watcher) {
         const core = getCore();
         watchContent({
           watcher: context.watcher,
-          paths: [core.util.pathTo.assets(projectId)],
-          onChange: () => syncAssets(context),
+          paths: [
+            core.util.pathTo.assets(projectId),
+            ...watchedPathsOf(core, projectId, watched),
+          ],
+          onChange: async () => {
+            await syncAssets(context);
+          },
           onError: (error) =>
             context.logger.error(
               `Reloading the Assets of Project "${alias}" failed: ${String(error)}`
@@ -346,18 +513,6 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       }
     },
   };
-}
-
-/**
- * What a reload follows while `astro dev` runs: the Collection of the Project
- * the Entries come from, and the Destination whose Mapping decides which
- * Value fills which field of the Contract. The Collection is undefined where
- * nothing fills the collection, the Destination for a site that reads a
- * Project's own Collections.
- */
-interface WatchedSources {
-  collectionId: string | undefined;
-  destinationId: string | undefined;
 }
 
 /**
@@ -708,4 +863,140 @@ function entryIdsOf(entries: readonly Entry[]): string {
   return quoted.length === 0
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/** One Entry and field of it holding a reference to an Asset */
+interface AssetReference {
+  entryId: string;
+  fieldSlug: string;
+}
+
+/** The two kinds of binary a build writes, each into its own folder */
+type CopiedKind = 'images' | 'files';
+
+/**
+ * Notes one Entry and field referencing an Asset, which two languages of one
+ * field hold twice and the build names once.
+ */
+function addReference(
+  references: Map<string, AssetReference[]>,
+  assetId: string,
+  holder: AssetReference
+): void {
+  const holders = references.get(assetId) ?? [];
+  const isKnown = holders.some(
+    (other) =>
+      other.entryId === holder.entryId && other.fieldSlug === holder.fieldSlug
+  );
+  if (isKnown === false) {
+    holders.push(holder);
+  }
+  references.set(assetId, holders);
+}
+
+/**
+ * Throws `BadRequest` naming every folder setting Astro cannot use, before a
+ * build reads or copies anything. An `imageDir` outside the project is not
+ * processed, one inside Astro's `publicDir` publishes every image unprocessed
+ * beside its processed copy, and a `publicDir` outside Astro's serves nothing.
+ */
+function assertDirsUsable(props: {
+  alias: string;
+  root: string;
+  astroPublicDir: string;
+  imageDir: string;
+  publicDir: string;
+}): void {
+  const refused: string[] = [];
+  if (toRelativePosix(props.root, props.imageDir) === null) {
+    refused.push(
+      `- imageDir "${props.imageDir}" lies outside the Astro project "${props.root}", so Astro cannot process an image saved there. Point it inside the project.`
+    );
+  } else if (toRelativePosix(props.astroPublicDir, props.imageDir) !== null) {
+    refused.push(
+      `- imageDir "${props.imageDir}" lies inside Astro's public directory "${props.astroPublicDir}", which is published as it is, so every image would be public unprocessed beside its processed copy. Point it outside.`
+    );
+  }
+  if (toRelativePosix(props.astroPublicDir, props.publicDir) === null) {
+    refused.push(
+      `- publicDir "${props.publicDir}" lies outside Astro's public directory "${props.astroPublicDir}", which is what serves a file, so nothing saved there would be served. Point it inside.`
+    );
+  }
+  if (refused.length === 0) {
+    return;
+  }
+  throw CoreError.badRequest(
+    `The Assets of Project "${props.alias}" cannot be saved where they are pointed:\n${refused.join('\n')}`
+  );
+}
+
+/**
+ * Throws `PreconditionFailed` naming every Entry and field that references an
+ * Asset the Project does not hold, rather than building a site linking a file
+ * that is not there. Only an edit outside Core leaves one, because a write
+ * and a sync both refuse it.
+ */
+function assertEveryReferenceHeld(
+  alias: string,
+  assets: readonly Asset[],
+  references: ReadonlyMap<string, readonly AssetReference[]>
+): void {
+  const held = new Set(assets.map(({ id }) => id));
+  const missing = [...references].filter(([id]) => held.has(id) === false);
+  if (missing.length === 0) {
+    return;
+  }
+  const named = missing.flatMap(([id, holders]) =>
+    holders.map(
+      (holder) =>
+        `- Asset "${id}", referenced by Entry "${holder.entryId}" in field "${holder.fieldSlug}"`
+    )
+  );
+  throw CoreError.preconditionFailed(
+    `Project "${alias}" does not hold every Asset the content this site reads references:\n${named.join('\n')}\nRestore each Asset, or remove the reference to it, then build again.`
+  );
+}
+
+/**
+ * What this build wrote into one folder, for the record, and nothing for a
+ * folder it cannot express below the root.
+ *
+ * @see ../../contributing/astro-entry.md
+ */
+function recordOfFolder(props: {
+  root: string;
+  kind: CopiedKind;
+  folder: string;
+  names: string[];
+  alias: string;
+  onOutside: (message: string) => void;
+}): CopiedAssets {
+  const folder = toRelativePosix(props.root, props.folder);
+  if (folder === null) {
+    const setting = props.kind === 'images' ? 'imageDir' : 'publicDir';
+    props.onOutside(
+      `The ${setting} of the Assets of Project "${props.alias}" is "${props.folder}", outside the Astro project "${props.root}", which only Astro's own publicDir lying outside the project leads to. So this build keeps publishing what an earlier build copied there and removes nothing. Point Astro's publicDir inside the project to have them removed again.`
+    );
+    return {};
+  }
+  const copied = { folder, names: props.names.toSorted() };
+  return props.kind === 'images' ? { images: copied } : { files: copied };
+}
+
+/** The Collection and Destination folders a reload in dev follows */
+function watchedPathsOf(
+  core: ReturnType<typeof getCore>,
+  projectId: string,
+  watched: readonly WatchedSources[]
+): string[] {
+  const paths = new Set<string>();
+  for (const one of watched) {
+    if (one.collectionId !== undefined) {
+      paths.add(core.util.pathTo.entries(projectId, one.collectionId));
+    }
+    if (one.destinationId !== undefined) {
+      paths.add(core.util.pathTo.destination(projectId, one.destinationId));
+    }
+  }
+  return [...paths];
 }

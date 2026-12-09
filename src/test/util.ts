@@ -175,6 +175,9 @@ const slugs = {
 /** The slug of the one-line text field `titleFieldDefinition` declares. */
 export const titleFieldSlug = 'title';
 
+/** The slug of the Asset reference field `createCollection` declares. */
+export const assetFieldSlug = slugs.assetReferenceFieldDefinition;
+
 /**
  * A text field definition that can title an Entry, for a Collection whose
  * other fields cannot. Pass its id as `entryTitleFieldDefinitionId`, and the

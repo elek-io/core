@@ -1,6 +1,5 @@
 import { defineCollection } from 'astro/content/config';
 import { CoreError } from '../util/shared.js';
-import { refuseUnreadable } from '../util/unreadable.js';
 import { toPascalCase } from '../cli/util.js';
 import {
   flattenFieldDefinitions,
@@ -10,7 +9,7 @@ import type { CollectionFile } from '../schema/collectionSchema.js';
 import { mappingIssuesOf } from '../util/destinationCheck.js';
 import { assertElekConfig, type ElekConfig } from './elekConfig.js';
 import { elekAssetsLoader, elekEntriesLoader } from './loaders.js';
-import { selectCollections } from './siteContent.js';
+import { readCollectionsOf, selectCollections } from './siteContent.js';
 import { getCore, ensureProjectAvailable } from './core.js';
 import { readSiteContract, type SiteContract } from './siteContract.js';
 
@@ -21,10 +20,9 @@ type ElekCollection = ReturnType<typeof defineCollection>;
  * images, `publicDir` every other file, and `true` takes both defaults.
  *
  * A relative path resolves against the Astro project root. `imageDir` has to
- * stay inside the project for `astro:assets` to process an image, and
- * `publicDir` inside Astro's own `publicDir` for the file to be served. An
- * Asset landing outside either is still saved and stored, with `src` or `href`
- * null and a warning, rather than failing the build.
+ * stay inside the project and outside Astro's own `publicDir`, and
+ * `publicDir` inside Astro's own `publicDir`. A folder Astro cannot use
+ * refuses the build before an Asset is copied, naming the setting.
  */
 export type ElekAssetsOption = true | { imageDir?: string; publicDir?: string };
 
@@ -33,9 +31,9 @@ export interface ElekCollectionsOptions<T extends ElekConfig> {
    * Which Projects contribute their Assets collection, `true` for the
    * default directories or an object to say where the binaries go.
    *
-   * Left out, no Project does. An Assets collection copies every
-   * binary of its Project into the site on each sync, so it is the
-   * expensive one to derive without needing it.
+   * Left out, no Project does. An Assets collection copies the binary of
+   * every Asset the Collections of `collections` reference into the site, so
+   * an alias named here whose Collections are not refuses the build.
    */
   assets?: { [Alias in keyof T['projects'] & string]?: ElekAssetsOption };
   /**
@@ -276,6 +274,9 @@ export async function elekCollections<const T extends ElekConfig>(
           loader: elekAssetsLoader({
             config: declared,
             project: alias,
+            // The Collections this site reads, so only the Assets their
+            // Entries reference are copied into it
+            collections: selected.map((collection) => collection.id),
             ...(dirs.imageDir ? { imageDir: dirs.imageDir } : {}),
             ...(dirs.publicDir ? { publicDir: dirs.publicDir } : {}),
           }),
@@ -303,22 +304,4 @@ export async function elekCollections<const T extends ElekConfig>(
   }
 
   return collections;
-}
-
-/**
- * Every Collection of a Project declared without a Destination, refusing
- * while one cannot be read, because a derived collection would go missing
- * from the site without a word.
- */
-async function readCollectionsOf(
-  core: ReturnType<typeof getCore>,
-  projectId: string,
-  alias: string
-): Promise<CollectionFile[]> {
-  const { list, unreadable } = await core.collections.list({
-    projectId,
-    limit: 0,
-  });
-  refuseUnreadable(unreadable, `Collections of Project "${alias}"`);
-  return list;
 }

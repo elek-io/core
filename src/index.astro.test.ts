@@ -222,7 +222,12 @@ export const collections = {
     const config: ElekConfig = { projects: { website: { id: 'not-a-uuid' } } };
 
     expect(() =>
-      elekAssetsLoader({ config, project: 'website', imageDir: '.' })
+      elekAssetsLoader({
+        config,
+        project: 'website',
+        collections: ['posts'],
+        imageDir: '.',
+      })
     ).toThrow(/invalid/i);
   });
 

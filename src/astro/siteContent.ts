@@ -216,6 +216,24 @@ export async function readTakenEntries(props: {
 }
 
 /**
+ * Every Collection of a Project declared without a Destination, refusing
+ * while one cannot be read, because a Collection a site reads would go
+ * missing from it without a word.
+ */
+export async function readCollectionsOf(
+  core: ReturnType<typeof getCore>,
+  projectId: string,
+  alias: string
+): Promise<CollectionFile[]> {
+  const { list, unreadable } = await core.collections.list({
+    projectId,
+    limit: 0,
+  });
+  refuseUnreadable(unreadable, `Collections of Project "${alias}"`);
+  return list;
+}
+
+/**
  * Narrows the Collections to the selection, matching each name against the
  * plural slug and the id, the same two a loader's `collectionIdOrSlug`
  * accepts.

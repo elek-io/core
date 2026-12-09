@@ -134,7 +134,7 @@ export const collections = {
 
   it('should save Assets where a per Project imageDir points instead', async function () {
     const root = await writeAstroProject(
-      ", { assets: { website: { imageDir: 'content/binaries' } } }"
+      ", { collections: { website: ['products'] }, assets: { website: { imageDir: 'content/binaries' } } }"
     );
 
     await sync({ root, configFile: false, logLevel: 'info' });

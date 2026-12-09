@@ -180,16 +180,43 @@ describe('elekCollections', function () {
     expect(Object.keys(collections)).toEqual(['websiteProducts']);
   });
 
-  it('should derive no Collections at all when the key is left out', async function () {
+  it('should refuse Assets whose Project contributes no Collection', async function () {
+    // An Assets collection publishes what the Collections this site reads
+    // reference, so naming none of them would copy nothing without a word
     const config = defineElekConfig({
       projects: { website: { id: project.id } },
     });
 
-    const collections = await elekCollections(config, {
-      assets: { website: true },
-    });
+    let error: unknown = null;
+    try {
+      await elekCollections(config, { assets: { website: true } });
+    } catch (e) {
+      error = e;
+    }
 
-    expect(Object.keys(collections)).toEqual(['websiteAssets']);
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('BadRequest');
+    expect(error instanceof CoreError && error.message).toContain(
+      'name no Collection'
+    );
+    expect(error instanceof CoreError && error.message).toContain('website');
+  });
+
+  it('should refuse deriving everything of a Project that holds no Collection', async function () {
+    // The bare call derives every Collection, which is none here, so its
+    // Assets collection would publish nothing either
+    const empty = await createProject('Derived Collections Empty');
+    try {
+      const config = defineElekConfig({
+        projects: { website: { id: empty.id } },
+      });
+
+      await expect(elekCollections(config)).rejects.toThrow(
+        /name no Collection/
+      );
+    } finally {
+      await empty.destroy();
+    }
   });
 
   it('should take the Assets directories of a named alias', async function () {
@@ -198,10 +225,14 @@ describe('elekCollections', function () {
     });
 
     const collections = await elekCollections(config, {
+      collections: { website: ['products'] },
       assets: { website: { imageDir: './src/media' } },
     });
 
-    expect(Object.keys(collections)).toEqual(['websiteAssets']);
+    expect(Object.keys(collections).toSorted()).toEqual([
+      'websiteAssets',
+      'websiteProducts',
+    ]);
   });
 
   it('should accept a Collection UUID as well as its slug', async function () {
