@@ -978,6 +978,51 @@ describe('the Assets loader', function () {
     expect(await Fs.pathExists(imagePathOf(root, asset))).toBe(false);
   });
 
+  it('warns about the files of a build that kept no record, naming both folders', async function () {
+    const { project, collection } = await referencingProject();
+    const root = tmpDirPath();
+    // What a build of a version before the record left behind: a published
+    // file this build can tell from a file of the site's own by nothing
+    const left = Path.join(
+      root,
+      'public',
+      'elek',
+      'website',
+      'assets',
+      'handbook.pdf'
+    );
+    await Fs.outputFile(left, '%PDF-1.4 not a real pdf\n');
+
+    const { lines } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+    });
+
+    const warnings = lines.filter((line) => line.level === 'warn');
+    expect(warnings.map((line) => line.message)).toEqual([
+      expect.stringContaining('no record of what an earlier build copied'),
+    ]);
+    expect(warnings[0]?.message).toContain(
+      Path.join(root, 'src', 'elek', 'website', 'images')
+    );
+    expect(warnings[0]?.message).toContain(
+      Path.join(root, 'public', 'elek', 'website', 'assets')
+    );
+    // Removing it is not this build's to do, so it stays published until
+    // somebody deletes it
+    expect(await Fs.pathExists(left)).toBe(true);
+
+    // The record this sync wrote is what ends the warning, so it is said
+    // once rather than on every build
+    const { lines: again } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+    });
+    expect(again.filter((line) => line.level === 'warn')).toEqual([]);
+  });
+
   it('writes nothing of its record while a sync copies and removes nothing', async function () {
     const { project, collection } = await referencingProject();
     const { root } = await loadAssets({

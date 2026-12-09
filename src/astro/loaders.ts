@@ -328,6 +328,18 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       imageDir,
       publicDir,
     });
+    // A build before the record existed copied files this one cannot tell
+    // from the site's own, so it says what it found rather than removing it
+    const hasRecord =
+      recorded.images !== undefined || recorded.files !== undefined;
+    if (
+      hasRecord === false &&
+      ((await holdsAnything(imageDir)) || (await holdsAnything(publicDir)))
+    ) {
+      context.logger.warn(
+        `The Assets of Project "${alias}" have no record of what an earlier build copied, while "${imageDir}" or "${publicDir}" already holds files. A build removes only the files its own record names, so whatever a build before this version copied there stays in the site and is still served. Delete those files once, then build again. A file of your own in a directory you point at is none of them and stays.`
+      );
+    }
 
     const {
       list: assets,
@@ -958,6 +970,16 @@ function assertEveryReferenceHeld(
   throw CoreError.conflict(
     `Project "${alias}" does not hold every Asset the content this site reads references:\n${named.join('\n')}\nRestore each Asset, or remove the reference to it, then build again.`
   );
+}
+
+/**
+ * Whether a folder holds anything at all, which one that is not there does
+ * not. Read to tell a fresh checkout from one an earlier build copied into
+ * before a record was kept.
+ */
+async function holdsAnything(folder: string): Promise<boolean> {
+  const held = await Fs.readdir(folder).catch(() => [] as string[]);
+  return held.length > 0;
 }
 
 /**
