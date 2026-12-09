@@ -46,13 +46,12 @@ describe('ProjectService provision', function () {
   });
 
   it('should provision a missing Project from the remote at the release channel', async function () {
-    const { project, source, warning } = await readOnlyCore.projects.provision({
+    const { project, source } = await readOnlyCore.projects.provision({
       id: seed.projectId,
       url: seed.remotePath,
     });
 
     expect(source).toEqual('remote');
-    expect(warning).toBeNull();
     expect(project.id).toEqual(seed.projectId);
     expect(project.version).toEqual(seed.releaseVersion);
     expect(
@@ -262,20 +261,67 @@ describe('ProjectService provision', function () {
     }
   });
 
-  it('should leave a copy without the marker untouched', async function () {
+  it('should refuse a copy without the marker for every ref but drafts', async function () {
     const markerPath = readOnlyCore.util.pathTo.projectProvisionedMarker(
       seed.projectId
     );
     await Fs.remove(markerPath);
 
     // The copy is detached at the preview version from the previous
-    // test. Without the marker it belongs to another application, so
-    // asking for the release channel must not touch it
-    const { project: provisioned } = await readOnlyCore.projects.provision({
-      id: seed.projectId,
-      url: seed.remotePath,
-    });
+    // test. Without the marker it belongs to another application, which
+    // keeps its drafts there, so no channel and no version of a Release
+    // may be built from it
+    for (const ref of ['release', 'preview', seed.releaseVersion]) {
+      const error = await readOnlyCore.projects
+        .provision({ id: seed.projectId, url: seed.remotePath, ref })
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
 
+      expect(error).toBeInstanceOf(CoreError);
+      expect(error instanceof CoreError && error.type).toEqual(
+        'PreconditionFailed'
+      );
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain(seed.projectId);
+      expect(message).toContain(`"${ref}"`);
+      // The ways out it names: the drafts it does hold, or another data
+      // directory for the ref that was asked for
+      expect(message).toContain("ref: 'draft'");
+      expect(message).toContain('ELEK_IO_CHANNEL=draft');
+      expect(message).toContain('ELEK_IO_DATA_DIR');
+    }
+
+    // Nothing fetched, nothing moved and no marker written
+    expect(await Fs.pathExists(markerPath)).toBe(false);
+    expect(
+      (await readOnlyCore.projects.read({ id: seed.projectId })).version
+    ).toEqual(seed.previewVersion);
+    expect(
+      await readOnlyCore.projects.branches.current({ id: seed.projectId })
+    ).toEqual('');
+
+    // Restore the marker for the following tests
+    await Fs.writeFile(markerPath, 'Provisioned by @elek-io/core\n');
+  });
+
+  it('should read the drafts of a copy without the marker as they are', async function () {
+    const markerPath = readOnlyCore.util.pathTo.projectProvisionedMarker(
+      seed.projectId
+    );
+    await Fs.remove(markerPath);
+
+    const { project: provisioned, source } =
+      await readOnlyCore.projects.provision({
+        id: seed.projectId,
+        url: seed.remotePath,
+        ref: 'draft',
+      });
+
+    // Asking for drafts reads the copy exactly as it is, which here is
+    // still detached at the preview version of the test before
+    expect(source).toEqual('local-managed');
     expect(provisioned.version).toEqual(seed.previewVersion);
     expect(
       await readOnlyCore.projects.branches.current({ id: seed.projectId })
@@ -491,32 +537,48 @@ describe('ProjectService provision', function () {
       }
     }
 
-    it('should build with the copy on disk when the remote is unreachable', async function () {
+    it('should refuse when the remote is unreachable, naming the pin', async function () {
       const online = await readOnlyCore.projects.provision({
         id: offlineSeed.projectId,
         url: offlineSeed.remotePath,
       });
       expect(online.source).toEqual('remote');
 
-      const { project, source, warning } = await whileUnreachable(() =>
-        readOnlyCore.projects.provision({
-          id: offlineSeed.projectId,
-          url: offlineSeed.remotePath,
-        })
+      const error = await whileUnreachable(() =>
+        readOnlyCore.projects
+          .provision({
+            id: offlineSeed.projectId,
+            url: offlineSeed.remotePath,
+          })
+          .then(
+            () => null,
+            (caught: unknown) => caught
+          )
       );
 
-      expect(source).toEqual('local-fallback');
-      expect(project.version).toEqual(offlineSeed.releaseVersion);
-      expect(warning).toContain(offlineSeed.projectId);
-      expect(warning).toContain('release');
-      expect(warning).toContain(offlineSeed.releaseVersion);
+      expect(error).toBeInstanceOf(CoreError);
+      expect(error instanceof CoreError && error.type).toEqual(
+        'PreconditionFailed'
+      );
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain(offlineSeed.projectId);
+      expect(message).toContain('"release"');
+      // The way out that works without the network
+      expect(message).toContain('exact Release version');
+      // git's own failure stays reachable below the refusal
+      expect(error instanceof CoreError && error.cause).toBeDefined();
 
-      // The copy is still readable
+      // The copy is untouched and still readable, it is just not what
+      // the ref names
       const { total } = await readOnlyCore.collections.list({
         projectId: offlineSeed.projectId,
         limit: 0,
       });
       expect(total).toEqual(1);
+      expect(
+        (await readOnlyCore.projects.read({ id: offlineSeed.projectId }))
+          .version
+      ).toEqual(offlineSeed.releaseVersion);
     });
 
     it('should reject when the remote is unreachable and no copy exists', async function () {
@@ -542,9 +604,9 @@ describe('ProjectService provision', function () {
         url: offlineSeed.remotePath,
         ref: offlineSeed.releaseVersion,
       });
-      expect(online.warning).toBeNull();
+      expect(online.project.version).toEqual(offlineSeed.releaseVersion);
 
-      const { project, source, warning } = await whileUnreachable(() =>
+      const { project, source } = await whileUnreachable(() =>
         readOnlyCore.projects.provision({
           id: offlineSeed.projectId,
           url: offlineSeed.remotePath,
@@ -553,7 +615,6 @@ describe('ProjectService provision', function () {
       );
 
       expect(source).toEqual('local-pin');
-      expect(warning).toBeNull();
       expect(project.version).toEqual(offlineSeed.releaseVersion);
     });
 
@@ -574,7 +635,7 @@ describe('ProjectService provision', function () {
       expect(error).toBeInstanceOf(CoreError);
     });
 
-    it('should build with the copy on disk on the draft channel too', async function () {
+    it('should refuse on the draft channel too', async function () {
       const online = await readOnlyCore.projects.provision({
         id: offlineSeed.projectId,
         url: offlineSeed.remotePath,
@@ -582,16 +643,48 @@ describe('ProjectService provision', function () {
       });
       expect(online.source).toEqual('remote');
 
-      const { source, warning } = await whileUnreachable(() =>
-        readOnlyCore.projects.provision({
+      const error = await whileUnreachable(() =>
+        readOnlyCore.projects
+          .provision({
+            id: offlineSeed.projectId,
+            url: offlineSeed.remotePath,
+            ref: 'draft',
+          })
+          .then(
+            () => null,
+            (caught: unknown) => caught
+          )
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      expect(error instanceof CoreError && error.type).toEqual(
+        'PreconditionFailed'
+      );
+      expect(error instanceof CoreError && error.message).toContain('"draft"');
+    });
+
+    it('should stop on a refresh that failed after the remote answered', async function () {
+      // The network phase succeeded, so the remote is reachable and its
+      // answer is not in question. What follows moves the working tree,
+      // which may leave the copy half updated, so its failure stands as
+      // it is rather than turning into the refusal above
+      const boom = CoreError.internal(
+        'switching to the fetched draft tip failed'
+      );
+      vi.spyOn(readOnlyCore.git.branches, 'switch').mockRejectedValueOnce(boom);
+
+      const error = await readOnlyCore.projects
+        .provision({
           id: offlineSeed.projectId,
           url: offlineSeed.remotePath,
           ref: 'draft',
         })
-      );
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
 
-      expect(source).toEqual('local-fallback');
-      expect(warning).toContain('draft');
+      expect(error).toBe(boom);
     });
   });
 });

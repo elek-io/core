@@ -296,8 +296,8 @@ export class ProjectService
    *
    * A provisioned copy consumes content, it is not for editing. Use `clone()`
    * to work on a Project instead. Runs on a read-only Core without a User.
-   * A refresh keeps building when the remote cannot be reached, and the
-   * returned `source` states where the content came from.
+   * Throws `PreconditionFailed` for an unreachable remote and for a copy
+   * another application manages asked for anything but `draft`.
    *
    * @see ../../docs/provisioning.md
    */
@@ -316,14 +316,14 @@ export class ProjectService
         const hasMarker = await Fs.pathExists(markerPath);
 
         let source: ProvisionSource = 'remote';
-        let cause: string | null = null;
 
         if (exists && !hasMarker) {
+          this.assertDraftOfManagedCopy(id, ref);
           source = 'local-managed';
           this.logService.info({
             source: 'core',
-            message: `Project "${id}" is managed by another application, leaving it untouched`,
-            meta: { 'elek.project.id': id },
+            message: `Project "${id}" is managed by another application, reading its drafts as they are`,
+            meta: { 'elek.project.id': id, 'elek.git.ref': ref },
           });
         } else if (!exists) {
           await this.provisionClone(id, url, ref);
@@ -335,13 +335,13 @@ export class ProjectService
             meta: { 'elek.project.id': id, 'elek.git.ref': ref },
           });
         } else {
+          let fetched: ProvisionFetch;
           try {
-            const fetched = await this.provisionFetch(id, url, ref);
-            await this.provisionRefresh(id, url, ref, fetched);
+            fetched = await this.provisionFetch(id, url, ref);
           } catch (error) {
-            cause = await this.assertFallbackUsable(id, url, ref, error);
-            source = 'local-fallback';
+            this.rejectUnreachableRemote(id, ref, error);
           }
+          await this.provisionRefresh(id, url, ref, fetched);
         }
 
         const projectFile = this.migrate(
@@ -349,18 +349,25 @@ export class ProjectService
         );
         const project = await this.toProject(projectFile);
 
-        let warning: string | null = null;
-        if (cause !== null) {
-          warning = await this.composeFallbackWarning(project, ref, cause);
-          this.logService.warn({
-            source: 'core',
-            message: warning,
-            meta: { 'elek.project.id': id, 'elek.git.ref': ref },
-          });
-        }
-
-        return { project, source, warning };
+        return { project, source };
       }
+    );
+  }
+
+  /**
+   * Refuses a copy another application manages for every ref but
+   * `draft`, which is the only content such a copy holds
+   *
+   * Its working tree carries whatever is being edited, so building a
+   * channel or a version from it would publish content the ref does
+   * not name, without the copy being touched to say so.
+   */
+  private assertDraftOfManagedCopy(id: string, ref: string): void {
+    if (ref === contentChannelSchema.enum.draft) {
+      return;
+    }
+    throw CoreError.preconditionFailed(
+      `Project "${id}" in the data directory is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${ref}". Ask for the drafts with ref: 'draft' or ELEK_IO_CHANNEL=draft, or point ELEK_IO_DATA_DIR at another directory, which provisioning then fills with "${ref}".`
     );
   }
 
@@ -405,53 +412,27 @@ export class ProjectService
   }
 
   /**
-   * Decides whether the copy on disk may stand in for a failed network
-   * phase, returning the cause to name in the warning. Rethrows the
-   * given error when it may not.
+   * Refuses a refresh whose network phase failed, naming a pin as the
+   * way to build without the network
+   *
+   * The copy on disk holds whatever the last reachable remote decided,
+   * which is not what the ref names any more.
    */
-  private async assertFallbackUsable(
+  private rejectUnreachableRemote(
     id: string,
-    url: string,
     ref: string,
     error: unknown
-  ): Promise<string> {
+  ): never {
     // A rejected or expired token is an actionable configuration
-    // error. Building stale content behind a warning would mask it.
+    // error, which naming the network would mask.
     if (error instanceof CoreError && error.type === 'Unauthorized') {
       throw error;
     }
 
-    // A pin promises reproducibility. A copy that holds the pinned
-    // version never reaches this point, it skipped the network above,
-    // so the copy on disk holds another version.
-    if (this.isVersionPin(ref)) {
-      throw error;
-    }
-
-    try {
-      await this.verifyProvisioned(id, url, this.pathTo.project(id));
-    } catch {
-      // The copy is not usable, so the original failure stands
-      throw error;
-    }
-
-    return error instanceof Error ? error.message : String(error);
-  }
-
-  /**
-   * Composes the warning a fallback build prints, naming what the copy
-   * on disk actually holds
-   */
-  private async composeFallbackWarning(
-    project: Project,
-    ref: string,
-    cause: string
-  ): Promise<string> {
-    const branch = await this.gitService.branches.current(
-      this.pathTo.project(project.id)
+    throw CoreError.preconditionFailed(
+      `Could not reach the remote of Project "${id}" to provision "${ref}", so nothing was built: the copy in the data directory may hold other content than "${ref}" names. Build again once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network.`,
+      error
     );
-    const state = branch || 'Release tag';
-    return `Could not reach the remote of Project "${project.id}" to provision "${ref}", building with the copy already in the data directory: version ${project.version} (${state}). The content may be outdated. Cause: ${cause}`;
   }
 
   /**
