@@ -286,6 +286,8 @@ describe('ProjectService provision', function () {
       const message = error instanceof CoreError ? error.message : '';
       expect(message).toContain(seed.projectId);
       expect(message).toContain(`"${ref}"`);
+      // The phrase the troubleshooting guide of the docs quotes
+      expect(message).toContain('managed by another application');
       // The ways out it names: the drafts it does hold, or another data
       // directory for the ref that was asked for
       expect(message).toContain("ref: 'draft'");
@@ -512,9 +514,6 @@ describe('ProjectService provision', function () {
     ).toBe(false);
   });
 
-  // Not covered here: the Unauthorized rethrow. Local remotes skip git's
-  // credential machinery entirely, so an auth failure cannot be produced
-  // against them, see the credentials limitation in contributing/testing.md.
   describe('offline', function () {
     let offlineSeed: Awaited<ReturnType<typeof seedRemoteWithRelease>>;
     let hiddenRemotePath: string;
@@ -563,6 +562,8 @@ describe('ProjectService provision', function () {
       const message = error instanceof CoreError ? error.message : '';
       expect(message).toContain(offlineSeed.projectId);
       expect(message).toContain('"release"');
+      // The phrase the troubleshooting guide of the docs quotes
+      expect(message).toContain('so nothing was built');
       // The way out that works without the network
       expect(message).toContain('exact Release version');
       // git's own failure stays reachable below the refusal
@@ -661,6 +662,28 @@ describe('ProjectService provision', function () {
         'PreconditionFailed'
       );
       expect(error instanceof CoreError && error.message).toContain('"draft"');
+    });
+
+    it('should pass an authentication failure through unchanged', async function () {
+      // A rejected or expired token is a configuration problem, and a
+      // refusal about the network would send whoever reads it after the
+      // wrong thing. Local remotes skip git's credential machinery
+      // entirely, see the credentials limitation in
+      // contributing/testing.md, so the failure is injected here
+      const rejected = CoreError.unauthorized('The remote rejected the token');
+      vi.spyOn(readOnlyCore.git, 'lsRemote').mockRejectedValueOnce(rejected);
+
+      const error = await readOnlyCore.projects
+        .provision({
+          id: offlineSeed.projectId,
+          url: offlineSeed.remotePath,
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
+
+      expect(error).toBe(rejected);
     });
 
     it('should stop on a refresh that failed after the remote answered', async function () {
