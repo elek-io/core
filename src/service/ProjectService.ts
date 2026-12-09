@@ -576,8 +576,8 @@ export class ProjectService
    * what the remote advertises and fetches it
    *
    * Nothing here moves the working tree, so a failure leaves the
-   * existing copy intact. That is what lets provision() fall back onto
-   * it when the remote cannot be reached.
+   * existing copy intact, which is what lets provision() name the
+   * remote as the cause rather than a half updated copy.
    */
   private async provisionFetch(
     id: string,
@@ -598,7 +598,7 @@ export class ProjectService
       if (branch) {
         // A branch the remote does not have is an answer from a
         // reachable remote, not a fetch failure, so the working-tree
-        // phase reports it instead of the fallback swallowing it
+        // phase reports it instead of the refusal naming the network
         if (remoteRefs.includes(`refs/heads/${branch}`)) {
           // The remote-tracking ref is updated explicitly, because a
           // single-branch clone tracks no other branches
