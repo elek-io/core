@@ -465,6 +465,24 @@ describe('elekCollections', function () {
     await expect(elekCollections(config)).rejects.toThrow(/missing/);
   });
 
+  it('should fail when the channel asks for content the working copy has not got', async function () {
+    // The Project is the working copy of another application, which holds
+    // its drafts, so a deployment-wide ELEK_IO_CHANNEL naming a Release
+    // reaches nothing it could build
+    const config = defineElekConfig({
+      projects: { website: { id: project.id } },
+    });
+    vi.stubEnv('ELEK_IO_CHANNEL', 'release');
+
+    try {
+      await expect(elekCollections(config)).rejects.toThrow(
+        /ELEK_IO_CHANNEL asks for "release"/
+      );
+    } finally {
+      vi.stubEnv('ELEK_IO_CHANNEL', undefined);
+    }
+  });
+
   it('should accept only the declared aliases in the assets option', function () {
     const config = defineElekConfig({
       projects: { website: { id: project.id }, shop: { id: other.id } },
