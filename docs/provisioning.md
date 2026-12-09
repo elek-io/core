@@ -164,12 +164,15 @@ The Astro loaders refuse the same copy whenever `ELEK_IO_CHANNEL` names `release
 
 ### Building offline
 
-Only an exact version pin builds without the network: the copy already holds that Release tag, tags never move, so the remote is skipped entirely. Nothing is fetched and nothing is logged as a problem.
+These refs build without the network:
 
-A fetch that fails on any other ref refuses the build with a `PreconditionFailed` naming the Project, the requested ref and the git failure as its `cause`. The copy in the data directory holds what the last reachable remote decided, which is not what the ref names any more. Two ways out:
+- An exact version pin a provisioned copy already holds: tags never move, so the remote is skipped entirely. Nothing is fetched and nothing is logged as a problem.
+- `draft` of a copy another application manages, such as the Desktop app's, which is read as it is and never fetched at all.
 
-- Re-run the build once the remote answers.
-- Set the ref to the exact version the copy already holds, which needs no network at all.
+Everywhere else a fetch runs, and one that fails refuses the build with a `PreconditionFailed` naming the Project, the requested ref and the git failure as its `cause`. The copy in the data directory holds what the last reachable remote decided, which is not what the ref names any more. What the refusal names as the way out depends on the ref:
+
+- `release`, `preview` or a version: re-run the build once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network at all.
+- `draft` of a provisioned copy: re-run the build once the remote answers. Provisioning fetches the drafts on every run, so there is no offline way to build them and the refusal names none.
 
 The other failures of a provision run stay hard for the same reason:
 
@@ -198,7 +201,7 @@ Applications can recognize a provisioned copy through the `isProvisioned` field 
 - **`Unauthorized`**: the remote requires authentication or rejected the token. Check `ELEK_IO_REMOTE_ACCESS_TOKEN`, and whether your git host expects a specific `ELEK_IO_REMOTE_ACCESS_TOKEN_USER`. For an SSH remote, check the SSH key setup instead, the error message says which of the two applies.
 - **"No Release with version ..."**: the pinned version does not exist on the remote. The error lists the available versions.
 - **`VersionSkew`**: the content was written by a newer Core than the pipeline uses. Update the `@elek-io/core` dependency to at least the version named in the error.
-- **"Could not reach the remote ... so nothing was built"**: the fetch failed, see [Building offline](#building-offline). The `cause` names the git failure. Re-run the build once the remote is reachable again, or pin the exact version the copy already holds.
+- **"Could not reach the remote ... so nothing was built"**: the fetch failed, see [Building offline](#building-offline). The `cause` names the git failure. Re-run the build once the remote is reachable again, or, for a ref other than `draft`, pin the exact version the copy already holds.
 - **"managed by another application"**: the data directory holds a working copy, which keeps drafts rather than the ref that was asked for, see [How provisioning behaves](#how-provisioning-behaves). Build the drafts, or give the build a data directory of its own.
 - **"ELEK_IO_CHANNEL asks for ..."**: the same copy reached an Astro loader while the variable named `release` or `preview`. Unset it for local development, or declare the Project with a `remoteUrl` so `elek()` provisions the channel.
 - **Project not found, pointing at `elek()`**: the Astro loaders ran without the Project being present. Add the integration, or make sure `ELEK_IO_DATA_DIR` points at the directory that holds it.

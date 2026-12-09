@@ -570,7 +570,8 @@ describe('ProjectService provision', function () {
       expect(message).toContain('"release"');
       // The phrase the troubleshooting guide of the docs quotes
       expect(message).toContain('so nothing was built');
-      // The way out that works without the network
+      // The way out that works without the network, which a ref
+      // resolving through tags does have
       expect(message).toContain('exact Release version');
       // git's own failure stays reachable below the refusal
       expect(error instanceof CoreError && error.cause).toBeDefined();
@@ -667,7 +668,13 @@ describe('ProjectService provision', function () {
       expect(error instanceof CoreError && error.type).toEqual(
         'PreconditionFailed'
       );
-      expect(error instanceof CoreError && error.message).toContain('"draft"');
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain('"draft"');
+      // The drafts follow the remote's branch on every run, which no pin
+      // can stand in for, so the refusal says there is no offline way
+      // rather than naming one that cannot work
+      expect(message).not.toContain('exact Release version');
+      expect(message).toContain('no way to build them');
     });
 
     it('should pass an authentication failure through unchanged', async function () {

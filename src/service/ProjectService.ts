@@ -413,10 +413,13 @@ export class ProjectService
 
   /**
    * Refuses a refresh whose network phase failed, naming a pin as the
-   * way to build without the network
+   * way to build without the network, which the drafts have none of
    *
    * The copy on disk holds whatever the last reachable remote decided,
-   * which is not what the ref names any more.
+   * which is not what the ref names any more. A pin is a way out only
+   * for a ref that resolves through tags. The drafts follow the
+   * remote's branch on every run, so they have no offline way at all
+   * and the refusal says so instead of naming one.
    */
   private rejectUnreachableRemote(
     id: string,
@@ -429,8 +432,13 @@ export class ProjectService
       throw error;
     }
 
+    const wayOut =
+      ref === contentChannelSchema.enum.draft
+        ? 'Build again once the remote answers. Provisioning fetches the drafts on every run, so there is no way to build them from this copy without the network.'
+        : 'Build again once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network.';
+
     throw CoreError.preconditionFailed(
-      `Could not reach the remote of Project "${id}" to provision "${ref}", so nothing was built: the copy in the data directory may hold other content than "${ref}" names. Build again once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network.`,
+      `Could not reach the remote of Project "${id}" to provision "${ref}", so nothing was built: the copy in the data directory may hold other content than "${ref}" names. ${wayOut}`,
       error
     );
   }

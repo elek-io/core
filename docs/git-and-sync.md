@@ -255,10 +255,11 @@ Three cases, decided by a provisioning marker file inside the Project directory:
 
 An unknown version throws `NotFound` listing the available versions. Provisioning the `release` or `preview` channel of a Project that never published a Release or preview throws `PreconditionFailed` naming the fix.
 
-The returned `source` states where the content came from, and only a pin builds without the network:
+The returned `source` states where the content came from, and a pin or the drafts of a managed copy build without the network:
 
 - An exact version the copy already holds skips the network (`local-pin`).
-- A failed fetch throws `PreconditionFailed` with git's failure as its `cause`, rather than building the copy on disk, which holds other content than the ref names.
+- `draft` of a copy without the marker is read as it is, so it is never fetched either (`local-managed`).
+- A failed fetch throws `PreconditionFailed` with git's failure as its `cause`, rather than building the copy on disk, which holds other content than the ref names. For `draft` it names no pin as the way out, because provisioning fetches the drafts on every run.
 - A failure after the fetch, a missing copy and an authentication failure stay hard failures of their own.
 
 See [Building offline](./provisioning.md#building-offline).
