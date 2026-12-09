@@ -289,9 +289,15 @@ describe('ProjectService provision', function () {
       // The phrase the troubleshooting guide of the docs quotes
       expect(message).toContain('managed by another application');
       // The ways out it names: the drafts it does hold, or another data
-      // directory for the ref that was asked for
-      expect(message).toContain("ref: 'draft'");
+      // directory for the ref that was asked for. The variable comes
+      // first, because it overrides a configured ref, so naming that
+      // ref alone would send the reader back into this refusal
       expect(message).toContain('ELEK_IO_CHANNEL=draft');
+      expect(message).toContain("ref: 'draft'");
+      expect(message).toContain('that variable overrides');
+      expect(message.indexOf('ELEK_IO_CHANNEL=draft')).toBeLessThan(
+        message.indexOf("ref: 'draft'")
+      );
       expect(message).toContain('ELEK_IO_DATA_DIR');
     }
 

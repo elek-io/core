@@ -157,7 +157,7 @@ The first run clones the Project into the data directory and writes a marker fil
 
 A copy without the marker belongs to another application, for example the Desktop app, which keeps its drafts there. Provisioning reads it as it is for `ref: 'draft'` and refuses every other ref with a `PreconditionFailed` naming both ways out:
 
-- `ref: 'draft'` in the config, or `ELEK_IO_CHANNEL=draft`, builds those drafts.
+- `ELEK_IO_CHANNEL=draft` builds those drafts, and so does `ref: 'draft'` in the config while that variable names no other channel. It overrides every configured ref, so setting the ref alone does not get past the refusal.
 - Another `ELEK_IO_DATA_DIR` gives the build a directory of its own, which provisioning then fills with the ref it was asked for.
 
 The Astro loaders refuse the same copy whenever `ELEK_IO_CHANNEL` names `release` or `preview`, for a Project declared without a `remoteUrl` as well, so one deployment-wide variable cannot quietly publish somebody's drafts. Details in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).

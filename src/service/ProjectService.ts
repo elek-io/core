@@ -367,7 +367,7 @@ export class ProjectService
       return;
     }
     throw CoreError.preconditionFailed(
-      `Project "${id}" in the data directory is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${ref}". Ask for the drafts with ref: 'draft' or ELEK_IO_CHANNEL=draft, or point ELEK_IO_DATA_DIR at another directory, which provisioning then fills with "${ref}".`
+      `Project "${id}" in the data directory is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${ref}". Set ELEK_IO_CHANNEL=draft to build those drafts, or ref: 'draft' in the configuration, which that variable overrides while it names another channel. For "${ref}", point ELEK_IO_DATA_DIR at another directory, which provisioning then fills.`
     );
   }
 
