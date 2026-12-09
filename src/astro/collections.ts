@@ -181,8 +181,8 @@ async function assertMappingFills(props: {
  * derives everything and warns. Keys are the alias plus the plural slug in
  * PascalCase (`websitePosts`), Assets `${alias}Assets`. Throws `Conflict` on
  * a key two sources derive, `BadRequest` on a selection or a Mapping that
- * leaves a derived collection unreadable, and `PreconditionFailed` while it
- * cannot read a Destination, or a Collection it derives from a Project.
+ * leaves a derived collection unreadable or names Assets without Collections,
+ * and `PreconditionFailed` while it cannot read a Destination or a Collection.
  *
  * @see ../../docs/usage.md
  */
@@ -299,7 +299,7 @@ export async function elekCollections<const T extends ElekConfig>(
         'elek.collection.count': keys.length,
         'elek.project.count': Object.keys(declared.projects).length,
       },
-      message: `elekCollections() derived all ${String(keys.length)} collections of ${String(Object.keys(declared.projects).length)} Project(s), because it was called without a selection. That is meant for finding your way around a Project: it reads content this site may never use, and an Assets collection copies every binary of its Project into the site on each sync. Name what the site reads before shipping, for example elekCollections(config, { collections: { ${Object.keys(declared.projects)[0] ?? 'website'}: ['posts'] }, assets: { ${Object.keys(declared.projects)[0] ?? 'website'}: true } }).`,
+      message: `elekCollections() derived all ${String(keys.length)} collections of ${String(Object.keys(declared.projects).length)} Project(s), because it was called without a selection. That is meant for finding your way around a Project: it reads content this site may never use, and an Assets collection copies the binary of every Asset that content references into the site. Name what the site reads before shipping, for example elekCollections(config, { collections: { ${Object.keys(declared.projects)[0] ?? 'website'}: ['posts'] }, assets: { ${Object.keys(declared.projects)[0] ?? 'website'}: true } }).`,
     });
   }
 

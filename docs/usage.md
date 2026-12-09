@@ -875,7 +875,7 @@ const assets = await getCollection('websiteAssets');
 )}
 ```
 
-Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart.
+Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart. `getCollection('websiteAssets')` answers the Assets the content this site reads references, which is what the build copies.
 
 #### Which Assets a build takes
 
