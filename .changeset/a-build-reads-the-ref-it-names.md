@@ -8,7 +8,7 @@
 - A fetch that fails on an existing copy throws `PreconditionFailed` with git's failure as its `cause`, instead of building that copy behind a warning. For `release`, `preview` and a version the message names pinning the exact version the copy already holds as the way to build without the network. For `draft` it says there is none, because provisioning fetches the drafts on every run.
 - `Unauthorized` still passes through unchanged, and an exact version the copy already holds still skips the remote entirely.
 - A failure after the fetch, such as a checkout that cannot move the copy onto the ref, stops with its own error rather than reading the copy as it stands.
-- Every Astro loader refuses a copy no provisioning marker names while `ELEK_IO_CHANNEL` asks for `release` or `preview`, for a Project declared without a `remoteUrl` as well. An unset variable and `draft` read the copy as it is, so `astro dev` still shows live drafts.
+- Every Astro loader refuses a copy no provisioning marker names while `ELEK_IO_CHANNEL` asks for `release` or `preview`, for a Project declared without a `remoteUrl` as well. An unset variable and `draft` read the copy as it is, so `astro dev` still shows the live drafts of a Project the loaders read on their own. Where `elek()` provisions the Project, those drafts need `ELEK_IO_CHANNEL=draft` or `ref: 'draft'`, because the default `release` refuses that copy.
 - A Project declared with a `ref` and no `remoteUrl` fails the config where it is declared, naming the alias. Only `elek()` reads the ref, and it provisions from the remote.
 
 **Breaking:** `ProvisionSource` loses `local-fallback` and `ProvisionResult` loses `warning`, which nothing can set any more.
