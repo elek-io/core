@@ -980,9 +980,10 @@ function assertEveryReferenceHeld(
 }
 
 /**
- * Whether a folder holds anything at all, which one that is not there does
- * not. Read to tell a fresh checkout from one an earlier build copied into
- * before a record was kept.
+ * Whether a folder holds anything at all, which a folder that is not there
+ * or cannot be read does not. Read to tell a fresh checkout from one an
+ * earlier build copied into before a record was kept, so one this build
+ * cannot read says nothing here and fails at the copy instead.
  */
 async function holdsAnything(folder: string): Promise<boolean> {
   const held = await Fs.readdir(folder).catch(() => [] as string[]);
