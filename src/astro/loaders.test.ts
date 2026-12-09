@@ -1010,7 +1010,9 @@ describe('the Assets loader', function () {
     const { project, collection } = await referencingProject();
     const root = tmpDirPath();
     // What a build of a version before the record left behind: a published
-    // file this build can tell from a file of the site's own by nothing
+    // file this build can tell from a file of the site's own by nothing.
+    // Either folder holding one is the same situation, so take the image
+    // folder as well
     const left = Path.join(
       root,
       'public',
@@ -1020,6 +1022,23 @@ describe('the Assets loader', function () {
       'handbook.pdf'
     );
     await Fs.outputFile(left, '%PDF-1.4 not a real pdf\n');
+    const images = tmpDirPath();
+    await Fs.outputFile(
+      Path.join(images, 'src', 'elek', 'website', 'images', 'logo.png'),
+      'not a real image'
+    );
+    const { lines: imagesOnly } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root: images,
+    });
+    expect(
+      imagesOnly
+        .filter((line) => line.level === 'warn')
+        .map((line) => line.message)
+    ).toEqual([
+      expect.stringContaining('no record of what an earlier build copied'),
+    ]);
 
     const { lines } = await loadAssets({
       projectId: project.id,
@@ -1291,6 +1310,22 @@ describe('the Assets loader', function () {
     expect(message).toContain('imageDir');
     expect(message).toContain(imageDir);
     expect(await Fs.pathExists(imageDir)).toBe(false);
+
+    // A step out of the project is the other side of that boundary, and it
+    // is refused for lying outside rather than inside
+    const outside = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root: tmpDirPath(),
+      imageDir: Path.join(root, '..', 'media'),
+    }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+    expect(outside).toBeInstanceOf(CoreError);
+    expect(outside instanceof CoreError ? outside.message : '').toContain(
+      'lies outside the Astro project'
+    );
   });
 
   it('saves into a publicDir whose name begins with .., which is inside', async function () {
