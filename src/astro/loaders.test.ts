@@ -635,6 +635,21 @@ describe('the Assets loader', function () {
     );
   }
 
+  it('stops on an Asset it cannot read that nothing references', async function () {
+    const { project, collection } = await referencingProject();
+    const unreferenced = await createDocument(project.id);
+    // What a broken edit leaves, on an Asset no page would ever link
+    const path = core.util.pathTo.assetFile(project.id, unreferenced.id);
+    await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+
+    await expectCoreError(
+      loadAssets({ projectId: project.id, collections: [collection.id] }),
+      'PreconditionFailed',
+      `"${unreferenced.id}" (Internal)`,
+      'unreadable_objects'
+    );
+  });
+
   it('copies the Asset an Entry references and leaves every other one out', async function () {
     const { project, collection, asset } = await referencingProject();
     // Kept in the Project for another reason, referenced by nothing
