@@ -955,8 +955,8 @@ function assertDirsUsable(props: {
 /**
  * Throws `Conflict` naming every Entry and field that references an Asset the
  * Project does not hold, rather than building a site linking a file that is
- * not there. Only an edit outside Core leaves one, because a write and a sync
- * both refuse it.
+ * not there. An Entry's own Value never reaches that state through Core,
+ * because a write and a sync both refuse it.
  */
 function assertEveryReferenceHeld(
   alias: string,

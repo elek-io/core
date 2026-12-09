@@ -1078,7 +1078,7 @@ describe('the Assets loader', function () {
   });
 
   it('refuses a record it cannot read, naming it and the two folders', async function () {
-    const { project, collection } = await referencingProject();
+    const { project, collection, asset } = await referencingProject();
     const root = tmpDirPath();
     const recordPath = Path.join(
       root,
@@ -1112,7 +1112,9 @@ describe('the Assets loader', function () {
     expect(message).toContain(
       Path.join(root, 'public', 'elek', 'website', 'assets')
     );
-    // Nothing was copied before it refused
+    // Nothing was copied before it refused, the image of the one Entry
+    // included, which is where the record's own directory already is
+    expect(await Fs.pathExists(imagePathOf(root, asset))).toBe(false);
     expect(await Fs.pathExists(Path.join(root, 'public', 'elek'))).toBe(false);
   });
 
@@ -1164,8 +1166,8 @@ describe('the Assets loader', function () {
       });
     }
 
-    // Only an edit outside Core leaves one in an Entry's own Value, because
-    // a write and a sync both refuse it, so each file is written by hand.
+    // An Entry's own Value never reaches that state through Core, because a
+    // write and a sync both refuse it, so each file is written by hand.
     // The first Entry holds it in both languages of one field, which is one
     // field to repair rather than two
     await pointAtMissing(collection.id, entry.id, {
