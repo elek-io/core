@@ -27,10 +27,9 @@ export interface ElekProjectDeclaration {
    * declared with a `ref` and no `remoteUrl` fails the config.
    *
    * The ELEK_IO_CHANNEL environment variable overrides it with a channel
-   * only, so an exact Release version there throws `BadRequest`. On a
-   * Project declared without a `remoteUrl`, that variable asking for
-   * `release` or `preview` makes every loader refuse the copy in the data
-   * directory, which holds the drafts of whoever edits it.
+   * only, so an exact Release version there throws `BadRequest`. Without a
+   * `remoteUrl`, that variable naming `release` or `preview` makes every
+   * loader refuse the copy in the data directory, which holds drafts.
    *
    * @default 'release'
    */

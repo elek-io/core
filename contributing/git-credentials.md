@@ -120,7 +120,7 @@ The helper answers `quit=1` whenever Core has no credential for a Cloud host: si
 
 The exception is a token with no session. Signed out with `ELEK_IO_REMOTE_ACCESS_TOKEN` set, a Cloud host gets that token, as a site's build in a customer's pipeline needs.
 
-The invocation records why it answered `quit=1`, and `GitService` throws that error when the command failed, even where its caller tolerates a non-zero exit. So an outage stays `PreconditionFailed`, which `provision()` falls back on, and a rate limit stays `RateLimited`. `lfs.push` rethrows a typed error before probing the remote, because the probe runs git again and would mint another token.
+The invocation records why it answered `quit=1`, and `GitService` throws that error when the command failed, even where its caller tolerates a non-zero exit. So an outage stays `PreconditionFailed`, which `provision()` refuses, and a rate limit stays `RateLimited`. `lfs.push` rethrows a typed error before probing the remote, because the probe runs git again and would mint another token.
 
 A grant taken back while Core runs leaves the token live, and git answers `repository not found` with no `erase`. Core then forgets the grant it answered, so the next command asks `git-access` again, which answers `404` once the person cannot see the Project.
 
@@ -150,7 +150,7 @@ SSH remotes authenticate through the person's SSH setup, such as keys in ssh-age
 
 That branch is deliberately narrow. dugite maps `SSHPermissionDenied` from git's `fatal: Could not read from remote repository.`, which git also prints for an unreachable host and a missing repository, so the classification also requires a permission signal in the output.
 
-Without that, every offline SSH remote would throw `Unauthorized`, which `provision()` treats as unrecoverable, costing SSH consumers the offline fallback.
+Without that, every offline SSH remote would throw `Unauthorized`, which `provision()` passes through, so an outage would read as a token problem.
 
 ## Measurements
 

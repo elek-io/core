@@ -156,9 +156,9 @@ See [`../docs/storage-layout.md`](../docs/storage-layout.md) for why reading it 
 
 A missing user file is the normal state for a fresh installation. Callers expect `User | null`, treating "no user" as a normal condition. `GitService.commit()` checks for `null` and throws `CoreError.unauthorized(...)`.
 
-### The offline fallback is scoped by phase, not by error message
+### A failed provision names the phase it failed in, not git's stderr
 
-`provision()` continues with the copy on disk when a refresh cannot reach the remote (`docs/provisioning.md#building-offline`). Deciding what counts as "cannot reach the remote" from git's stderr would be guesswork:
+`provision()` refuses a build whose refresh cannot reach the remote (`docs/provisioning.md#building-offline`), rather than building the copy on disk, which holds whatever the last reachable remote decided. Deciding what counts as "cannot reach the remote" from git's stderr would be guesswork:
 
 - dugite's network patterns are incomplete, `HostDown` only matches some clone shapes.
 - Its `SSHPermissionDenied` regex is git's generic `Could not read from remote repository.` line, which an unreachable host, a missing repository and a rejected key all print.
@@ -168,16 +168,12 @@ So the split is structural instead:
 - `provisionFetch` holds everything that talks to the remote, `ls-remote` and the fetches, and touches nothing else.
 - `provisionRefresh` moves the working tree afterwards.
 
-Only a failure of the first may fall back, because only then is the copy guaranteed intact. A failure during checkout or LFS materialization may leave it half updated. Answers from a reachable remote stay hard for the same reason they always were: "no Release published", an unknown version, a wrong Project and `VersionSkew` are content states, not outages.
+So only a failure of the first becomes `rejectUnreachableRemote`'s refusal, which names a pin as the way to build offline:
 
-That is also why a branch the remote does not advertise is reported by the working-tree phase, even though `ls-remote` is what discovered it.
-
-Two failures fail hard by decision rather than by structure:
-
-- An `Unauthorized` error is an actionable configuration problem, and a warning nobody reads would let a dead token quietly ship stale content for weeks.
-- An exact version pin promises reproducibility, so it falls back onto itself or not at all. The matching case never reaches the network, because `holdsPinnedVersion` short-circuits it.
-
-`classifyAuthError` carries the weight of the `Unauthorized` decision, so it only reports an SSH failure as authentication when git's output actually names a permission problem. Without that, every offline SSH remote would classify as `Unauthorized` and lose the fallback entirely.
+- A failure of the second stops with its own error, because the copy may be half updated and no message about the network would describe it. That is also why a branch the remote does not advertise is reported by the working-tree phase, even though `ls-remote` is what discovered it.
+- Answers from a reachable remote stay hard as they always were. "No Release published", an unknown version, a wrong Project and `VersionSkew` are content states, not outages.
+- An `Unauthorized` error passes through unchanged, because a rejected or expired token is a configuration problem and a message about the network would send whoever reads it after the wrong thing. `classifyAuthError` carries the weight of that decision, so it only reports an SSH failure as authentication when git's output names a permission problem.
+- No `CoreErrorReason` was added for the unreachable remote. git prints one line for an unreachable host, a missing repository and a rejected key alike, so a value named after the network would be a guess, and the refusal carries git's failure as its `cause` instead.
 
 ### A refusal carries a value, not a message to match
 
@@ -201,7 +197,7 @@ A refusal with no value leaves `reason` absent, so a caller still branches on th
 
 That is also what keeps `synchronize()`'s own promise: every `PreconditionFailed` it can raise carries a value, the ones a git command throws out of `GitService.run` included, and a new refusal below the service layer has to pick one or break that promise.
 
-`synchronize()` reads the `reason` as well, to tell its own retryable non-fast-forward rejection from any other refusal. It matched the first words of the message before, which a reworded message would have broken without a test noticing, the same reason the offline fallback above is scoped by phase.
+`synchronize()` reads the `reason` as well, to tell its own retryable non-fast-forward rejection from any other refusal. It matched the first words of the message before, which a reworded message would have broken without a test noticing, the same reason a failed provision above is scoped by phase.
 
 ### Stack traces in API error responses
 
@@ -212,4 +208,4 @@ Error responses include `error.cause.stack` because the local API is used by dev
 - [`../docs/error-handling.md`](../docs/error-handling.md) - the `CoreError` types a consumer catches
 - [`git-credentials.md`](./git-credentials.md) - why `classifyAuthError` only reports SSH as authentication on a permission signal
 - [`logging.md`](./logging.md) - what a boundary may write into a log file when it records a failure
-- [`../docs/provisioning.md`](../docs/provisioning.md) - the offline fallback from the consumer's side
+- [`../docs/provisioning.md`](../docs/provisioning.md) - what a failed provision does from the consumer's side

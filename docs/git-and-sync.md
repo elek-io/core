@@ -236,7 +236,7 @@ After cloning, Core fetches the whole LFS history into the local store and mater
 A local copy of a Project is one of two kinds. A **working copy** is created by `clone()` or `create()`, is managed by an application like the Desktop app, and is where editing happens. A **provisioned copy** is created by `provision()`, consumes content, and is disposable: every provision run hard-resets it to match the remote.
 
 ```typescript
-const { project, source, warning } = await core.projects.provision({
+const { project, source } = await core.projects.provision({
   id: '<project-id>',
   url: 'https://github.com/acme/website-content.git',
   // A channel ('release' | 'preview' | 'draft') or an exact
@@ -251,15 +251,15 @@ Three cases, decided by a provisioning marker file inside the Project directory:
 
 - **Missing**: the Project is cloned in build mode - shallow, single ref, LFS objects of the checked-out ref only - and the marker is written.
 - **Present with the marker**: the copy is fetched and hard-reset to the ref, so a reachable remote decides what it holds.
-- **Present without the marker**: a working copy managed by another application (for example the Desktop app), left untouched.
+- **Present without the marker**: a working copy managed by another application (for example the Desktop app). `draft` reads it as it is (`local-managed`), every other ref throws `PreconditionFailed`, because such a copy holds drafts rather than a Release.
 
 An unknown version throws `NotFound` listing the available versions. Provisioning the `release` or `preview` channel of a Project that never published a Release or preview throws `PreconditionFailed` naming the fix.
 
-The returned `source` states where the content came from, and a refresh keeps building when the remote cannot be reached:
+The returned `source` states where the content came from, and only a pin builds without the network:
 
 - An exact version the copy already holds skips the network (`local-pin`).
-- A failed fetch falls back to the copy on disk with a `warning` (`local-fallback`).
-- A missing copy, an authentication failure and a pin the copy does not hold stay hard failures.
+- A failed fetch throws `PreconditionFailed` with git's failure as its `cause`, rather than building the copy on disk, which holds other content than the ref names.
+- A failure after the fetch, a missing copy and an authentication failure stay hard failures of their own.
 
 See [Building offline](./provisioning.md#building-offline).
 
@@ -341,7 +341,7 @@ Tags made before the Project had a remote reach it with [the first push](#the-fi
 | Error type | When |
 | --- | --- |
 | `Unauthorized` (401) | A commit is attempted with no User set, or the remote rejects the credentials. Cloning needs no User. |
-| `PreconditionFailed` (412) | `clone()` meets a remote without a `draft` branch, `getChanges()` or a guarded `delete()` runs without a remote `origin`, a write, a sync or a Release is attempted while the Project is off `draft`, a write is attempted on a read-only Core or against a provisioned copy, a push is rejected as non-fast-forward, `synchronize()` meets a dirty working tree, a rebase conflict or a remote holding anything but the Project, or a push fails because the remote does not support Git LFS or, for a Release or a first push, atomic pushes. Also when git cannot load a shared library it needs, see [`usage.md`](./usage.md#installing-and-instantiating), and when elek.io Cloud or its git host cannot answer for a Project's credential. A refused `synchronize()` names its cause, see below. |
+| `PreconditionFailed` (412) | `clone()` meets a remote without a `draft` branch, `getChanges()` or a guarded `delete()` runs without a remote `origin`, a write, a sync or a Release is attempted while the Project is off `draft`, a write is attempted on a read-only Core or against a provisioned copy, a push is rejected as non-fast-forward, `synchronize()` meets a dirty working tree, a rebase conflict or a remote holding anything but the Project, or a push fails because the remote does not support Git LFS or, for a Release or a first push, atomic pushes. Also when `provision()` cannot reach the remote of an existing copy, or meets a copy another application manages and was asked for anything but `draft`. Also when git cannot load a shared library it needs, see [`usage.md`](./usage.md#installing-and-instantiating), and when elek.io Cloud or its git host cannot answer for a Project's credential. A refused `synchronize()` names its cause, see below. |
 | `Conflict` (409) | `clone()` targets an already-present Project, a guarded `delete()` has unpushed commits, or `synchronize()` would integrate dangling references, a Single Entry holding several Entries, or a slug or a website's name two objects share. |
 | `BadRequest` (400) | A `core.git.push()` combines the `all` and `refs` options, which are mutually exclusive. |
 | `Internal` (500) | The underlying git command exits non-zero (no upstream, merge conflict, network, ...). |

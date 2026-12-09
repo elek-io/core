@@ -944,8 +944,11 @@ The loaders read from the local data directory, which is empty on a CI runner. T
 
 Each declaration takes an optional `ref`, a channel (`release`, `preview` or `draft`, default `release`) or an exact Release version. The `ELEK_IO_CHANNEL` environment variable overrides it and accepts channels only. Private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.
 
+A `ref` beside no `remoteUrl` fails the config where you declared it, naming the alias. Only `elek()` reads the ref, and it provisions from the remote, so such a Project would be read from the data directory whatever its ref says.
+
 - The integration runs on its own short-lived read-only Core, so no User is required and nothing is mutated.
-- A locally existing Project managed by the Desktop app is left untouched, so `astro dev` keeps reading the live working copy while CI builds Released content.
+- A locally existing Project managed by the Desktop app is read as it is, so `astro dev` keeps reading the live working copy while CI builds Released content. Asking that copy for anything but `draft` fails the build instead, naming both ways out, and so does `ELEK_IO_CHANNEL` naming `release` or `preview` while a loader reads such a copy.
+- A remote the integration cannot reach fails the build as well, rather than building the copy a run before left in the data directory. An exact Release version the copy already holds is what builds without the network.
 - Without the integration, a missing Project fails the build with an error pointing here. The underlying behavior is documented in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).
 
 `elek()` provisions every declared Project that has a `remoteUrl`. A Project that only ever comes from the local data directory, for example one the Desktop app manages, is declared without one. The integration skips it, says so in the build log and leaves it to the loaders.
