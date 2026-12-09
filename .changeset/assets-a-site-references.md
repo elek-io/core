@@ -23,7 +23,7 @@ export const collections = {
 - A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field that holds one. An Entry's own Value never reaches that state through Core, because a write and a sync both refuse it.
 - In `astro dev` an Assets collection follows the Entries of the Collections it was named beside the Project's Assets, so an Asset comes in without a restart as soon as an Entry the site reads references it.
 
-**`elekAssetsLoader` takes a required `collections`, which breaks a loader you declared yourself.** Name every Collection the site reads there, by plural slug or id, the same two `elekCollections()` takes. An empty list fails where you declared the loader, and so does naming a Project under `assets` while naming none of its Collections under `collections`, because nothing would be copied.
+**`elekAssetsLoader` takes a required `collections`, which breaks a loader you declared yourself.** Name every Collection the site reads there, by plural slug or id, the same two `elekCollections()` takes. An empty list fails where you declared the loader, and so does naming a Project under `assets` while naming none of its Collections under `collections`, because nothing would be copied. The bare `elekCollections(config)` fails the same way on a Project that holds no Collection at all, and says to add the Collection the site reads to the Project.
 
 ```typescript
 websiteAssets: defineCollection({
