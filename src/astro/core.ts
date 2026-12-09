@@ -35,6 +35,10 @@ export function getCore(): ElekIoCore {
  * Refuses a copy no provisioning marker names while ELEK_IO_CHANNEL asks
  * for `release` or `preview`: such a copy is the working copy of another
  * application, which holds drafts rather than either channel.
+ *
+ * The way out it names for the channel is a data directory of its own,
+ * because provisioning refuses the same copy before any loader runs, so
+ * a remoteUrl alone leaves the build where it was.
  */
 export async function ensureProjectAvailable(
   core: ElekIoCore,
@@ -63,7 +67,7 @@ export async function ensureProjectAvailable(
   }
 
   throw CoreError.preconditionFailed(
-    `ELEK_IO_CHANNEL asks for "${channel}", but Project "${alias}" (${projectId}) in the data directory "${core.options.dataDir}" is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${channel}". Unset ELEK_IO_CHANNEL or set it to "draft" to read those drafts, or for "${channel}" declare the Project with a remoteUrl and provision it with the elek() integration, or point ELEK_IO_DATA_DIR at a directory "elek provision" filled.`
+    `ELEK_IO_CHANNEL asks for "${channel}", but Project "${alias}" (${projectId}) in the data directory "${core.options.dataDir}" is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${channel}". Unset ELEK_IO_CHANNEL or set it to "draft" to read those drafts, or for "${channel}" point ELEK_IO_DATA_DIR at a directory of its own, which "elek provision" or the elek() integration with a remoteUrl fills from the remote.`
   );
 }
 

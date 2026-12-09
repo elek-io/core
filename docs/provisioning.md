@@ -203,7 +203,7 @@ Applications can recognize a provisioned copy through the `isProvisioned` field 
 - **`VersionSkew`**: the content was written by a newer Core than the pipeline uses. Update the `@elek-io/core` dependency to at least the version named in the error.
 - **"Could not reach the remote ... so nothing was built"**: the fetch failed, see [Building offline](#building-offline). The `cause` names the git failure. Re-run the build once the remote is reachable again, or, for a ref other than `draft`, pin the exact version the copy already holds.
 - **"managed by another application"**: the data directory holds a working copy, which keeps drafts rather than the ref that was asked for, see [How provisioning behaves](#how-provisioning-behaves). Build the drafts, or give the build a data directory of its own.
-- **"ELEK_IO_CHANNEL asks for ..."**: the same copy reached an Astro loader while the variable named `release` or `preview`. Unset it for local development, or declare the Project with a `remoteUrl` so `elek()` provisions the channel.
+- **"ELEK_IO_CHANNEL asks for ..."**: the same copy reached an Astro loader while the variable named `release` or `preview`. Unset it for local development, or give that build a data directory of its own, which `elek provision` or `elek()` fills with the channel. A `remoteUrl` on its own does not help here, because provisioning refuses the same copy before any loader runs.
 - **Project not found, pointing at `elek()`**: the Astro loaders ran without the Project being present. Add the integration, or make sure `ELEK_IO_DATA_DIR` points at the directory that holds it.
 
 ## See also

@@ -109,10 +109,15 @@ describe('ensureProjectAvailable', function () {
       expect(message).toContain(project.id);
       expect(message).toContain(core.options.dataDir);
       expect(message).toContain(`"${channel}"`);
-      // The ways out it names
+      // The ways out it names. The channel needs a data directory of
+      // its own, because provisioning refuses this same copy before any
+      // loader runs, so a remoteUrl on its own leads back here
       expect(message).toContain('ELEK_IO_CHANNEL');
+      expect(message).toContain('ELEK_IO_DATA_DIR at a directory of its own');
       expect(message).toContain('remoteUrl');
-      expect(message).toContain('ELEK_IO_DATA_DIR');
+      expect(message.indexOf('ELEK_IO_DATA_DIR')).toBeLessThan(
+        message.indexOf('remoteUrl')
+      );
     }
   });
 
