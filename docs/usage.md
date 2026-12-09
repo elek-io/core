@@ -891,7 +891,7 @@ So an Asset an editor keeps in the Project for another reason never reaches the 
 
 - The Collections a build reads are the ones under `collections`, so one left out publishes nothing. A loader you declare yourself takes them as `collections`, see [declaring collections explicitly](#declaring-collections-explicitly).
 - An Asset whose last reference an editor removed leaves the site with the next build, also on a checkout that was built before. A build removes only files a build of that Project wrote, which it keeps a record of in `src/elek/<alias>/copied-assets.json`. Delete that file together with both directories to start over.
-- A reference to an Asset the Project does not hold stops the build with `PreconditionFailed`, naming every Entry and field that holds one.
+- A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field that holds one.
 - **Every file below the public directory can be downloaded and indexed by a search engine**, whether a page links it or not. So a build lists each file it made public by its address on the site, as `[elek-assets]` lines of the build output. An image is not among them: it reaches the output only where a page imports it.
 
 #### Where the binaries are saved

@@ -1097,9 +1097,7 @@ describe('the Assets loader', function () {
     );
 
     expect(error).toBeInstanceOf(CoreError);
-    expect(error instanceof CoreError && error.type).toEqual(
-      'PreconditionFailed'
-    );
+    expect(error instanceof CoreError && error.type).toEqual('Conflict');
     const message = error instanceof CoreError ? error.message : '';
     expect(message).toContain(`"${missing}"`);
     expect(message).toContain(`"${entry.id}"`);

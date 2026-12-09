@@ -933,10 +933,10 @@ function assertDirsUsable(props: {
 }
 
 /**
- * Throws `PreconditionFailed` naming every Entry and field that references an
- * Asset the Project does not hold, rather than building a site linking a file
- * that is not there. Only an edit outside Core leaves one, because a write
- * and a sync both refuse it.
+ * Throws `Conflict` naming every Entry and field that references an Asset the
+ * Project does not hold, rather than building a site linking a file that is
+ * not there. Only an edit outside Core leaves one, because a write and a sync
+ * both refuse it.
  */
 function assertEveryReferenceHeld(
   alias: string,
@@ -954,7 +954,7 @@ function assertEveryReferenceHeld(
         `- Asset "${id}", referenced by Entry "${holder.entryId}" in field "${holder.fieldSlug}"`
     )
   );
-  throw CoreError.preconditionFailed(
+  throw CoreError.conflict(
     `Project "${alias}" does not hold every Asset the content this site reads references:\n${named.join('\n')}\nRestore each Asset, or remove the reference to it, then build again.`
   );
 }
