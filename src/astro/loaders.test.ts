@@ -878,6 +878,91 @@ describe('the Assets loader', function () {
     expect([...second.store.keys()]).toEqual([]);
   });
 
+  it('takes the files of a publicDir it no longer writes into with it', async function () {
+    const { project, collection } = await referencingProject();
+    const markdown = await createMarkdownCollection(project.id);
+    const document = await createDocument(project.id);
+    await core.entries.create({
+      projectId: project.id,
+      collectionId: markdown.id,
+      values: {
+        ...titleValue(),
+        body: {
+          objectType: 'value',
+          valueType: 'mdast',
+          content: {
+            en: {
+              type: 'root',
+              children: [
+                {
+                  type: 'paragraph',
+                  children: [
+                    {
+                      type: 'assetReference',
+                      assetId: document.id,
+                      alt: 'The handbook',
+                      title: null,
+                    },
+                  ],
+                },
+              ],
+            },
+            de: null,
+          },
+        },
+      },
+    });
+    const collections = [collection.id, markdown.id];
+    const { root } = await loadAssets({ projectId: project.id, collections });
+    const first = publicPathOf(root, document);
+    expect(await Fs.pathExists(first)).toBe(true);
+
+    // The same build with the file saved somewhere else, which leaves the
+    // first directory holding a file the site still serves
+    await loadAssets({
+      projectId: project.id,
+      collections,
+      root,
+      publicDir: Path.join(root, 'public', 'downloads'),
+    });
+
+    expect(await Fs.pathExists(first)).toBe(false);
+    expect(
+      await Fs.pathExists(
+        Path.join(
+          root,
+          'public',
+          'downloads',
+          `${document.id}.${document.extension}`
+        )
+      )
+    ).toBe(true);
+  });
+
+  it('removes a recorded file that somebody deleted already', async function () {
+    const { project, collection, asset, entry } = await referencingProject();
+    const { root } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+    });
+    // Cleaning the directory by hand is normal, it is a derived artifact
+    await Fs.remove(imagePathOf(root, asset));
+    await core.entries.delete({
+      projectId: project.id,
+      collectionId: collection.id,
+      id: entry.id,
+    });
+
+    const { lines } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+    });
+
+    expect(lines.filter((line) => line.level === 'error')).toEqual([]);
+    expect(await Fs.pathExists(imagePathOf(root, asset))).toBe(false);
+  });
+
   it('writes nothing of its record while a sync copies and removes nothing', async function () {
     const { project, collection } = await referencingProject();
     const { root } = await loadAssets({
@@ -1135,6 +1220,18 @@ describe('the Assets loader', function () {
       expect.stringContaining('publicDir'),
     ]);
     expect(warnings[0]?.message).toContain(astroPublicDir);
+    // Nothing of that directory is recorded, so no later build removes a
+    // file there that it cannot tell from one of the site's own
+    expect(
+      await Fs.readJson(
+        Path.join(root, 'src', 'elek', 'website', 'copied-assets.json')
+      )
+    ).toEqual({
+      images: {
+        folder: 'src/elek/website/images',
+        names: [`${asset.id}.${asset.extension}`],
+      },
+    });
   });
 });
 
