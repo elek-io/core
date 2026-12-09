@@ -65,7 +65,7 @@ export default defineConfig({
 
 Your `content.config.ts` imports the same config and references each Project by its alias, see [`usage.md`](./usage.md#astro-integration).
 
-On your own machine, where the Project is managed by the Desktop app, the integration reads that copy as it is for the drafts, so `astro dev` keeps showing your live edits once it asks for them: `ELEK_IO_CHANNEL=draft`, or `ref: 'draft'` in the declaration while that variable names no other channel. The config above asks for the default `release`, which such a copy does not hold, so that build refuses, and so does `preview`, see [How provisioning behaves](#how-provisioning-behaves). Without the integration, a build on an empty runner fails with an error pointing here.
+On your own machine, where the Project is managed by the Desktop app, the integration reads that copy as it is for the drafts, so `astro dev` keeps showing your live edits once it asks for them: `ELEK_IO_CHANNEL=draft`, or `ref: 'draft'` in the declaration while that variable names no other channel. The config above asks for the default `release`, which such a copy does not hold, so that build refuses, as does one asking for `preview`, see [How provisioning behaves](#how-provisioning-behaves). Without the integration, a build on an empty runner fails with an error pointing here.
 
 ## Authentication for private remotes
 
@@ -169,7 +169,7 @@ These refs build without the network:
 - An exact version pin a provisioned copy already holds: tags never move, so the remote is skipped entirely. Nothing is fetched and nothing is logged as a problem.
 - `draft` of a copy another application manages, such as the Desktop app's, which is read as it is and never fetched at all.
 
-Everywhere else a fetch runs, and one that fails refuses the build with a `PreconditionFailed` naming the Project, the requested ref and the git failure as its `cause`. The copy in the data directory holds what the last reachable remote decided, which is not what the ref names any more. What the refusal names as the way out depends on the ref:
+Every other ref is fetched, and a fetch that fails refuses the build with a `PreconditionFailed` naming the Project, the requested ref and the git failure as its `cause`. The copy in the data directory holds what the last reachable remote decided, which is not what the ref names any more. What the refusal names as the way out depends on the ref:
 
 - `release`, `preview` or a version: re-run the build once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network at all.
 - `draft` of a provisioned copy: re-run the build once the remote answers. Provisioning fetches the drafts on every run, so there is no offline way to build them and the refusal names none.

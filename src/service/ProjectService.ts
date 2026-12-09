@@ -412,8 +412,8 @@ export class ProjectService
   }
 
   /**
-   * Refuses a refresh whose network phase failed, naming a pin as the
-   * way to build without the network, which the drafts have none of
+   * Refuses a refresh whose network phase failed, naming the offline
+   * way out the ref has, which the drafts have none of
    *
    * The copy on disk holds whatever the last reachable remote decided,
    * which is not what the ref names any more. A pin is a way out only
