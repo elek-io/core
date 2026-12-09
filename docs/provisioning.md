@@ -65,7 +65,11 @@ export default defineConfig({
 
 Your `content.config.ts` imports the same config and references each Project by its alias, see [`usage.md`](./usage.md#astro-integration).
 
-On your own machine, where the Project is managed by the Desktop app, the integration reads that copy as it is for the drafts, so `astro dev` keeps showing your live edits once it asks for them: `ELEK_IO_CHANNEL=draft`, or `ref: 'draft'` in the declaration while that variable names no other channel. The config above asks for the default `release`, which such a copy does not hold, so that build refuses, as does one asking for `preview`, see [How provisioning behaves](#how-provisioning-behaves). Without the integration, a build on an empty runner fails with an error pointing here.
+On your own machine, where the Project is managed by the Desktop app, the integration reads that copy as it is for the drafts. The config above asks for the default `release`, which such a copy does not hold, so that build refuses, see [How provisioning behaves](#how-provisioning-behaves).
+
+- `ELEK_IO_CHANNEL=draft` keeps `astro dev` on your live edits, and so does `ref: 'draft'` in the declaration while that variable names no other channel.
+- `preview` refuses such a copy just like `release`.
+- Without the integration, a build on an empty runner fails with an error pointing here.
 
 ## Authentication for private remotes
 

@@ -37,8 +37,7 @@ export function getCore(): ElekIoCore {
  * application, which holds drafts rather than either channel.
  *
  * The way out it names for the channel is a data directory of its own,
- * because provisioning refuses the same copy before any loader runs, so
- * a remoteUrl alone leaves the build where it was.
+ * because provisioning refuses the same copy before any loader runs.
  */
 export async function ensureProjectAvailable(
   core: ElekIoCore,

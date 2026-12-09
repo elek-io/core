@@ -168,7 +168,7 @@ So the split is structural instead:
 - `provisionFetch` holds everything that talks to the remote, `ls-remote` and the fetches, and touches nothing else.
 - `provisionRefresh` moves the working tree afterwards.
 
-So only a failure of the first becomes `rejectUnreachableRemote`'s refusal, which names a pin as the way to build offline:
+So only a failure of the first becomes `rejectUnreachableRemote`'s refusal, which names a pin as the way to build offline where the ref resolves through tags, and says there is none for `draft`, which is fetched on every run:
 
 - A failure of the second stops with its own error, because the copy may be half updated and no message about the network would describe it. That is also why a branch the remote does not advertise is reported by the working-tree phase, even though `ls-remote` is what discovered it.
 - Answers from a reachable remote stay hard as they always were. "No Release published", an unknown version, a wrong Project and `VersionSkew` are content states, not outages.
