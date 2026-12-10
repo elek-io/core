@@ -187,7 +187,7 @@ One call, five steps, and nothing reaches the remote until the last:
    - A field whose `ofComponents` names a Component that is not there, carried as `{ objectType, id, fieldDefinitionId, componentId }` each.
    - Components pointing at each other in a ring, carried as the ids of each ring, the first repeated at its end.
    - A row of a website's Mapping, or of the Mapping of the version that waits, keyed by a Collection or a field the Contract at that version does not hold, carried as `{ destinationId, version, contractCollectionId, contractFieldDefinitionId }` each.
-   - Two Collections or two Components under one slug, or two Destinations under one name, carried as `{ objectType, ids }` each. The message names the ids, never the slug or the name.
+   - Two Collections, two Components or two Assets under one slug, or two Destinations under one name, carried as `{ objectType, ids }` each. The message names the ids, never the slug or the name.
 5. **Push**, uploading the LFS objects first, see [Git LFS](#git-lfs).
 
 A remote that advanced between the fetch and the push rejects the push as non-fast-forward. Core answers that by re-integrating and trying again, up to five attempts before the `PreconditionFailed` reaches you.
@@ -342,7 +342,7 @@ Tags made before the Project had a remote reach it with [the first push](#the-fi
 | --- | --- |
 | `Unauthorized` (401) | A commit is attempted with no User set, or the remote rejects the credentials. Cloning needs no User. |
 | `PreconditionFailed` (412) | `clone()` meets a remote without a `draft` branch, `getChanges()` or a guarded `delete()` runs without a remote `origin`, a write, a sync or a Release is attempted while the Project is off `draft`, a write is attempted on a read-only Core or against a provisioned copy, a push is rejected as non-fast-forward, `synchronize()` meets a dirty working tree, a rebase conflict or a remote holding anything but the Project, or a push fails because the remote does not support Git LFS or, for a Release or a first push, atomic pushes. Also when git cannot load a shared library it needs, see [`usage.md`](./usage.md#installing-and-instantiating), and when elek.io Cloud or its git host cannot answer for a Project's credential. A refused `synchronize()` names its cause, see below. |
-| `Conflict` (409) | `clone()` targets an already-present Project, a guarded `delete()` has unpushed commits, or `synchronize()` would integrate dangling references, a Single Entry holding several Entries, or a slug or a website's name two objects share. |
+| `Conflict` (409) | `clone()` targets an already-present Project, a guarded `delete()` has unpushed commits, `create()` or `update()` takes a slug another object holds, or `synchronize()` would integrate dangling references, a Single Entry holding several Entries, or a slug or a website's name two objects share. |
 | `BadRequest` (400) | A `core.git.push()` combines the `all` and `refs` options, which are mutually exclusive. |
 | `Internal` (500) | The underlying git command exits non-zero (no upstream, merge conflict, network, ...). |
 

@@ -27,7 +27,7 @@ Each Project is a self-contained git repository:
 |-- .gitignore
 |-- project.json                      project metadata: name, description, version, settings
 |-- assets/
-|   |-- {assetId}.json                asset metadata (name, description, extension, mimeType, size)
+|   |-- {assetId}.json                asset metadata (name, slug, description, extension, mimeType, size)
 |-- collections/
 |   |-- {collectionId}/
 |   |   |-- collection.json           collection metadata: name, slug, icon, field definitions
@@ -74,7 +74,7 @@ On top of that envelope:
 - `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `isSingleEntry`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
 - `component.json` adds `name`, `slug` and `fieldDefinitions`.
 - An Entry file adds `values`, keyed by field-definition slug.
-- An asset metadata file adds `extension`, `mimeType` and `size`.
+- An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in an export.
 - `contract.json` adds `name` and the `origin` it comes from. A `{version}.json` beside it is no object file and carries the version, the commit and the Contract itself.
 - `destination.json` adds `name`, `kind`, the `contract` it follows with the version in use, the `mapping`, `waiting` for a newer version of the Contract with a Mapping of its own, and `createdFromTheme` for what it created from the theme. It names every one of them, so a file leaving one out is refused rather than read with a default.
 
@@ -82,9 +82,11 @@ The `coreVersion` stamp on each file is what the migration chain reads when upgr
 
 ## The slug index
 
-Resolving a Collection or Component slug to an id, and checking that a new slug is free, both go through a UUID-to-slug map. It lives in memory, per Core instance, and is built by scanning the entity folders and reading each entity file the first time something needs it. A slug two of them share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids.
+One UUID-to-slug map per kind of object carries two things: resolving a Collection or Component slug to an id, and checking that a Collection's, Component's or Asset's slug is free.
 
-Nothing on disk backs it:
+Each map lives in memory, per Core instance, and is built by listing the Project's objects of that kind and reading each of their files the first time something needs it. A slug two objects share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids.
+
+Nothing on disk backs a map:
 
 - A Core that has just started rebuilds the map on the first slug lookup or slug-uniqueness check of a Project.
 - The map is dropped when the process ends, so it can never be stale across runs.

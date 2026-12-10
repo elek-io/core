@@ -257,9 +257,8 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
 
   /**
    * Rewrites the sidecar and commits it, storing `name` as given. With
-   * `newFilePath` it also replaces the binary, re-deriving `extension`,
-   * `mimeType` and `size`, and deletes the previous binary only when the new
-   * extension differs.
+   * `newFilePath` it replaces the binary too, re-deriving `extension`,
+   * `mimeType` and `size`, and removing the old one if the extension differs.
    *
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
    * off the `draft` branch, `Conflict` on a changed slug another Asset holds,

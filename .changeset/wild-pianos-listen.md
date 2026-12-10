@@ -1,0 +1,39 @@
+---
+'@elek-io/core': minor
+---
+
+**An Asset keeps the name it was given and carries a slug of its own beside it.** `core.assets.create()` and `core.assets.update()` take a required `slug` and store `name` as it was typed, trimmed at its ends. A Core before this release ran `name` through its slugifier, so `"My Logo"` was stored as `"my-logo"`, and `"写真"` became an empty name that failed the file's own schema.
+
+```typescript
+const asset = await core.assets.create({
+  projectId: project.id,
+  filePath: Path.resolve('./logo.png'),
+  name: 'My Logo',
+  slug: 'my-logo',
+  description: 'The company logo',
+});
+```
+
+What the slug is and what it does:
+
+- 1 to 128 chars, lowercase with hyphens, no reserved values, and unique within the Project. Core never derives one from the name, so suggest one in your own interface as you do for a Collection or a Component.
+- `create()`, and an `update()` that changes it, throw `Conflict` naming the Asset that holds it by id. Neither message carries the slug, which is made from what a User typed.
+- It names the Asset's file where the Asset leaves the Project: `<slug>.<extension>` in a site `elekAssetsLoader` builds and in a `separate` export. Inside the Project the binary keeps `lfs/<id>.<extension>`.
+- A changed slug moves the address of the file a site serves at the next build, as a renamed Entry slug moves its page, and counts as a `metadataChanged` patch in a Release's diff.
+- `core.projects.synchronize()` refuses a merged tree holding two Assets under one slug, with `Conflict` carrying `{ objectType: 'asset', ids }`, as it does for two Collections or two Components.
+
+**An older Project has to add the key to every `assets/<id>.json` by hand.** There is no migration. The older Core had slugified the name, so copy `name` into `slug`:
+
+```diff
+   "name": "my-logo",
++  "slug": "my-logo",
+   "description": "The company logo",
+```
+
+Two Assets that were left under one name need two different slugs, because a slug is unique within the Project.
+
+Until the key is there the Asset is one Core cannot read: `assets.list()` answers it in `unreadable` and leaves it out of `list`, `assets.read()` throws `Internal`, and `projects.upgrade()` refuses the whole Project with `BadRequest`. A sync and a site build refuse as they do for any file Core cannot read, see `docs/git-and-sync.md`.
+
+Make the edit while no app has the Project open, because a running Core keeps what it read, and commit it. A read at a `commitHash` an older Core wrote keeps failing afterwards, because the Project's history still holds the file without the key.
+
+See `docs/asset-management.md`.

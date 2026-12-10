@@ -51,7 +51,7 @@ Each Project becomes a folder tree, and Asset **binaries are copied in** (with e
 {outDir}/project-{projectId}/
 |-- project.json
 |-- assets/
-|   |-- {assetId}.{extension}     copied binary
+|   |-- {assetSlug}.{extension}   copied binary
 |   |-- assets.json               all asset metadata
 |-- components/
 |   |-- {componentSlug}.json      one per Component

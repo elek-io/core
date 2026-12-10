@@ -384,6 +384,7 @@ export async function seedRemoteWithRelease() {
     remotePath,
     collectionId: collection.id,
     assetId: asset.id,
+    assetSlug: asset.slug,
     assetExtension: asset.extension,
     previewVersion: preview.version,
     releaseVersion: release.version,

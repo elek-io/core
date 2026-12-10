@@ -130,7 +130,7 @@ Every change `prepare()` can report is below, with the bump it contributes. The 
 | `assetChanges` | `deleted` | major | The Asset is gone |
 | `assetChanges` | `added` | minor | An Asset the released state does not hold |
 | `assetChanges` | `binaryChanged` | patch | The Asset's `extension`, `mimeType` or `size` |
-| `assetChanges` | `metadataChanged` | patch | The Asset's `name` or `description` |
+| `assetChanges` | `metadataChanged` | patch | The Asset's `name`, `slug` or `description` |
 | `entryChanges` | `deleted` | major | The Entry is gone |
 | `entryChanges` | `added` | minor | An Entry the released state does not hold |
 | `entryChanges` | `modified` | patch | The Entry's Values. Where either side is a file this Core cannot read, its whole file, see [A Release an older Core made](#a-release-an-older-core-made) |

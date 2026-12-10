@@ -110,7 +110,7 @@ export const collections = {
     // Verify the Asset file was actually saved to disk
     const savedAssetPath = Path.join(
       assetOutDir,
-      `${asset.id}.${asset.extension}`
+      `${asset.slug}.${asset.extension}`
     );
     expect(await Fs.pathExists(savedAssetPath)).toBe(true);
 

@@ -424,6 +424,24 @@ describe('An Asset keeps its name and carries a slug', function () {
     ).toEqual(name.trim());
   });
 
+  it('refuses a slug that is not one lowercase, hyphenated path segment', async function () {
+    const asset = await createNamed('Keeps its own slug', 'own-slug');
+
+    for (const slug of ['My-Logo', 'my logo', 'index', 'my/logo', '']) {
+      await expectCoreError(createNamed('A name', slug), 'BadRequest');
+      await expectCoreError(
+        core.assets.update({
+          projectId: project.id,
+          id: asset.id,
+          name: asset.name,
+          slug,
+          description: asset.description,
+        }),
+        'BadRequest'
+      );
+    }
+  });
+
   it('refuses a slug another Asset holds, naming that Asset by id', async function () {
     const holder = await createNamed('The first', 'one-slug-only');
     const before = await core.assets.count({ projectId: project.id });
@@ -549,6 +567,56 @@ describe('An Asset keeps its name and carries a slug', function () {
       // Back to what Core wrote, so the Project is left as it was found
       await Fs.writeFile(filePath, asWritten);
       await reader.dispose();
+    }
+  });
+
+  it('refuses the upgrade and a historical read while an Asset carries no slug', async function () {
+    const own = await createProject();
+    const asset = await core.assets.create({
+      projectId: own.id,
+      filePath: Path.resolve('src/test/data/150x150.png'),
+      name: 'older-asset',
+      slug: 'older-asset',
+      description: 'A 150x150 image',
+    });
+    const filePath = core.util.pathTo.assetFile(own.id, asset.id);
+    const parsed = JSON.parse(await Fs.readFile(filePath, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    const { slug: _, ...withoutTheSlug } = parsed;
+    await Fs.writeJson(filePath, withoutTheSlug);
+    const ownPath = core.util.pathTo.project(own.id);
+    await core.git.add(ownPath, [filePath]);
+    await core.git.commit(ownPath, {
+      method: 'update',
+      reference: { objectType: 'asset', id: asset.id },
+    });
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const history = await reader.assets.history({
+        projectId: own.id,
+        id: asset.id,
+      });
+      // The commit that holds the file without the key keeps failing, which
+      // adding the key to the working tree does not change
+      await expectCoreError(
+        reader.assets.read({
+          projectId: own.id,
+          id: asset.id,
+          commitHash: history[0]?.hash,
+        }),
+        'BadRequest'
+      );
+      await expectCoreError(
+        reader.projects.upgrade({ id: own.id, force: true }),
+        'BadRequest'
+      );
+    } finally {
+      await reader.dispose();
+      await own.destroy();
     }
   });
 });

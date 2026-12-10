@@ -17,7 +17,8 @@ The metadata file (`AssetFile`) carries:
 {
   objectType: 'asset',
   id: string,            // UUID
-  name: string,          // plain string, slugified on write
+  name: string,          // plain string, stored as given
+  slug: string,          // unique in the Project, lowercase and hyphenated
   description: string,   // plain string
   extension: string,     // derived from the file, readonly
   mimeType: string,      // derived from the file, readonly
@@ -26,7 +27,11 @@ The metadata file (`AssetFile`) carries:
 }
 ```
 
-`name` and `description` are **plain strings, not translatable** (unlike Entry values). Note that `name` is run through Core's slugifier on write, so `"My Logo"` is stored as `"my-logo"`.
+`name` and `description` are **plain strings, not translatable** (unlike Entry values). The `slug` sits beside the name:
+
+- `name` is stored as it was given, trimmed at its ends, so `"My Logo"` stays `"My Logo"` and `"写真"` stays `"写真"`.
+- `slug` is the caller's: 1 to 128 chars, lowercase with hyphens, no reserved values, and unique within the Project. Core never derives one from the name.
+- The `slug` names the Asset's file where the Asset leaves the Project, in a site's build and in an export. Inside the Project the file keeps its id.
 
 When you read an Asset, Core returns the metadata plus an `absolutePath` pointing at the binary on disk - so an `Asset` is an `AssetFile` plus `absolutePath`.
 
@@ -39,11 +44,14 @@ const asset = await core.assets.create({
   projectId: project.id,
   filePath: Path.resolve('./logo.png'),
   name: 'Logo',
+  slug: 'logo',
   description: 'The company logo',
 });
 ```
 
 Core derives the `mimeType` and `extension` from the file using the `mime` package, reads the `size` from the filesystem, copies the binary into `lfs/`, writes the metadata JSON, and commits both. If `mime` cannot determine a type or extension for the file, `create()` throws `BadRequest`. There is no MIME allowlist at creation - any type the `mime` package recognizes is accepted.
+
+`slug` is required and is yours to choose. Suggest one from the name in your own interface, because Core takes what it is given and throws `Conflict`, naming the Asset that holds it by id, for a slug another Asset of the Project already holds.
 
 ## Reading and extracting
 
@@ -55,9 +63,11 @@ Core derives the `mimeType` and `extension` from the file using the `mime` packa
 
 ## Updating
 
-`update({ projectId, id, name, description, newFilePath? })` changes the metadata and, if `newFilePath` is given, replaces the binary.
+`update({ projectId, id, name, slug, description, newFilePath? })` changes the metadata and, if `newFilePath` is given, replaces the binary.
 
 Replacing the binary re-derives `extension`, `mimeType` and `size` and copies in the new file. The previous binary is removed only when the new file's extension differs, because a same-extension replacement reuses the same path and removing it would delete the file just written.
+
+Send the Asset's current `slug` back to keep it. A changed one has to be free, so an update onto a slug another Asset holds throws `Conflict` and writes nothing. A site built after a changed slug serves the file under the new name, and the old address is gone, as it is for a renamed Entry.
 
 ## Deleting
 
