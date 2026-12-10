@@ -285,6 +285,25 @@ describe('a props schema of a public call', function () {
 });
 
 describe('a schema that reads a file rather than a call', function () {
+  it.each([
+    ['projectSchema'],
+    ['assetSchema'],
+    ['collectionSchema'],
+    ['componentSchema'],
+    ['entrySchema'],
+  ])('%s carries the four keys no call takes', function (name) {
+    const [shape] = shapesOf(schemaNamed(name));
+
+    expect(Object.keys(shape ?? {})).toEqual(
+      expect.arrayContaining([
+        'objectType',
+        'coreVersion',
+        'created',
+        'updated',
+      ])
+    );
+  });
+
   it('takes a key an older Core wrote, so a Project stays upgradable', function () {
     const parsed = schemas.migrateEntrySchema.safeParse({
       id: crypto.randomUUID(),
