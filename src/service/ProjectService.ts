@@ -77,6 +77,7 @@ import {
   projectMigrations,
 } from './migrations/index.js';
 import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import { acceptedContentLossOf } from '../util/contentLoss.js';
 import { redactUrlCredentials } from '../util/git.js';
 import { INITIAL_PROJECT_VERSION } from '../util/release.js';
@@ -2169,16 +2170,7 @@ export class ProjectService
           collectionFilePath,
           (acceptedContentLoss) =>
             this.collectionService.update({
-              projectId,
-              id: migratedCollectionFile.id,
-              name: migratedCollectionFile.name,
-              slug: migratedCollectionFile.slug,
-              description: migratedCollectionFile.description,
-              icon: migratedCollectionFile.icon,
-              isSingleEntry: migratedCollectionFile.isSingleEntry,
-              fieldDefinitions: migratedCollectionFile.fieldDefinitions,
-              entryTitleFieldDefinitionId:
-                migratedCollectionFile.entryTitleFieldDefinitionId,
+              ...collectionUpdateProps(projectId, migratedCollectionFile),
               ...(acceptedContentLoss && { acceptedContentLoss }),
             })
         );

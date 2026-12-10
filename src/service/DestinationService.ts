@@ -61,11 +61,11 @@ import {
   type PaginatedList,
   type ReadDestinationProps,
   type SwitchDestinationVersionProps,
-  type UpdateCollectionProps,
   type UpdateDestinationProps,
   type Uuid,
   type Value,
 } from '../schema/index.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import {
   contractComponentsNeeded,
   fieldDefinitionsFromContract,
@@ -1133,7 +1133,7 @@ export class DestinationService
           );
           if (itself.size > 0) {
             await this.collectionService.update({
-              ...collectionAsItIs(validatedProps.projectId, created),
+              ...collectionUpdateProps(validatedProps.projectId, created),
               fieldDefinitions: withSelfReferences(
                 created.fieldDefinitions,
                 itself,
@@ -1300,7 +1300,7 @@ export class DestinationService
         }
 
         await this.collectionService.update({
-          ...collectionAsItIs(validatedProps.projectId, collection),
+          ...collectionUpdateProps(validatedProps.projectId, collection),
           fieldDefinitions: [
             ...collection.fieldDefinitions,
             ...fields.fieldDefinitions,
@@ -2047,28 +2047,6 @@ export class DestinationService
       ...destinationFile,
     };
   }
-}
-
-/**
- * A Collection of the Project as `collections.update()` takes it, so a call
- * that changes one part of it carries the keys the call names and none of
- * the ones only its file holds.
- */
-function collectionAsItIs(
-  projectId: Uuid,
-  collection: Collection
-): UpdateCollectionProps {
-  return {
-    projectId,
-    id: collection.id,
-    name: collection.name,
-    slug: collection.slug,
-    description: collection.description,
-    icon: collection.icon,
-    isSingleEntry: collection.isSingleEntry,
-    fieldDefinitions: collection.fieldDefinitions,
-    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
-  };
 }
 
 /** A Contract read from a theme, to keep in the Project at its origin */
