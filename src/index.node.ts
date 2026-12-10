@@ -177,8 +177,8 @@ export default class ElekIoCore {
 
     // Every environment value is resolved before the first refusal is
     // thrown, so an environment holding two unusable values names both
-    // rather than only the first. The value beside each call is the one an
-    // unset variable gives, and the throw below keeps it out of this Core
+    // rather than only the first. The value beside each call stands in for
+    // a refused one, which the throw below keeps out of this Core
     const refusals: string[] = [];
     const resolved = <T>(resolve: () => T, whenRefused: T): T => {
       try {
@@ -204,7 +204,7 @@ export default class ElekIoCore {
       ''
     );
     // The Cloud git address is built from the Cloud address, so a refused
-    // address leaves nothing to check here
+    // address, which stands in as the empty string, leaves nothing to check
     const cloudGitUrl =
       cloudUrl === ''
         ? null
