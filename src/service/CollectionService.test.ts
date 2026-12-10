@@ -9,6 +9,7 @@ import {
   expect,
   it,
 } from 'vitest';
+import { ZodError } from 'zod';
 import ElekIoCore from '../index.node.js';
 import { CoreError } from '../util/shared.js';
 import core, {
@@ -75,6 +76,68 @@ describe('CollectionService', function () {
     expect(collection.description.en).toEqual(
       'The title should be short and catchy, to grab the users attention.'
     );
+  });
+
+  it('refuses a whole Collection that was read, naming the keys update does not take', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+    // What every caller used to send back, which carried four keys only the
+    // file holds. TypeScript does not check a key in a spread
+    const updating = core.collections.update({
+      ...read,
+      ...collectionUpdateProps(project.id, read),
+      icon: 'newspaper',
+    });
+
+    await expect(updating).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(updating).rejects.toThrow('objectType');
+    await expect(updating).rejects.toThrow('coreVersion');
+    await expect(updating).rejects.toThrow('created');
+    await expect(updating).rejects.toThrow('updated');
+    // The keys are on the cause as well, so an app names them itself
+    const refusal = await updating.catch((error: unknown) => error);
+    const cause = refusal instanceof CoreError ? refusal.cause : null;
+    expect(cause).toBeInstanceOf(ZodError);
+    expect(cause instanceof ZodError ? cause.issues : []).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['objectType', 'coreVersion', 'created', 'updated'],
+      }),
+    ]);
+    expect(
+      (
+        await core.collections.read({
+          projectId: project.id,
+          id: collection.id,
+        })
+      ).icon
+    ).not.toEqual('newspaper');
+  });
+
+  it('takes the same change with the keys update names, as the docs show', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+
+    const updated = await core.collections.update({
+      projectId: project.id,
+      id: read.id,
+      name: read.name,
+      slug: read.slug,
+      description: read.description,
+      icon: 'newspaper',
+      fieldDefinitions: read.fieldDefinitions,
+      entryTitleFieldDefinitionId: read.entryTitleFieldDefinitionId,
+    });
+
+    expect(updated.icon).toEqual('newspaper');
+    collection = await core.collections.update({
+      ...collectionUpdateProps(project.id, updated),
+      icon: read.icon,
+    });
   });
 
   it('should be able to get a Collection of a specific commit', async function () {

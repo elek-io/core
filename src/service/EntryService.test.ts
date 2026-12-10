@@ -179,6 +179,27 @@ describe('EntryService', function () {
     expect(Object.keys(entryFromHistory.values).length).toEqual(3);
   });
 
+  it('refuses a misspelled commitHash rather than reading the Entry as it is now', async function () {
+    const history = await core.entries.history({
+      projectId: project.id,
+      collectionId: collection.id,
+      id: entry.id,
+    });
+    // TypeScript does not check a key in a spread, which is how a
+    // misspelled one reaches Core at all. Dropped, this call answered the
+    // Entry of the working tree rather than the one at the commit meant
+    const misspelled = { commitHsh: history.at(-1)?.hash };
+    const reading = core.entries.read({
+      projectId: project.id,
+      collectionId: collection.id,
+      id: entry.id,
+      ...misspelled,
+    });
+
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+  });
+
   it('should be able to list all Entries', async function () {
     const entries = await core.entries.list({
       projectId: project.id,

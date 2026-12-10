@@ -71,11 +71,12 @@ export type User = z.infer<typeof userSchema>;
  * refusing a key it does not name, so a misspelled one fails instead of
  * being dropped.
  *
- * `userFileSchema` above stays non-strict, because it reads a file rather
- * than a call, and a file an older Core wrote can carry a key this one does
- * not know.
+ * Discriminated on `userType`, so a refusal names what is wrong with the
+ * kind the caller sent rather than with both kinds. `userFileSchema` above
+ * stays non-strict, because it reads a file rather than a call, and a file
+ * an older Core wrote can carry a key this one does not know.
  */
-export const setUserSchema = z.union([
+export const setUserSchema = z.discriminatedUnion('userType', [
   localUserSchema.extend(userSettingsSchema.shape).strict(),
   cloudUserSchema.extend(userSettingsSchema.shape).strict(),
 ]);

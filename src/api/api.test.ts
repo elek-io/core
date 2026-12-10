@@ -552,6 +552,41 @@ describe('API', function () {
     expect(body.error.issues).toBeDefined();
   });
 
+  it('should return 422 naming a query parameter it does not know', async function () {
+    const res = await app.request('/content/v1/projects?limitt=1');
+
+    expect(res.status).toEqual(422);
+    const body = (await res.json()) as {
+      success: boolean;
+      error: { name: string; issues: { code: string; keys?: string[] }[] };
+    };
+    expect(body.success).toEqual(false);
+    expect(body.error.name).toEqual('ZodError');
+    expect(body.error.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['limitt'],
+      }),
+    ]);
+  });
+
+  it('refuses an unknown query parameter on a route scoped by a path', async function () {
+    const res = await app.request(
+      `/content/v1/projects/${project.id}/collections/${collection.id}/entries?ofset=1`
+    );
+
+    expect(res.status).toEqual(422);
+    const body = (await res.json()) as {
+      error: { issues: { code: string; keys?: string[] }[] };
+    };
+    expect(body.error.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['ofset'],
+      }),
+    ]);
+  });
+
   it('should return 404 for unknown routes', async function () {
     const res = await app.request('/this-does-not-exist');
 

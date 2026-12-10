@@ -85,7 +85,10 @@ A `CoreError` message is written for whoever made the call, and [`AbstractServic
 
 The rule at a throw site is that **the message may not repeat the caller's own string back**. It rarely needs to: a slug clash names the id of the entity holding the slug, which the caller does not know, rather than the slug, which they just sent.
 
-Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message.
+Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message, and two strings reach one that way:
+
+- the message a refinement authored, which can hold the Value it rejected
+- the name of a key a props schema refuses, which the caller just sent, where the file holds `Validation failed at <root> (unrecognized_keys)` alone
 
 ### Text Core did not author goes on the cause
 

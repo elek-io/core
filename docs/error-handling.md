@@ -33,9 +33,11 @@ Three fields say what happened, and each is read differently:
 
 | Field | Holds | What to do with it |
 | --- | --- | --- |
-| `message` | one sentence for a person, never a string the caller sent and never text Core did not author | show it, and write it into a log file |
+| `message` | one sentence for a person, never text Core did not author | show it, and write it into a log file |
 | `reason` | one value of `CoreErrorReason` where Core has one for what it refused, absent otherwise | branch on it, and pass it anywhere |
 | `cause` | whatever was originally thrown, which is where the text the message leaves out lives | read it while debugging, and keep it out of what you pass on |
+
+A message Core writes itself repeats no string the caller sent: a slug clash names the id of the entity holding the slug rather than the slug, which the caller just sent. A refusal of the props is Zod's own message instead, so it holds what a schema rejected, every key the call does not know included.
 
 `error.cause` carries git's own stdout and stderr for a failed git command, while the message keeps the redacted command line and the exit code. A file that will not parse puts `JSON.parse`'s own failure there, and the message names the file.
 
@@ -68,6 +70,40 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
 
 Each value names the state rather than the call, so a read-only Core, a provisioned copy, a loader that fails and a Cloud or git host that refuses name theirs wherever they are met. A refusal Core has no value for leaves `reason` absent, so branch on the `type` as well.
+
+## A key a call does not know
+
+Every call's props are a closed set, so a key the call does not name is refused with `BadRequest` rather than dropped. A misspelled one fails instead of making Core do something else than you asked:
+
+```typescript
+// Throws, naming "commitHsh". It used to answer the Entry as it is now
+await core.entries.read({ projectId, collectionId, id, commitHsh: hash });
+```
+
+One refusal names every key the call does not know, beside everything else that is wrong with the props. The `cause` is the `ZodError` behind it, whose `unrecognized_keys` issue carries them in `keys`, so an app can name them itself.
+
+So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `coreVersion`, `created` and `updated`, which no call takes:
+
+```typescript
+const collection = await core.collections.read({ projectId, id });
+
+// Refused, naming those four keys
+await core.collections.update({ ...collection, projectId, icon: 'newspaper' });
+
+// Taken, the keys update() names
+await core.collections.update({
+  projectId,
+  id: collection.id,
+  name: collection.name,
+  slug: collection.slug,
+  description: collection.description,
+  icon: 'newspaper',
+  fieldDefinitions: collection.fieldDefinitions,
+  entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+});
+```
+
+Reading a file is not a call, so a Project an older Core wrote still reads and still upgrades. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
 
 ## Consumer patterns
 
