@@ -329,7 +329,8 @@ The loader copies the Assets the content the site reads references, and removes 
 - Its zod schema sits beside the loader, as `elekConfigSchema` does, and accepts no `..` segment, no absolute folder and no separator inside a name. So a recorded path can only name a file inside a folder a build wrote into, and a record that is there and does not parse refuses the build rather than removing a file nobody wrote.
 - A recorded folder this build no longer writes into is cleaned whole, which is what takes a changed `publicDir`'s files with it.
 - A folder that cannot be expressed below the root is recorded as nothing and cleaned as nothing, with one warning. Only Astro's own `publicDir` lying outside the root reaches it, and the alternative, refusing the config, is one line but an outcome no criterion of this change asks for.
-- No record while either folder already holds files is the checkout an earlier version built, and it warns once per sync naming both folders. Removing those files instead would remove files no record says a build wrote, which is what the record exists to prevent. The warning stops by itself, because the first sync writes a record.
+- No record while either folder already holds files warns once per sync, naming both folders. Removing those files instead would remove files no record says a build wrote, which is what the record exists to prevent. The warning stops by itself, because the first sync writes a record.
+- That state is the checkout an earlier version built, and it is a shared folder holding the site's own files just as much. Nothing on disk tells the two apart, so the warning says what it found and asks only for the files an earlier version copied there. A fresh checkout of a site with a shared folder warns again, because the record is gitignored.
 
 ## Handing images to astro:assets
 
