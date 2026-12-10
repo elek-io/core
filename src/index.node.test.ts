@@ -159,6 +159,66 @@ describe('Node.js', function () {
     expect(envCore.options.isReadOnly).toEqual(false);
   });
 
+  it('leaves read-only mode off for an ELEK_IO_READ_ONLY of false', function () {
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'false');
+    const { core: envCore } = createTmpCore();
+
+    expect(envCore.options.isReadOnly).toEqual(false);
+  });
+
+  it('refuses an ELEK_IO_READ_ONLY it does not know, naming both values', function () {
+    // Anything but `true` used to count as false, so a typo meant to stop
+    // Core writing left it writing
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'yes');
+    const construct = () => new ElekIoCore();
+
+    expect(construct).toThrow(expect.objectContaining({ type: 'BadRequest' }));
+    expect(construct).toThrow(
+      'ELEK_IO_READ_ONLY must be "true" or "false", got "yes"'
+    );
+  });
+
+  it('takes the isReadOnly option beside an ELEK_IO_READ_ONLY it does not know', function () {
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'yes');
+    const { core: optionCore } = createTmpCore({ isReadOnly: true });
+
+    expect(optionCore.options.isReadOnly).toEqual(true);
+  });
+
+  it('names every unusable environment value in one refusal', function () {
+    vi.stubEnv('ELEK_IO_LOG_LEVEL', 'verbose');
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'yes');
+    vi.stubEnv('ELEK_IO_CLOUD_URL', 'nope');
+    vi.stubEnv('ELEK_IO_CLOUD_TOKEN', 'a token');
+    const construct = () => new ElekIoCore();
+
+    // One throw carries all four, so fixing one does not uncover the next
+    expect(construct).toThrow(
+      'ELEK_IO_LOG_LEVEL must be "error", "warn", "info" or "debug", got "verbose"'
+    );
+    expect(construct).toThrow(
+      'ELEK_IO_READ_ONLY must be "true" or "false", got "yes"'
+    );
+    expect(construct).toThrow(
+      'ELEK_IO_CLOUD_URL must be an http or https URL, got "nope"'
+    );
+    expect(construct).toThrow(
+      'ELEK_IO_CLOUD_TOKEN must be printable ASCII with no whitespace'
+    );
+  });
+
+  it('refuses an unusable ELEK_IO_CLOUD_URL without reading the git address it would derive', function () {
+    vi.stubEnv('ELEK_IO_CLOUD_URL', 'nope');
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', undefined);
+    const construct = () => new ElekIoCore();
+
+    expect(construct).toThrow(expect.objectContaining({ type: 'BadRequest' }));
+    expect(construct).toThrow(
+      'ELEK_IO_CLOUD_URL must be an http or https URL, got "nope"'
+    );
+    expect(construct).not.toThrow('ELEK_IO_CLOUD_GIT_URL');
+  });
+
   it('should respect the ELEK_IO_LOG_LEVEL environment variable', function () {
     vi.stubEnv('ELEK_IO_LOG_LEVEL', 'error');
     const { core: envCore } = createTmpCore();

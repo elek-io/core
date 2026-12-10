@@ -137,8 +137,8 @@ export interface DisposeResult {
  * at import, creates `<dataDir>/projects` and empties `<dataDir>/tmp` on
  * disk, and registers process-level exception and rejection handlers unless
  * `log.hasProcessErrorHandlers` is false. Throws `BadRequest` on invalid
- * options and on an unusable `ELEK_IO_LOG_LEVEL`, `ELEK_IO_CLOUD_URL`,
- * `ELEK_IO_CLOUD_GIT_URL` or `ELEK_IO_CLOUD_TOKEN`.
+ * options, and on an unusable `ELEK_IO_` value, naming every one of them
+ * in one message.
  *
  * @see ../docs/usage.md
  */
@@ -175,10 +175,60 @@ export default class ElekIoCore {
       throw CoreError.badRequest(parsedProps.error.message, parsedProps.error);
     }
 
-    const cloudUrl = resolveCloudUrl(parsedProps.data?.cloud?.url);
+    // Every environment value is resolved before the first refusal is
+    // thrown, so an environment holding two unusable values names both
+    // rather than only the first. The value beside each call is the one an
+    // unset variable gives, and the throw below keeps it out of this Core
+    const refusals: string[] = [];
+    const resolved = <T>(resolve: () => T, whenRefused: T): T => {
+      try {
+        return resolve();
+      } catch (error) {
+        if (error instanceof CoreError) {
+          refusals.push(error.message);
+          return whenRefused;
+        }
+        throw error;
+      }
+    };
+    const logLevel = resolved(
+      () => resolveLogLevel(parsedProps.data?.log?.level),
+      'info'
+    );
+    const isReadOnly = resolved(
+      () => resolveReadOnly(parsedProps.data?.isReadOnly),
+      false
+    );
+    const cloudUrl = resolved(
+      () => resolveCloudUrl(parsedProps.data?.cloud?.url),
+      ''
+    );
+    // The Cloud git address is built from the Cloud address, so a refused
+    // address leaves nothing to check here
+    const cloudGitUrl =
+      cloudUrl === ''
+        ? null
+        : resolved(
+            () => resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
+            null
+          );
+    // The token is a credential Core may forget while it runs, so it stays
+    // out of the options, which are configuration a host may log. Resolved
+    // before the logger, which registers process handlers a throw would leak
+    const cloudToken = resolved(
+      () => resolveCloudToken(parsedProps.data?.cloud?.token),
+      null
+    );
+    if (refusals.length > 0) {
+      throw CoreError.badRequest(
+        `elek.io Core cannot use its environment:\n${refusals
+          .map((refusal) => `- ${refusal}`)
+          .join('\n')}`
+      );
+    }
     this.options = {
       log: {
-        level: resolveLogLevel(parsedProps.data?.log?.level),
+        level: logLevel,
         hasProcessErrorHandlers:
           parsedProps.data?.log?.hasProcessErrorHandlers ?? true,
         // Spread rather than assigned, so an undeclared host version stays
@@ -191,14 +241,10 @@ export default class ElekIoCore {
       dataDir: resolveDataDir(parsedProps.data?.dataDir),
       cloud: {
         url: cloudUrl,
-        gitUrl: resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
+        gitUrl: cloudGitUrl,
       },
-      isReadOnly: resolveReadOnly(parsedProps.data?.isReadOnly),
+      isReadOnly,
     };
-    // The token is a credential Core may forget while it runs, so it stays
-    // out of the options, which are configuration a host may log. Resolved
-    // before the logger, which registers process handlers a throw would leak
-    const cloudToken = resolveCloudToken(parsedProps.data?.cloud?.token);
     const remoteToken = resolveRemoteAccessToken();
     this.pathTo = createPathTo(this.options.dataDir);
     this.utilities = { pathTo: this.pathTo };
