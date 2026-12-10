@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import * as schemas from './index.js';
 
 /**
- * The props of a public call are a closed set: a key the call does not name
- * is refused rather than dropped, so a misspelled one fails instead of
- * making Core do something else than the caller asked.
+ * The props of a public call are a closed set wherever a schema holds them:
+ * a key the call does not name is refused rather than dropped, so a
+ * misspelled one fails instead of making Core do something else than the
+ * caller asked.
  *
  * Every schema below is parsed with one key nobody declared, and has to
  * answer Zod's `unrecognized_keys` naming it. The seed beside a name is

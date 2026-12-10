@@ -75,7 +75,11 @@ return this.mutating(
 );
 ```
 
-The fourth argument is the call's whole props schema, `createEntrySchema` here, and it is what the refusal comes from when the pre-parse fails. The scope schemas of `src/schema/baseSchema.ts` hold the ids alone and are not strict, so a refusal from one named a bad `projectId` and stopped, while the props it was handed also carried a key the call does not know. The whole schema is strict and names both in one error, which is what [`../docs/error-handling.md`](../docs/error-handling.md) promises for every refusal of the props. Where the whole schema takes what the pre-parse refused, the pre-parse's own refusal stands, because the call cannot go on without the id.
+The fourth argument is the call's whole props schema, `createEntrySchema` here, and it is what the refusal comes from when the pre-parse fails:
+
+- The scope schemas of `src/schema/baseSchema.ts` hold the ids alone and are not strict, so a refusal from one named a bad `projectId` and stopped, while the props it was handed also carried a key the call does not know.
+- The whole schema is strict and names both in one error, which is what [`../docs/error-handling.md`](../docs/error-handling.md) promises for a refusal of the props.
+- Where the whole schema takes what the pre-parse refused, the pre-parse's own refusal stands, because the call cannot go on without the id.
 
 `assertNotReadOnly` runs twice on this path, once directly and once inside `mutating()`. That is intended rather than redundant, the direct call is what stops a read-only Core from reading a Collection it is never allowed to write to.
 

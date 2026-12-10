@@ -47,7 +47,11 @@ const { list, total } = await client.content.v1.projects[
 
 Each call fetches from `baseUrl` and validates the response against a Zod schema built from the Collection's field definitions, so a malformed response is caught rather than silently mistyped.
 
-A key the client does not know is refused where it is passed, with a `ZodError` naming it: at construction for `apiClient`, and per call for the pagination of `list()`. A client generated before this keeps its own behavior until it is generated again.
+A key the client does not know is refused where it is passed, with a `ZodError` naming it:
+
+- `apiClient({ baseUrl, apiKey })` refuses one at construction.
+- `list()` refuses one in its pagination, on every call.
+- A client generated earlier refuses the pagination key as well, because the schema it parses is the installed Core's. Its own constructor parses the two keys it read rather than what it was handed, so it takes an unknown key there until the client is generated again.
 
 **The client is not standalone - it needs an API to talk to.** Point `baseUrl` at a running [local API](./local-api.md) (`elek api:start`) or any compatible elek.io endpoint.
 

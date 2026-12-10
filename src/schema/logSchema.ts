@@ -7,10 +7,11 @@ export type LogSource = z.infer<typeof logSourceSchema>;
 /**
  * The props of every `core.logger` call, as they are read at runtime.
  *
- * A closed set, as every call's props are: a key beside the three below is
- * refused rather than dropped, so a misspelled one fails instead of being
- * written as something else. The refusal is Zod's own error rather than a
- * `CoreError`, the same way a `source` nobody declared already fails.
+ * A closed set, as the props of every call Core parses are: a key beside the
+ * three below is refused rather than dropped, so a misspelled one fails
+ * instead of being written as something else. The refusal is Zod's own error
+ * rather than a `CoreError`, the same way a `source` nobody declared already
+ * fails.
  *
  * `meta` itself stays a free record, so a misspelled attribute name writes
  * a wrong key into a log file instead of throwing inside a log call.
