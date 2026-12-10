@@ -592,6 +592,26 @@ describe('resolveCloudGitUrl', () => {
     expect(resolveCloudGitUrl(undefined, 'http://127.0.0.1:1')).toBeNull();
   });
 
+  it('answers null for a Cloud URL that is empty or whitespace-only', () => {
+    // What the constructor passes for a Cloud URL it refused, which leaves
+    // no zone to derive a pattern from
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', undefined);
+
+    expect(resolveCloudGitUrl(undefined, '')).toBeNull();
+    expect(resolveCloudGitUrl(undefined, '  ')).toBeNull();
+  });
+
+  it('reads a set pattern even when the Cloud URL is empty', () => {
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', 'git.elek.io');
+
+    expect(() => resolveCloudGitUrl(undefined, '')).toThrowError(
+      'ELEK_IO_CLOUD_GIT_URL must be an http or https URL, got "git.elek.io"'
+    );
+    expect(resolveCloudGitUrl('http://localhost:3300', '')).toBe(
+      'http://localhost:3300'
+    );
+  });
+
   it('takes ELEK_IO_CLOUD_GIT_URL as written over the derived pattern', () => {
     // What a local elek.io Cloud needs, whose API has no api label
     vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', 'http://localhost:3300');

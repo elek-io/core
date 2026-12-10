@@ -189,10 +189,13 @@ describe('Node.js', function () {
     vi.stubEnv('ELEK_IO_LOG_LEVEL', 'verbose');
     vi.stubEnv('ELEK_IO_READ_ONLY', 'yes');
     vi.stubEnv('ELEK_IO_CLOUD_URL', 'nope');
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', 'also-nope');
     vi.stubEnv('ELEK_IO_CLOUD_TOKEN', 'a token');
     const construct = () => new ElekIoCore();
 
-    // One throw carries all four, so fixing one does not uncover the next
+    // One throw carries every one of them, so fixing one does not uncover
+    // the next. Both Cloud addresses are unusable here, and the git address
+    // is checked whenever it is set rather than derived from the other
     expect(construct).toThrow(
       'ELEK_IO_LOG_LEVEL must be "error", "warn", "info" or "debug", got "verbose"'
     );
@@ -201,6 +204,9 @@ describe('Node.js', function () {
     );
     expect(construct).toThrow(
       'ELEK_IO_CLOUD_URL must be an http or https URL, got "nope"'
+    );
+    expect(construct).toThrow(
+      'ELEK_IO_CLOUD_GIT_URL must be an http or https URL, got "also-nope"'
     );
     expect(construct).toThrow(
       'ELEK_IO_CLOUD_TOKEN must be printable ASCII with no whitespace'

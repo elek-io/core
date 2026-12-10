@@ -149,7 +149,9 @@ export function resolveCloudUrl(url?: string): string {
  * Precedence: the given pattern wins over the ELEK_IO_CLOUD_GIT_URL
  * environment variable, which wins over the pattern derived from the
  * resolved Cloud URL. An empty or whitespace-only value counts as unset. A
- * trailing slash is dropped, and git takes the rest as written.
+ * trailing slash is dropped, and git takes the rest as written. An empty or
+ * whitespace-only Cloud URL leaves no zone to derive a pattern from, so the
+ * pattern is null unless a value is set.
  */
 export function resolveCloudGitUrl(
   gitUrl: string | undefined,
@@ -158,7 +160,7 @@ export function resolveCloudGitUrl(
   const candidate =
     gitUrl?.trim() || process.env['ELEK_IO_CLOUD_GIT_URL']?.trim();
   if (!candidate) {
-    return cloudGitUrlOf(cloudUrl);
+    return cloudUrl.trim() ? cloudGitUrlOf(cloudUrl) : null;
   }
   // The same rule the option is validated by, rather than a second one
   const parsed =

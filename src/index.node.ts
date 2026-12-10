@@ -203,15 +203,10 @@ export default class ElekIoCore {
       () => resolveCloudUrl(parsedProps.data?.cloud?.url),
       ''
     );
-    // The Cloud git address is built from the Cloud address, so a refused
-    // address, which stands in as the empty string, leaves nothing to check
-    const cloudGitUrl =
-      cloudUrl === ''
-        ? null
-        : resolved(
-            () => resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
-            null
-          );
+    const cloudGitUrl = resolved(
+      () => resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
+      null
+    );
     // The token is a credential Core may forget while it runs, so it stays
     // out of the options, which are configuration a host may log. Resolved
     // before the logger, which registers process handlers a throw would leak
