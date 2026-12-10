@@ -25,7 +25,7 @@ const router = createRouter()
             },
           }),
         }),
-        query: z.object({
+        query: z.strictObject({
           limit: z.string().pipe(z.coerce.number()).optional().openapi({
             default: '15',
             description: 'The maximum number of Collections to return',

@@ -61,6 +61,7 @@ import {
   type PaginatedList,
   type ReadDestinationProps,
   type SwitchDestinationVersionProps,
+  type UpdateCollectionProps,
   type UpdateDestinationProps,
   type Uuid,
   type Value,
@@ -295,7 +296,7 @@ export class DestinationService
     this.assertNotReadOnly('update');
     const { projectId } = this.parseOrThrow(
       'update',
-      updateDestinationSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('update', projectId);
@@ -306,7 +307,10 @@ export class DestinationService
       updateDestinationSchema,
       props,
       async (validatedProps) => {
-        const previous = await this.read(validatedProps);
+        const previous = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         if (
           validatedProps.name !== undefined &&
           validatedProps.name !== previous.name
@@ -373,7 +377,7 @@ export class DestinationService
     this.assertNotReadOnly('delete');
     const { projectId } = this.parseOrThrow(
       'delete',
-      deleteDestinationSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('delete', projectId);
@@ -386,7 +390,10 @@ export class DestinationService
       async (validatedProps) => {
         // Read first, so an unknown id is NotFound rather than a commit of
         // nothing
-        await this.read(validatedProps);
+        await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const projectPath = this.pathTo.project(validatedProps.projectId);
         const destinationPath = this.pathTo.destination(
           validatedProps.projectId,
@@ -617,7 +624,10 @@ export class DestinationService
       newerDestinationVersionsSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const kept = await this.contractService.read({
           projectId: validatedProps.projectId,
           id: destination.contract.id,
@@ -650,7 +660,7 @@ export class DestinationService
     this.assertNotReadOnly('keepVersion');
     const { projectId } = this.parseOrThrow(
       'keepVersion',
-      keepDestinationVersionSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('keepVersion', projectId);
@@ -661,7 +671,10 @@ export class DestinationService
       keepDestinationVersionSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const kept = await this.contractService.read({
           projectId: validatedProps.projectId,
           id: destination.contract.id,
@@ -794,7 +807,7 @@ export class DestinationService
     this.assertNotReadOnly('switchVersion');
     const { projectId } = this.parseOrThrow(
       'switchVersion',
-      switchDestinationVersionSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('switchVersion', projectId);
@@ -974,7 +987,10 @@ export class DestinationService
       createdCollectionsSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const created: Collection[] = [];
         for (const id of destination.createdFromTheme.collectionIds) {
           const collection = await this.collectionService
@@ -1007,7 +1023,7 @@ export class DestinationService
     this.assertNotReadOnly('createCollection');
     const { projectId } = this.parseOrThrow(
       'createCollection',
-      createFromContractSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('createCollection', projectId);
@@ -1117,8 +1133,7 @@ export class DestinationService
           );
           if (itself.size > 0) {
             await this.collectionService.update({
-              ...created,
-              projectId: validatedProps.projectId,
+              ...collectionAsItIs(validatedProps.projectId, created),
               fieldDefinitions: withSelfReferences(
                 created.fieldDefinitions,
                 itself,
@@ -1183,7 +1198,7 @@ export class DestinationService
     this.assertNotReadOnly('createFieldDefinition');
     const { projectId } = this.parseOrThrow(
       'createFieldDefinition',
-      createContractFieldSchema.pick({ projectId: true }),
+      projectScopeSchema,
       props
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
@@ -1285,8 +1300,7 @@ export class DestinationService
         }
 
         await this.collectionService.update({
-          ...collection,
-          projectId: validatedProps.projectId,
+          ...collectionAsItIs(validatedProps.projectId, collection),
           fieldDefinitions: [
             ...collection.fieldDefinitions,
             ...fields.fieldDefinitions,
@@ -2033,6 +2047,28 @@ export class DestinationService
       ...destinationFile,
     };
   }
+}
+
+/**
+ * A Collection of the Project as `collections.update()` takes it, so a call
+ * that changes one part of it carries the keys the call names and none of
+ * the ones only its file holds.
+ */
+function collectionAsItIs(
+  projectId: Uuid,
+  collection: Collection
+): UpdateCollectionProps {
+  return {
+    projectId,
+    id: collection.id,
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description,
+    icon: collection.icon,
+    isSingleEntry: collection.isSingleEntry,
+    fieldDefinitions: collection.fieldDefinitions,
+    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+  };
 }
 
 /** A Contract read from a theme, to keep in the Project at its origin */

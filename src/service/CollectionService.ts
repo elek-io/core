@@ -335,7 +335,10 @@ export class CollectionService
           validatedProps.id
         );
 
-        const prevCollectionFile = await this.read(validatedProps);
+        const prevCollectionFile = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
 
         if (
           validatedProps.isSingleEntry !== undefined &&

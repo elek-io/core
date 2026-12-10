@@ -19,6 +19,8 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
+  componentUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -198,8 +200,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.collections.update({
-          ...collection,
-          projectId: project.id,
+          ...collectionUpdateProps(project.id, collection),
           name: {
             singular: { en: 'Updated Name', de: 'Updated Name' },
             plural: { en: 'Updated Names', de: 'Updated Names' },
@@ -348,8 +349,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.components.update({
-          ...component,
-          projectId: project.id,
+          ...componentUpdateProps(project.id, component),
           name: { en: 'Updated Component', de: 'Updated Component' },
         })
       ).rejects.toThrow();

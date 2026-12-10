@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import core, { uuid, type Project } from '../test/setup.js';
 import {
   createLocalRemoteRepository,
+  projectUpdateProps,
   titleFieldDefinition,
 } from '../test/util.js';
 import { CoreError } from '../util/shared.js';
@@ -97,7 +98,10 @@ describe('Read-only mode', function () {
       })
     );
     await expectReadOnlyError(
-      readOnlyCore.projects.update({ ...project, name: 'New name' })
+      readOnlyCore.projects.update({
+        ...projectUpdateProps(project),
+        name: 'New name',
+      })
     );
     await expectReadOnlyError(readOnlyCore.projects.delete({ id: project.id }));
     await expectReadOnlyError(

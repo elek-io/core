@@ -57,7 +57,7 @@ export type CollectionFile = z.infer<typeof collectionFileSchema>;
 export const collectionSchema = collectionFileSchema.openapi('Collection');
 export type Collection = z.infer<typeof collectionSchema>;
 
-export const collectionHistorySchema = z.object({
+export const collectionHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
 });
@@ -84,17 +84,18 @@ export const createCollectionSchema = collectionFileShapeSchema
      */
     isSingleEntry: z.boolean().optional(),
   })
-  .superRefine(entryTitleFieldDefinitionSuperRefinement);
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type CreateCollectionProps = z.infer<typeof createCollectionSchema>;
 
-export const readCollectionSchema = z.object({
+export const readCollectionSchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
 });
 export type ReadCollectionProps = z.infer<typeof readCollectionSchema>;
 
-export const readBySlugCollectionSchema = z.object({
+export const readBySlugCollectionSchema = z.strictObject({
   slug: slugSchema,
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
@@ -126,13 +127,14 @@ export const updateCollectionSchema = collectionFileShapeSchema
       .optional(),
     acceptedContentLoss: z.array(uuidSchema).optional(),
   })
-  .superRefine(entryTitleFieldDefinitionSuperRefinement);
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type UpdateCollectionProps = z.infer<typeof updateCollectionSchema>;
 
 export const deleteCollectionSchema = readCollectionSchema.extend({});
 export type DeleteCollectionProps = z.infer<typeof deleteCollectionSchema>;
 
-export const countCollectionsSchema = z.object({
+export const countCollectionsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountCollectionsProps = z.infer<typeof countCollectionsSchema>;
@@ -142,7 +144,7 @@ export const migrateCollectionSchema = z.looseObject(
 );
 export type MigrateCollectionProps = z.infer<typeof migrateCollectionSchema>;
 
-export const resolveCollectionIdSchema = z.object({
+export const resolveCollectionIdSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   idOrSlug: z.string(),
 });

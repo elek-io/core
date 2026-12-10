@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type ElekIoCore from '../index.node.js';
 import core, { testUserProps, uuid, type Value } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createComponent,
   createLocalRemoteRepository,
@@ -11,6 +12,7 @@ import {
   createSingleEntryCollection,
   createTmpCore,
   expectCoreError,
+  projectUpdateProps,
 } from '../test/util.js';
 
 /**
@@ -123,15 +125,14 @@ describe('Reading what each Release changed', function () {
     await core.releases.create({ projectId: project.id });
 
     await core.projects.update({
-      ...(await core.projects.read({ id: project.id })),
+      ...projectUpdateProps(await core.projects.read({ id: project.id })),
       name: 'Renamed Project',
     });
     await core.releases.createPreview({ projectId: project.id });
     await core.releases.create({ projectId: project.id });
 
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'documents' },
     });
     await core.releases.create({ projectId: project.id });
@@ -602,7 +603,9 @@ describe('Reading what each Release changed', function () {
 
     // A Release made on another computer arrives with a synchronization
     await creator.core.projects.update({
-      ...(await creator.core.projects.read({ id: creator.project.id })),
+      ...projectUpdateProps(
+        await creator.core.projects.read({ id: creator.project.id })
+      ),
       name: 'Renamed by the other computer',
     });
     const third = await creator.core.releases.create({

@@ -7,7 +7,7 @@ import core, {
   type Project,
   type Value,
 } from '../test/setup.js';
-import { createProject } from '../test/util.js';
+import { collectionUpdateProps, createProject } from '../test/util.js';
 
 /**
  * Builds a Collection with an optional unique `sku` text field and an optional
@@ -464,8 +464,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).rejects.toThrow(CoreError);
@@ -492,8 +491,7 @@ describe('Making a field unique via Collection update', function () {
 
     const error = await core.collections
       .update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
       .then(
@@ -547,8 +545,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).resolves.toBeDefined();
@@ -582,8 +579,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
         resolutions: {
           [second.id]: {

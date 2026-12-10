@@ -10,6 +10,7 @@ import core, {
   type SupportedLanguage,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createCollection,
   createComponent,
   createProject,
@@ -106,8 +107,7 @@ describe('ContractService', function () {
     it('follows the Project after a Collection changed', async function () {
       const before = await exported();
       const renamed = await core.collections.update({
-        ...collection,
-        projectId,
+        ...collectionUpdateProps(projectId, collection),
         description: { en: 'Renamed', de: 'Renamed' },
       });
 
@@ -122,7 +122,9 @@ describe('ContractService', function () {
         de: 'Renamed',
       });
 
-      await core.collections.update({ ...collection, projectId });
+      await core.collections.update(
+        collectionUpdateProps(projectId, collection)
+      );
       expect(renamed.id).toEqual(collection.id);
     });
 
@@ -166,8 +168,7 @@ describe('ContractService', function () {
       ).find((definition) => definition.fieldType === 'entry');
       (reference as EntryFieldDefinition).ofCollections = [dangling];
       await core.collections.update({
-        ...collection,
-        projectId,
+        ...collectionUpdateProps(projectId, collection),
         fieldDefinitions: collection.fieldDefinitions,
       });
 
@@ -179,8 +180,7 @@ describe('ContractService', function () {
 
       (reference as EntryFieldDefinition).ofCollections = [collection.id];
       await core.collections.update({
-        ...collection,
-        projectId,
+        ...collectionUpdateProps(projectId, collection),
         fieldDefinitions: collection.fieldDefinitions,
       });
       await expect(exported()).resolves.toBeDefined();

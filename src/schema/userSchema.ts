@@ -66,5 +66,17 @@ export type UserFile = z.infer<typeof userFileSchema>;
 export const userSchema = userFileSchema;
 export type User = z.infer<typeof userSchema>;
 
-export const setUserSchema = userSchema;
+/**
+ * What `core.user.set()` takes: the same two shapes `user.json` holds, each
+ * refusing a key it does not name, so a misspelled one fails instead of
+ * being dropped.
+ *
+ * `userFileSchema` above stays non-strict, because it reads a file rather
+ * than a call, and a file an older Core wrote can carry a key this one does
+ * not know.
+ */
+export const setUserSchema = z.union([
+  localUserSchema.extend(userSettingsSchema.shape).strict(),
+  cloudUserSchema.extend(userSettingsSchema.shape).strict(),
+]);
 export type SetUserProps = z.infer<typeof setUserSchema>;

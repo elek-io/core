@@ -25,7 +25,7 @@ export const assetSchema = assetFileSchema
   .openapi('Asset');
 export type Asset = z.infer<typeof assetSchema>;
 
-export const assetHistorySchema = z.object({
+export const assetHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
 });
@@ -47,7 +47,8 @@ export const createAssetSchema = assetFileSchema
      * and `size` from it, so an unrecognized type throws `BadRequest`.
      */
     filePath: z.string().readonly(),
-  });
+  })
+  .strict();
 export type CreateAssetProps = z.infer<typeof createAssetSchema>;
 
 export const readAssetSchema = assetFileSchema
@@ -57,7 +58,8 @@ export const readAssetSchema = assetFileSchema
   .extend({
     projectId: uuidSchema.readonly(),
     commitHash: z.string().optional().readonly(),
-  });
+  })
+  .strict();
 export type ReadAssetProps = z.infer<typeof readAssetSchema>;
 
 export const saveAssetSchema = assetFileSchema
@@ -68,7 +70,8 @@ export const saveAssetSchema = assetFileSchema
     projectId: uuidSchema.readonly(),
     filePath: z.string().readonly(),
     commitHash: z.string().optional().readonly(),
-  });
+  })
+  .strict();
 export type SaveAssetProps = z.infer<typeof saveAssetSchema>;
 
 export const updateAssetSchema = assetFileSchema
@@ -85,7 +88,8 @@ export const updateAssetSchema = assetFileSchema
      * current binary in place.
      */
     newFilePath: z.string().readonly().optional(),
-  });
+  })
+  .strict();
 export type UpdateAssetProps = z.infer<typeof updateAssetSchema>;
 
 export const deleteAssetSchema = assetFileSchema
@@ -95,7 +99,8 @@ export const deleteAssetSchema = assetFileSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
-  });
+  })
+  .strict();
 export type DeleteAssetProps = z.infer<typeof deleteAssetSchema>;
 
 export const migrateAssetSchema = z.looseObject(
@@ -103,5 +108,7 @@ export const migrateAssetSchema = z.looseObject(
 );
 export type MigrateAssetProps = z.infer<typeof migrateAssetSchema>;
 
-export const countAssetsSchema = z.object({ projectId: uuidSchema.readonly() });
+export const countAssetsSchema = z.strictObject({
+  projectId: uuidSchema.readonly(),
+});
 export type CountAssetsProps = z.infer<typeof countAssetsSchema>;

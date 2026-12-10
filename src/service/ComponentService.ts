@@ -344,7 +344,10 @@ export class ComponentService
           validatedProps.id
         );
 
-        const prevComponentFile = await this.read(validatedProps);
+        const prevComponentFile = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
 
         const {
           projectId: _,

@@ -21,6 +21,7 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -67,10 +68,9 @@ describe('CollectionService', function () {
   it('should be able to update a Collection', async function () {
     collection.description.en =
       'The title should be short and catchy, to grab the users attention.';
-    collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    collection = await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     expect(collection.description.en).toEqual(
       'The title should be short and catchy, to grab the users attention.'
@@ -326,8 +326,7 @@ describe('CollectionService - slug uniqueness', function () {
     // Try to update it to use the first collection's slug
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...secondCollection,
+        ...collectionUpdateProps(project.id, secondCollection),
         slug: {
           singular: secondCollection.slug.singular,
           plural: collection.slug.plural, // conflict
@@ -467,8 +466,7 @@ describe('CollectionService - fieldDefinition slug uniqueness', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...collection,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: updatedFieldDefs,
       })
     ).rejects.toThrow();
@@ -519,8 +517,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -555,8 +552,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -1081,8 +1077,7 @@ describe('CollectionService - icon', function () {
     ).resolves.toMatchObject({ icon: 'newspaper' });
 
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       icon: 'car',
     });
     expect(updated.icon).toEqual('car');
@@ -1090,8 +1085,7 @@ describe('CollectionService - icon', function () {
     // "settings" is a Lucide name and a reserved slug, so it proves the icon
     // follows the characters of a slug without taking its reserved words
     const renamed = await core.collections.update({
-      projectId: project.id,
-      ...updated,
+      ...collectionUpdateProps(project.id, updated),
       icon: 'settings',
     });
     expect(renamed.icon).toEqual('settings');
@@ -1174,8 +1168,7 @@ describe('CollectionService - icon', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         icon: 'House',
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1285,8 +1278,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // A field definition inside a group titles an Entry too
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: permalinkId,
     });
     expect(updated.entryTitleFieldDefinitionId).toEqual(permalinkId);
@@ -1376,8 +1368,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update drops the field definition it names
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1385,8 +1376,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update turns it into a type that cannot title an Entry
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [bodyFieldDefinition(titleId)],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1400,8 +1390,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // The same removal applies once it names the field definition that stays
     const applied = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: subtitleId,
       fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
     });

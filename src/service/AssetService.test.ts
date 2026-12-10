@@ -4,6 +4,8 @@ import Path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import core, { type Asset, type Project, uuid } from '../test/setup.js';
 import {
+  assetDeleteProps,
+  assetUpdateProps,
   createAsset,
   createProject,
   ensureCleanGitStatus,
@@ -73,10 +75,7 @@ describe('AssetService', function () {
 
   it('should be able to update an Asset', async function () {
     asset.description = 'A 150x150 image of the text "elek.io"';
-    asset = await core.assets.update({
-      projectId: project.id,
-      ...asset,
-    });
+    asset = await core.assets.update(assetUpdateProps(project.id, asset));
 
     expect(asset.description).toEqual('A 150x150 image of the text "elek.io"');
     const updateHistory = await core.assets.history({
@@ -89,8 +88,7 @@ describe('AssetService', function () {
   it('should be able to update an Asset with a new file', async function () {
     const newFilePath = Path.resolve('src/test/data/150x150.jpeg');
     asset = await core.assets.update({
-      projectId: project.id,
-      ...asset,
+      ...assetUpdateProps(project.id, asset),
       newFilePath,
     });
 
@@ -276,7 +274,7 @@ describe('AssetService', function () {
   });
 
   it('should be able to delete an Asset', async function () {
-    await core.assets.delete({ projectId: project.id, ...asset });
+    await core.assets.delete(assetDeleteProps(project.id, asset));
 
     expect(
       await Fs.pathExists(
@@ -316,8 +314,7 @@ describe('AssetService robustness', function () {
 
     try {
       const updated = await core.assets.update({
-        projectId: project.id,
-        ...asset,
+        ...assetUpdateProps(project.id, asset),
         newFilePath,
       });
 

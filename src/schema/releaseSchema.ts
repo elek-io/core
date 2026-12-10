@@ -186,17 +186,17 @@ export const releaseDiffSchema = z.object({
 });
 export type ReleaseDiff = z.infer<typeof releaseDiffSchema>;
 
-export const prepareReleaseSchema = z.object({
+export const prepareReleaseSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type PrepareReleaseProps = z.infer<typeof prepareReleaseSchema>;
 
-export const createReleaseSchema = z.object({
+export const createReleaseSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CreateReleaseProps = z.infer<typeof createReleaseSchema>;
 
-export const createPreviewReleaseSchema = z.object({
+export const createPreviewReleaseSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CreatePreviewReleaseProps = z.infer<
@@ -209,7 +209,7 @@ export const releaseResultSchema = z.object({
 });
 export type ReleaseResult = z.infer<typeof releaseResultSchema>;
 
-export const listReleasesSchema = z.object({
+export const listReleasesSchema = z.strictObject({
   projectId: uuidSchema,
 });
 export type ListReleasesProps = z.infer<typeof listReleasesSchema>;
@@ -237,7 +237,7 @@ export const releaseListItemSchema = z.object({
 });
 export type ReleaseListItem = z.infer<typeof releaseListItemSchema>;
 
-export const releaseChangesSchema = z.object({
+export const releaseChangesSchema = z.strictObject({
   projectId: uuidSchema,
   /**
    * The git tag of the Release or preview Release to report, as
