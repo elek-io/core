@@ -1,0 +1,17 @@
+---
+'@elek-io/core': minor
+---
+
+**A Release names every object Core could not compare with the last Release, and goes out as a major while there are any.** A diff compared a file one side holds in a shape this Core cannot read by its content alone and added no bump for it, so a change inside such an object reached a site as a patch. Those objects are now named in `unreadable`, and that makes the Release a major.
+
+```typescript
+const prepared = await core.releases.prepare({ projectId: project.id });
+prepared.unreadable; // [{ objectType: 'collection', id, type: 'BadRequest', message }]
+prepared.bump; // 'major' while it has items
+```
+
+- `ReleaseDiff` gains `unreadable: UnreadableProjectObject[]`, empty when every object read. An object literal typed as one needs the key. `prepare()` and `changes()` both answer it, so a past Release says what it could not compare too.
+- `UnreadableProjectObject` is new: the `id`, `type`, `reason` and `message` every list answers an unreadable object with, the `objectType` beside them, and the `collectionId` of an Entry or the `version` of a Contract copy. A synchronization refused over files Core cannot read carries the same shape on its `cause`.
+- `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects` while the content to release holds an object this Core cannot read, naming each to repair or remove. A site's build on this Core refuses that object, so no Release carries it. An object the last Release holds in the same shape is named in `unreadable` instead, so a Release stays possible after a change of a file format.
+- No Entry is ever in `unreadable`. An Entry's whole file says whether it changed, so a Release that only rewrote its shape is a `modified` Entry as before.
+- A file git cannot hand over, which a damaged object store leaves behind, is one Core cannot read rather than an object added on the one side and deleted on the other. A Release no longer drops such an object.

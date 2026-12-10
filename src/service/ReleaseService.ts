@@ -151,12 +151,10 @@ export class ReleaseService extends AbstractService {
    * reports, worked out for that Release alone. A Release compares against
    * the full Release it built on, a preview against the last full Release
    * before it, and one with neither against the Project's creation.
-   *
    * `unreadable` names every object it could not compare, on either side.
    *
    * Throws `NotFound` for a tag that is no Release of this Project, and
-   * `PreconditionFailed` when the side it compares against is not in this
-   * copy, as on a provisioned copy whose history is truncated.
+   * `PreconditionFailed` when the side it compares against is not here.
    *
    * @see ../../docs/releases.md
    */
@@ -231,12 +229,9 @@ export class ReleaseService extends AbstractService {
 
   /**
    * Diffs `draft` against the released `main`, the remote's as last fetched,
-   * since this call never fetches. Returns the changes, the next version and
-   * what stops the Release, `bump` and `nextVersion` null when nothing changed
-   * and `patch` when `draft` is merely ahead in commits. Writes nothing.
-   *
-   * `unreadable` names every object it could not compare with the last
-   * Release, and `bump` is `major` while it has items.
+   * since it never fetches, and writes nothing. Returns the changes, the next
+   * version, what stops the Release, and in `unreadable` every object it could
+   * not compare with the last Release, which makes the bump `major`.
    *
    * Throws `PreconditionFailed` off `draft`, with no `main` anywhere, where a
    * branch lacks another's commits and where an object to release or a
@@ -260,10 +255,9 @@ export class ReleaseService extends AbstractService {
    * and pushes `main`, `draft` and the tag in one atomic push. Without a
    * remote it releases locally.
    *
-   * Throws `PreconditionFailed` when nothing changed, where `prepare()` does,
-   * an object to release this Core cannot read included, and on a remote
-   * without atomic pushes, and `Conflict` while a Destination cannot take
-   * `draft`. A failure unwinds its steps, so retry the call.
+   * Throws `PreconditionFailed` when nothing changed, where `prepare()` does
+   * and on a remote without atomic pushes, and `Conflict` while a Destination
+   * cannot take `draft`. A failure unwinds its steps, so retry the call.
    *
    * @see ../../docs/releases.md
    */
