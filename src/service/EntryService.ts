@@ -1,5 +1,6 @@
 import {
   countEntriesSchema,
+  createEntrySchema,
   deleteEntrySchema,
   entryFileSchema,
   entrySchema,
@@ -9,6 +10,7 @@ import {
   listEntriesSchema,
   objectTypeSchema,
   readEntrySchema,
+  updateEntrySchema,
   serviceTypeSchema,
   entryHistorySchema,
   type CountEntriesProps,
@@ -118,7 +120,8 @@ export class EntryService
     const { projectId, collectionId } = this.parseOrThrow(
       'create',
       collectionScopeSchema,
-      props
+      props,
+      createEntrySchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -292,7 +295,8 @@ export class EntryService
     const { projectId, collectionId } = this.parseOrThrow(
       'update',
       collectionScopeSchema,
-      props
+      props,
+      updateEntrySchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);

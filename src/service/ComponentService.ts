@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   componentFileSchema,
   countComponentsSchema,
+  createComponentSchema,
   deleteComponentSchema,
   getCreateComponentSchemaFromLanguages,
   getUpdateComponentSchemaFromLanguages,
@@ -13,6 +14,7 @@ import {
   readBySlugComponentSchema,
   readComponentSchema,
   resolveComponentIdSchema,
+  updateComponentSchema,
   serviceTypeSchema,
   type Component,
   type ComponentFile,
@@ -161,7 +163,8 @@ export class ComponentService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createComponentSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -333,7 +336,8 @@ export class ComponentService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateComponentSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);

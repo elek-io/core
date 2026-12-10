@@ -167,7 +167,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createDestinationSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -297,7 +298,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateDestinationSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
@@ -378,7 +380,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'delete',
       projectScopeSchema,
-      props
+      props,
+      deleteDestinationSchema
     );
     await this.assertNotProvisioned('delete', projectId);
     await this.assertOnDraft('delete', projectId);
@@ -661,7 +664,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'keepVersion',
       projectScopeSchema,
-      props
+      props,
+      keepDestinationVersionSchema
     );
     await this.assertNotProvisioned('keepVersion', projectId);
     await this.assertOnDraft('keepVersion', projectId);
@@ -808,7 +812,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'switchVersion',
       projectScopeSchema,
-      props
+      props,
+      switchDestinationVersionSchema
     );
     await this.assertNotProvisioned('switchVersion', projectId);
     await this.assertOnDraft('switchVersion', projectId);
@@ -1024,7 +1029,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'createCollection',
       projectScopeSchema,
-      props
+      props,
+      createFromContractSchema
     );
     await this.assertNotProvisioned('createCollection', projectId);
     await this.assertOnDraft('createCollection', projectId);
@@ -1199,7 +1205,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'createFieldDefinition',
       projectScopeSchema,
-      props
+      props,
+      createContractFieldSchema
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
     await this.assertOnDraft('createFieldDefinition', projectId);

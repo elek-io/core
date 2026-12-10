@@ -4,6 +4,7 @@ import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   countCollectionsSchema,
+  createCollectionSchema,
   deleteCollectionSchema,
   entryFileSchema,
   type EntryFile,
@@ -15,6 +16,7 @@ import {
   readBySlugCollectionSchema,
   readCollectionSchema,
   resolveCollectionIdSchema,
+  updateCollectionSchema,
   serviceTypeSchema,
   type Collection,
   type CollectionFile,
@@ -162,7 +164,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createCollectionSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -330,7 +333,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateCollectionSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
