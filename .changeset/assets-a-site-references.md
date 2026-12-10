@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**An Astro site's build takes the Assets the content it reads references, and no others, and it says which files it made public.** An Asset an editor keeps in the Project for another reason never reaches the site, and one whose last reference was removed leaves it with the next build.
+**An Astro site's build takes the Assets the content it reads references, and no others, and it says which files it made public.** A build copies no Asset an editor keeps in the Project for another reason, and removes a file it copied once the last reference to that Asset is gone.
 
 ```typescript
 // src/content.config.ts
