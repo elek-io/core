@@ -1739,9 +1739,10 @@ export class ReleaseService extends AbstractService {
         highestBump = this.higherBump(highestBump, 'patch');
       }
 
-      // Metadata changed (name or description differ) - PATCH
+      // Metadata changed (name, slug or description differ) - PATCH
       if (
         current.name !== released.name ||
+        current.slug !== released.slug ||
         current.description !== released.description
       ) {
         assetChanges.push({

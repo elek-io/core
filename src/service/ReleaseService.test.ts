@@ -329,6 +329,7 @@ describe('ReleaseService', function () {
       projectId: project.id,
       id: asset.id,
       name: 'Updated Asset Name',
+      slug: asset.slug,
       description: 'Updated description',
     });
 
@@ -843,6 +844,43 @@ describe('ReleaseService - slug field changes', function () {
     expect(
       diff.fieldChanges.some((c) => c.changeType === 'slugFormatChanged')
     ).toBe(false);
+  });
+});
+
+describe('ReleaseService - a renamed Asset slug', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let asset: Asset;
+
+  beforeAll(async function () {
+    project = await createProject();
+    asset = await createAsset(project.id, 'first-slug');
+    // Establish a released baseline to diff against
+    await core.releases.create({ projectId: project.id });
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('counts a changed slug as a change to the Asset, since it moves the file on a site', async function () {
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: asset.name,
+      slug: 'second-slug',
+      description: asset.description,
+    });
+
+    const diff = await core.releases.prepare({ projectId: project.id });
+
+    expect(diff.bump).toEqual('patch');
+    expect(diff.assetChanges).toEqual([
+      { assetId: asset.id, changeType: 'metadataChanged', bump: 'patch' },
+    ]);
   });
 });
 
