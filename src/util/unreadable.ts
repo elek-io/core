@@ -23,3 +23,23 @@ export function refuseUnreadable(
     'unreadable_objects'
   );
 }
+
+/**
+ * The `UnreadableObject` an id and the error reading it raised make, which
+ * every list and the release diff answer an object they could not read with.
+ *
+ * An error that is no `CoreError` becomes `Internal` through
+ * `CoreError.fromUnknown`. `reason` stays absent where the error carries
+ * none, so a caller tells a key that is not there from one holding
+ * undefined.
+ */
+export function unreadableOf(id: string, error: unknown): UnreadableObject {
+  const read =
+    error instanceof CoreError ? error : CoreError.fromUnknown(error);
+  return {
+    id,
+    type: read.type,
+    ...(read.reason === undefined ? {} : { reason: read.reason }),
+    message: read.message,
+  };
+}

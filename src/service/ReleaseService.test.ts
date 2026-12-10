@@ -1,3 +1,5 @@
+import Fs from 'fs-extra';
+import Path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import core, {
   flattenFieldDefinitions,
@@ -17,6 +19,8 @@ import {
   createMediaComponent,
   createProject,
   ensureCleanGitStatus,
+  execGit,
+  expectCoreError,
 } from '../test/util.js';
 
 /** An optional text field, so a test can restate a whole definition list. */
@@ -1335,5 +1339,85 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
     // part of the contract and reordering alone changes nothing
     expect(diff.componentFieldChanges).toEqual([]);
     expect(diff.bump).toEqual('patch');
+  });
+});
+
+describe('ReleaseService - an object Core cannot read', function () {
+  /**
+   * Removes the loose git object of a file as one ref holds it. The tree
+   * still lists the file, so git can name it and cannot hand its content
+   * over, which is what a damaged object store leaves behind.
+   */
+  async function dropBlobAt(
+    projectId: string,
+    filePath: string,
+    ref: string
+  ): Promise<void> {
+    const projectPath = core.util.pathTo.project(projectId);
+    const relativePath = Path.relative(projectPath, filePath)
+      .split(Path.sep)
+      .join('/');
+    const hash = await execGit(projectPath, [
+      'rev-parse',
+      `${ref}:${relativePath}`,
+    ]);
+    await Fs.remove(
+      Path.join(projectPath, '.git', 'objects', hash.slice(0, 2), hash.slice(2))
+    );
+  }
+
+  it('names an Asset git cannot hand over at the released ref, rather than reporting it as added', async function () {
+    const project = await createProject('Dropped released blob');
+    const asset = await createAsset(project.id);
+    await core.releases.create({ projectId: project.id });
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: 'Another name',
+      description: 'Another description',
+    });
+    await dropBlobAt(
+      project.id,
+      core.util.pathTo.assetFile(project.id, asset.id),
+      'main'
+    );
+
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    expect(prepared.assetChanges).toEqual([]);
+    expect(prepared.unreadable).toEqual([
+      {
+        objectType: 'asset',
+        id: asset.id,
+        type: 'Internal',
+        message: expect.any(String) as string,
+      },
+    ]);
+    expect(prepared.bump).toEqual('major');
+    await project.destroy();
+  });
+
+  it('refuses a Release while git cannot hand over a file to release, rather than reporting it as deleted', async function () {
+    const project = await createProject('Dropped draft blob');
+    const asset = await createAsset(project.id);
+    await core.releases.create({ projectId: project.id });
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: 'Another name',
+      description: 'Another description',
+    });
+    await dropBlobAt(
+      project.id,
+      core.util.pathTo.assetFile(project.id, asset.id),
+      'draft'
+    );
+
+    await expectCoreError(
+      core.releases.prepare({ projectId: project.id }),
+      'PreconditionFailed',
+      'Repair or remove'
+    );
+    await project.destroy();
   });
 });

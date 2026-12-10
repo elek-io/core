@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import { uuidSchema, versionSchema } from './baseSchema.js';
 import { gitSignatureSchema } from './gitSchema.js';
 import { projectSchema } from './projectSchema.js';
+import { unreadableProjectObjectSchema } from './serviceSchema.js';
 
 export const semverBumpSchema = z.enum(['major', 'minor', 'patch']);
 export type SemverBump = z.infer<typeof semverBumpSchema>;
@@ -183,6 +184,13 @@ export const releaseDiffSchema = z.object({
   componentFieldChanges: z.array(componentFieldChangeSchema),
   destinationChanges: z.array(destinationChangeSchema),
   contractChanges: z.array(contractChangeSchema),
+  /**
+   * Every object Core could not compare with the other side, which is every
+   * object but an Entry whose file one of the two sides holds in a shape
+   * Core cannot read. While it has items, the Release is a major, because a
+   * change inside such an object cannot be read.
+   */
+  unreadable: z.array(unreadableProjectObjectSchema),
 });
 export type ReleaseDiff = z.infer<typeof releaseDiffSchema>;
 

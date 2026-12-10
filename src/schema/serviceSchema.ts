@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { uuidSchema } from './baseSchema.js';
+import { objectTypeSchema, uuidSchema, versionSchema } from './baseSchema.js';
 
 export const serviceTypeSchema = z.enum([
   'Git',
@@ -85,6 +85,23 @@ export const unreadableObjectSchema = z.object({
   message: z.string(),
 });
 export type UnreadableObject = z.infer<typeof unreadableObjectSchema>;
+
+/**
+ * An object of a Project a call could not read, with the kind of object it
+ * is. A synchronization names every file it would integrate this way, and a
+ * Release every object it could not compare with the last Release.
+ *
+ * `collectionId` is there for an Entry and `version` for the copy of a
+ * Contract version, because neither is addressed by its id alone.
+ */
+export const unreadableProjectObjectSchema = unreadableObjectSchema.extend({
+  objectType: objectTypeSchema,
+  collectionId: uuidSchema.optional(),
+  version: versionSchema.optional(),
+});
+export type UnreadableProjectObject = z.infer<
+  typeof unreadableProjectObjectSchema
+>;
 
 /**
  * One page of a list, with what it could not read beside it. `unreadable`
