@@ -2,6 +2,7 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import core, {
+  CoreError,
   flattenFieldDefinitions,
   projectFileSchema,
   uuid,
@@ -40,6 +41,28 @@ function textField(slug: string) {
     min: null,
     max: null,
   };
+}
+
+/**
+ * Commits what `write` leaves behind on `main`, the released side, and
+ * switches back to `draft`.
+ *
+ * It stands for a Release an older Core made, whose files this Core cannot
+ * read, which `create()` refuses to make itself.
+ */
+async function commitOnMain(
+  projectId: string,
+  write: () => Promise<string[]>
+): Promise<void> {
+  const projectPath = core.util.pathTo.project(projectId);
+  await core.git.branches.switch(projectPath, 'main');
+  const paths = await write();
+  await core.git.add(projectPath, paths);
+  await core.git.commit(projectPath, {
+    method: 'update',
+    reference: { objectType: 'project', id: projectId },
+  });
+  await core.git.branches.switch(projectPath, 'draft');
 }
 
 describe('ReleaseService', function () {
@@ -1419,5 +1442,214 @@ describe('ReleaseService - an object Core cannot read', function () {
       'Repair or remove'
     );
     await project.destroy();
+  });
+});
+
+describe('ReleaseService - a last Release Core cannot compare with', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let collection: Collection;
+  let entry: Entry;
+
+  beforeAll(async function () {
+    project = await createProject();
+    collection = await createCollection(project.id);
+    const asset = await createAsset(project.id);
+    entry = await createEntry(project.id, collection.id, asset.id);
+    await core.releases.create({ projectId: project.id });
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('names the objects of the last Release it could not compare, and never an Entry', async function () {
+    // The Collection and its Entry as a Core that stored them differently
+    // left them, on the released side alone, which is what a Release made
+    // before a change of the format holds. create() refuses such a file in
+    // the content to release, so the released side is written here
+    await commitOnMain(project.id, async function () {
+      const collectionFilePath = core.util.pathTo.collectionFile(
+        project.id,
+        collection.id
+      );
+      const entryFilePath = core.util.pathTo.entryFile(
+        project.id,
+        collection.id,
+        entry.id
+      );
+      await Fs.writeJson(collectionFilePath, {
+        ...(await Fs.readJson(collectionFilePath)),
+        coreVersion: '0.1.0',
+        fieldDefinitions: { title: { valueType: 'string' } },
+      });
+      await Fs.writeJson(entryFilePath, {
+        ...(await Fs.readJson(entryFilePath)),
+        coreVersion: '0.1.0',
+        values: [{ fieldDefinitionId: uuid(), content: { en: 'A', de: 'A' } }],
+      });
+      return [collectionFilePath, entryFilePath];
+    });
+
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    // An Entry's whole file says whether it changed, so the list names the
+    // Collection alone and the Entry is reported as modified
+    expect(prepared.unreadable).toEqual([
+      {
+        objectType: 'collection',
+        id: collection.id,
+        type: 'BadRequest',
+        message: expect.any(String) as string,
+      },
+    ]);
+    expect(prepared.entryChanges).toEqual([
+      {
+        collectionId: collection.id,
+        entryId: entry.id,
+        changeType: 'modified',
+        bump: 'patch',
+      },
+    ]);
+    expect(prepared.collectionChanges).toEqual([]);
+    expect(prepared.fieldChanges).toEqual([]);
+  });
+
+  it('is a major, as a preview Release and as a Release', async function () {
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    expect(prepared.bump).toEqual('major');
+    expect(prepared.nextVersion).toEqual('1.0.0');
+
+    const preview = await core.releases.createPreview({
+      projectId: project.id,
+    });
+    const released = await core.releases.create({ projectId: project.id });
+
+    expect(preview.version).toEqual('1.0.0-preview.1');
+    expect(preview.diff.bump).toEqual('major');
+    expect(released.version).toEqual('1.0.0');
+    expect(released.diff.bump).toEqual('major');
+
+    // What that Release changed names it too, so a developer reading a past
+    // Release sees what its major comes from
+    const { list } = await core.releases.list({ projectId: project.id });
+    const changes = await core.releases.changes({
+      projectId: project.id,
+      tagId:
+        list.find((release) => release.version === released.version)?.tagId ??
+        '',
+    });
+
+    expect(changes.bump).toEqual('major');
+    expect(changes.unreadable.map(({ id }) => id)).toEqual([collection.id]);
+  });
+
+  it('releases what the last Release holds in the same shape as a patch', async function () {
+    // The Release above carried the files nothing can read, so the next one
+    // carries no change of them: it neither refuses them nor is a major
+    await core.projects.update({
+      id: project.id,
+      name: 'Renamed Project',
+      description: project.description,
+      settings: project.settings,
+    });
+
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    expect(prepared.unreadable).toEqual([]);
+    expect(prepared.bump).toEqual('patch');
+  });
+});
+
+describe('ReleaseService - an object to release Core cannot read', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let collection: Collection;
+  let entry: Entry;
+
+  beforeAll(async function () {
+    project = await createProject();
+    collection = await createCollection(project.id);
+    const asset = await createAsset(project.id);
+    entry = await createEntry(project.id, collection.id, asset.id);
+    await core.releases.create({ projectId: project.id });
+
+    // Both files in a shape this Core does not read, committed on `draft`,
+    // which is what a Release would carry
+    const projectPath = core.util.pathTo.project(project.id);
+    const collectionFilePath = core.util.pathTo.collectionFile(
+      project.id,
+      collection.id
+    );
+    const entryFilePath = core.util.pathTo.entryFile(
+      project.id,
+      collection.id,
+      entry.id
+    );
+    await Fs.writeJson(collectionFilePath, {
+      ...(await Fs.readJson(collectionFilePath)),
+      fieldDefinitions: { title: { valueType: 'string' } },
+    });
+    await Fs.writeJson(entryFilePath, {
+      ...(await Fs.readJson(entryFilePath)),
+      values: [{ fieldDefinitionId: uuid(), content: { en: 'A', de: 'A' } }],
+    });
+    await core.git.add(projectPath, [collectionFilePath, entryFilePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('refuses a Release and a preview Release, naming each object to repair or remove', async function () {
+    const projectPath = core.util.pathTo.project(project.id);
+    const tagsBefore = await core.git.tags.list({ path: projectPath });
+
+    for (const refused of [
+      core.releases.prepare({ projectId: project.id }),
+      core.releases.create({ projectId: project.id }),
+      core.releases.createPreview({ projectId: project.id }),
+    ]) {
+      const error = await refused.then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toMatchObject({
+        type: 'PreconditionFailed',
+        reason: 'unreadable_objects',
+        cause: [
+          {
+            objectType: 'collection',
+            id: collection.id,
+            type: 'BadRequest',
+          },
+          {
+            objectType: 'entry',
+            collectionId: collection.id,
+            id: entry.id,
+            type: 'BadRequest',
+          },
+        ],
+      });
+      expect(error instanceof CoreError && error.message).toContain(
+        `"${collection.id}" (BadRequest), "${entry.id}" (BadRequest). Each is on the cause with why. Repair or remove each, then try again.`
+      );
+    }
+
+    // It refuses before anything is written, so the Project stays as it was
+    expect(await core.git.tags.list({ path: projectPath })).toEqual(tagsBefore);
+    expect(await core.git.branches.current(projectPath)).toEqual('draft');
   });
 });
