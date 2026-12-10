@@ -1120,6 +1120,38 @@ describe('the Assets loader', function () {
         Path.join(root, 'src', 'media', `${asset.id}.${asset.extension}`)
       )
     ).toBe(true);
+
+    // The record of the first build ends the warning in this checkout, and
+    // names neither file of the site's own, so no build removes them
+    const { lines: again } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+      imageDir: './src/media',
+      publicDir: './public/downloads',
+    });
+    expect(again.filter((line) => line.level === 'warn')).toEqual([]);
+    expect(await Fs.pathExists(logo)).toBe(true);
+    expect(await Fs.pathExists(pressKit)).toBe(true);
+
+    // Another checkout of the same site holds no record of its own, so it
+    // meets the warning again. The record is a derived file and gitignored
+    const fresh = tmpDirPath();
+    await Fs.outputFile(Path.join(fresh, 'src', 'media', 'logo.png'), 'a logo');
+    const { lines: elsewhere } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root: fresh,
+      imageDir: './src/media',
+      publicDir: './public/downloads',
+    });
+    expect(
+      elsewhere
+        .filter((line) => line.level === 'warn')
+        .map((line) => line.message)
+    ).toEqual([
+      expect.stringContaining('no record of what an earlier build copied'),
+    ]);
   });
 
   it('writes nothing of its record while a sync copies and removes nothing', async function () {
