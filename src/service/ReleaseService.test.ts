@@ -1456,17 +1456,7 @@ describe('ReleaseService - a last Release Core cannot compare with', function ()
     const asset = await createAsset(project.id);
     entry = await createEntry(project.id, collection.id, asset.id);
     await core.releases.create({ projectId: project.id });
-  });
 
-  afterAll(async function () {
-    await project.destroy();
-  });
-
-  afterEach(async function ({ task }) {
-    await ensureCleanGitStatus(task, project.id);
-  });
-
-  it('names the objects of the last Release it could not compare, and never an Entry', async function () {
     // The Collection and its Entry as a Core that stored them differently
     // left them, on the released side alone, which is what a Release made
     // before a change of the format holds. create() refuses such a file in
@@ -1493,7 +1483,17 @@ describe('ReleaseService - a last Release Core cannot compare with', function ()
       });
       return [collectionFilePath, entryFilePath];
     });
+  });
 
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('names the objects of the last Release it could not compare, and never an Entry', async function () {
     const prepared = await core.releases.prepare({ projectId: project.id });
 
     // An Entry's whole file says whether it changed, so the list names the
