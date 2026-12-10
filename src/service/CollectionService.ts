@@ -12,7 +12,9 @@ import {
   listCollectionsSchema,
   objectTypeSchema,
   type ReadBySlugCollectionProps,
+  readBySlugCollectionSchema,
   readCollectionSchema,
+  resolveCollectionIdSchema,
   serviceTypeSchema,
   type Collection,
   type CollectionFile,
@@ -134,7 +136,12 @@ export class CollectionService
   public async resolveCollectionId(
     props: ResolveCollectionIdProps
   ): Promise<string> {
-    return this.resolveId(props.projectId, props.idOrSlug);
+    const parsed = this.parseOrThrow(
+      'resolveCollectionId',
+      resolveCollectionIdSchema,
+      props
+    );
+    return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
   /**
@@ -262,14 +269,19 @@ export class CollectionService
   public async readBySlug<T extends Collection = Collection>(
     props: ReadBySlugCollectionProps
   ): Promise<T> {
+    const parsed = this.parseOrThrow(
+      'readBySlug',
+      readBySlugCollectionSchema,
+      props
+    );
     const id = await this.resolveCollectionId({
-      projectId: props.projectId,
-      idOrSlug: props.slug,
+      projectId: parsed.projectId,
+      idOrSlug: parsed.slug,
     });
     return this.read<T>({
-      projectId: props.projectId,
+      projectId: parsed.projectId,
       id,
-      commitHash: props.commitHash,
+      commitHash: parsed.commitHash,
     });
   }
 

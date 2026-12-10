@@ -284,6 +284,32 @@ describe('CollectionService - readBySlug', function () {
     expect(readCollection.slug.plural).toEqual(collection.slug.plural);
   });
 
+  it('refuses a key readBySlug does not know, and names it', async function () {
+    // The slug index would have answered, and the misspelled commit it was
+    // asked to read at would have been dropped
+    const misspelled = { commitHsh: 'abc' };
+    const reading = core.collections.readBySlug({
+      projectId: project.id,
+      slug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+  });
+
+  it('refuses a key resolveCollectionId does not know, and names it', async function () {
+    const misspelled = { idOrSlugg: collection.slug.plural };
+    const resolving = core.collections.resolveCollectionId({
+      projectId: project.id,
+      idOrSlug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(resolving).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(resolving).rejects.toThrow('idOrSlugg');
+  });
+
   it('should return error when reading by a non-existent slug', async function () {
     await expect(
       core.collections.readBySlug({
