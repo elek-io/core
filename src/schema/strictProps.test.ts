@@ -60,7 +60,6 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   projectHistorySchema: {},
   provisionProjectSchema: {},
   readProjectSchema: {},
-  searchProjectSchema: {},
   setRemoteOriginUrlProjectSchema: {},
   switchBranchProjectSchema: {},
   synchronizeProjectSchema: {},
@@ -120,7 +119,7 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
  * A schema whose name reads like a call's props and is not one, each with
  * what it parses instead. A file and a response are not a call: a file an
  * older Core wrote carries keys this one does not know, and a response is
- * read rather than sent.
+ * read rather than sent. Neither is a shape no call takes at all.
  */
 const notPropsOfACall: Record<string, string> = {
   createBugReportSchema: 'a member of createReportSchema, strict itself',
@@ -133,6 +132,8 @@ const notPropsOfACall: Record<string, string> = {
   migrateDestinationSchema: 'a Destination file an older Core wrote',
   migrateEntrySchema: 'an Entry file an older Core wrote',
   migrateProjectSchema: 'a Project file an older Core wrote',
+  searchProjectSchema:
+    'the props of a full-text search, which no call has behind it yet',
   signInResponseSchema: 'what elek.io Cloud answers a sign in with',
   signUpOutcomeSchema: 'one value of what Core answers a sign up with',
   signUpResponseSchema: 'what elek.io Cloud answers a sign up with',
