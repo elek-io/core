@@ -50,7 +50,7 @@ Before a Release is tagged, Core refuses what it cannot read in the content to r
 An object the Release would carry that this Core cannot read refuses the Release, because a site's build on this Core refuses that object too:
 
 - `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`. Every such object is on the `cause` with its `objectType`, its id and why, and the message names each id. Repair or remove each, then call again.
-- An object the last Release holds in the same shape is none of them. That Release carries it already and no later one changes it, so it is reported in `unreadable` instead, see [A Release an older Core made](#a-release-an-older-core-made).
+- An object the last Release holds in the same shape is none of them. That Release carries it already and this one changes nothing of it, so it neither refuses the Release nor makes it a major, see [A Release an older Core made](#a-release-an-older-core-made).
 
 - A Destination whose `destination.json` this Core cannot read refuses the Release. `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`, each such Destination on the `cause` by its id and why, and the message names each id.
 

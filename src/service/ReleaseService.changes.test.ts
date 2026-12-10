@@ -466,15 +466,22 @@ describe('Reading what each Release changed', function () {
       project.id,
       collection.id
     );
-    await Fs.writeJson(collectionFilePath, {
+    const readable: unknown = await Fs.readJson(collectionFilePath);
+
+    /** Commits whatever the Collection's file is to hold next. */
+    async function commitCollectionFile(file: unknown) {
+      await Fs.writeJson(collectionFilePath, file);
+      await core.git.add(projectPath, [collectionFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'collection', id: collection.id },
+      });
+    }
+
+    await commitCollectionFile({
       ...collection,
       coreVersion: '0.1.0',
       fieldDefinitions: { title: { valueType: 'string' } },
-    });
-    await core.git.add(projectPath, [collectionFilePath]);
-    await core.git.commit(projectPath, {
-      method: 'update',
-      reference: { objectType: 'collection', id: collection.id },
     });
 
     // Which part of a Collection changed cannot be read, so the Release
@@ -489,6 +496,24 @@ describe('Reading what each Release changed', function () {
     expect(changes.fieldChanges).toEqual([]);
     expect(changes.bump).toEqual('patch');
     expect(changes.unreadable).toEqual([
+      {
+        objectType: 'collection',
+        id: collection.id,
+        type: 'BadRequest',
+        message: expect.any(String) as string,
+      },
+    ]);
+
+    // The Release after it, which holds the Collection repaired by hand,
+    // names it from the side it compares against
+    await commitCollectionFile(readable);
+    const repaired = await core.releases.changes({
+      projectId: project.id,
+      tagId: await tagReleaseOf(project.id, '0.1.2'),
+    });
+
+    expect(repaired.collectionChanges).toEqual([]);
+    expect(repaired.unreadable).toEqual([
       {
         objectType: 'collection',
         id: collection.id,

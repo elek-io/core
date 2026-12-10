@@ -1498,7 +1498,9 @@ describe('ReleaseService - a last Release Core cannot compare with', function ()
 
     // An Entry's whole file says whether it changed, so the list names the
     // Collection alone and the Entry is reported as modified
-    expect(prepared.unreadable).toEqual([
+    // Strictly, because an item carries no `reason` where the error raised
+    // none, and a caller tells an absent key from one holding undefined
+    expect(prepared.unreadable).toStrictEqual([
       {
         objectType: 'collection',
         id: collection.id,

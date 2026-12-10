@@ -186,9 +186,11 @@ export const releaseDiffSchema = z.object({
   contractChanges: z.array(contractChangeSchema),
   /**
    * Every object Core could not compare with the other side, which is every
-   * object but an Entry whose file one of the two sides holds in a shape
-   * Core cannot read. While it has items, the Release is a major, because a
-   * change inside such an object cannot be read.
+   * object but an Entry whose file one of the two sides holds and Core
+   * cannot read there, by its schema or because git cannot hand it over.
+   * One both sides hold the same bytes of is none of them. While it has
+   * items, the Release is a major, because a change inside such an object
+   * cannot be read.
    */
   unreadable: z.array(unreadableProjectObjectSchema),
 });

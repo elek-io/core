@@ -2427,10 +2427,10 @@ function holdsSameContent(
  * Every object of one kind that one of the two sides cannot read, which the
  * diffs skip, as `changesBetween` collects them.
  *
- * `unreadable` names each once, the newer side's error first, and
- * `toRelease` those of the newer side alone, which a Release refuses. An
- * object the two sides hold the same bytes of is in neither: nothing moved
- * inside it, and the last Release carries it unchanged already.
+ * `unreadable` names each once, with the newer side's error where both
+ * sides raised one, and `toRelease` those of the newer side alone, which a
+ * Release refuses. An object the two sides hold the same bytes of is in
+ * neither: nothing moved inside it, and the last Release carries it already.
  */
 function unreadableBetween<T>(
   objectType: ObjectType,
