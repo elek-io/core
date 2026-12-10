@@ -1006,7 +1006,7 @@ describe('the Assets loader', function () {
     expect(await Fs.pathExists(imagePathOf(root, asset))).toBe(false);
   });
 
-  it('warns about the files of a build that kept no record, naming both folders', async function () {
+  it('warns about the files of a build that kept no record, naming both folders and the one deletion', async function () {
     const { project, collection } = await referencingProject();
     const root = tmpDirPath();
     // What a build of a version before the record left behind: a published
@@ -1055,6 +1055,11 @@ describe('the Assets loader', function () {
     );
     expect(warnings[0]?.message).toContain(
       Path.join(root, 'public', 'elek', 'website', 'assets')
+    );
+    // Naming the two directories is half of it, saying what to do with
+    // them the other half, and it is one deletion rather than a habit
+    expect(warnings[0]?.message).toContain(
+      'Delete those files once, then build again.'
     );
     // Removing it is not this build's to do, so it stays published until
     // somebody deletes it
