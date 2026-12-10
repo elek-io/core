@@ -1057,9 +1057,11 @@ describe('the Assets loader', function () {
       Path.join(root, 'public', 'elek', 'website', 'assets')
     );
     // Naming the two directories is half of it, saying what to do with
-    // them the other half, and it is one deletion rather than a habit
+    // them the other half, and it is one deletion rather than a habit.
+    // What to delete is what such a build copied, never the directory,
+    // because the same state is a directory holding the site's own files
     expect(warnings[0]?.message).toContain(
-      'Delete those files once, then build again.'
+      'Where a build before this version wrote into these directories, delete the files it copied there once, then build again.'
     );
     // Removing it is not this build's to do, so it stays published until
     // somebody deletes it
@@ -1073,6 +1075,51 @@ describe('the Assets loader', function () {
       root,
     });
     expect(again.filter((line) => line.level === 'warn')).toEqual([]);
+  });
+
+  it('asks only for what a build copied, where a directory holds the files of the site itself', async function () {
+    const { project, collection, asset } = await referencingProject();
+    const root = tmpDirPath();
+    // The override `docs/usage.md` shows, pointed at two directories the
+    // site keeps its own files in, on a checkout no build wrote into. The
+    // same state as an upgraded checkout, with nothing of a build in it
+    const logo = Path.join(root, 'src', 'media', 'logo.png');
+    const pressKit = Path.join(root, 'public', 'downloads', 'press-kit.zip');
+    await Fs.outputFile(logo, 'not a real image');
+    await Fs.outputFile(pressKit, 'not a real zip');
+
+    const { lines } = await loadAssets({
+      projectId: project.id,
+      collections: [collection.id],
+      root,
+      imageDir: './src/media',
+      publicDir: './public/downloads',
+    });
+
+    const warnings = lines.filter((line) => line.level === 'warn');
+    expect(warnings.map((line) => line.message)).toEqual([
+      expect.stringContaining('no record of what an earlier build copied'),
+    ]);
+    expect(warnings[0]?.message).toContain(Path.join(root, 'src', 'media'));
+    expect(warnings[0]?.message).toContain(
+      Path.join(root, 'public', 'downloads')
+    );
+    // Nothing a build copied is in either directory, so the warning asks
+    // for the files of such a build rather than for what it found
+    expect(warnings[0]?.message).toContain(
+      'Where a build before this version wrote into these directories, delete the files it copied there once, then build again.'
+    );
+    expect(warnings[0]?.message).toContain(
+      'A file of your own in a directory you point at is not one of them, so leave it where it is.'
+    );
+    // Both files are the site's own, and the build copies beside them
+    expect(await Fs.pathExists(logo)).toBe(true);
+    expect(await Fs.pathExists(pressKit)).toBe(true);
+    expect(
+      await Fs.pathExists(
+        Path.join(root, 'src', 'media', `${asset.id}.${asset.extension}`)
+      )
+    ).toBe(true);
   });
 
   it('writes nothing of its record while a sync copies and removes nothing', async function () {

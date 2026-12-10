@@ -336,7 +336,8 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       publicDir,
     });
     // A build before the record existed copied files this one cannot tell
-    // from the site's own, so it says what it found rather than removing it
+    // from the site's own, so it says what it found rather than removing it,
+    // and asks only for the files such a build copied
     const hasRecord =
       recorded.images !== undefined || recorded.files !== undefined;
     if (
@@ -344,7 +345,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       ((await holdsAnything(imageDir)) || (await holdsAnything(publicDir)))
     ) {
       context.logger.warn(
-        `The Assets of Project "${alias}" have no record of what an earlier build copied, while "${imageDir}" or "${publicDir}" already holds files. A build removes only the files its own record names, so whatever a build before this version copied there stays in the site and is still served. Delete those files once, then build again. A file of your own in a directory you point at is none of them and stays.`
+        `The Assets of Project "${alias}" have no record of what an earlier build copied, while "${imageDir}" or "${publicDir}" already holds files. A build removes only the files its own record names, so a file that a build before this version copied there stays in the site and is still served. Where a build before this version wrote into these directories, delete the files it copied there once, then build again. A file of your own in a directory you point at is not one of them, so leave it where it is.`
       );
     }
 
@@ -981,9 +982,10 @@ function assertEveryReferenceHeld(
 
 /**
  * Whether a folder holds anything at all, which a folder that is not there
- * or cannot be read does not. Read to tell a fresh checkout from one an
- * earlier build copied into before a record was kept, so one this build
- * cannot read says nothing here and fails at the copy instead.
+ * or cannot be read does not. Read where no record was kept, to say what the
+ * folder holds rather than which build put it there: a folder the site keeps
+ * its own files in holds files as well. A folder this build cannot read says
+ * nothing here and fails at the copy instead.
  */
 async function holdsAnything(folder: string): Promise<boolean> {
   const held = await Fs.readdir(folder).catch(() => [] as string[]);
