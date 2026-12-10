@@ -2427,10 +2427,10 @@ function holdsSameContent(
  * Every object of one kind that one of the two sides cannot read, which the
  * diffs skip, as `changesBetween` collects them.
  *
- * `unreadable` names each once, with the newer side's error where both
- * sides raised one, and `toRelease` those of the newer side alone, which a
- * Release refuses. An object the two sides hold the same bytes of is in
- * neither: nothing moved inside it, and the last Release carries it already.
+ * `unreadable` names each once, with the newer side's error where both sides
+ * raised one, and leaves out an object the two sides hold the same bytes of,
+ * which moved in nothing. `toRelease` names those of the newer side, which a
+ * Release refuses whatever the released side holds.
  */
 function unreadableBetween<T>(
   objectType: ObjectType,
@@ -2449,21 +2449,23 @@ function unreadableBetween<T>(
   for (const id of new Set([...currentById.keys(), ...releasedById.keys()])) {
     const currentFile = currentById.get(id);
     const releasedFile = releasedById.get(id);
-    if (
-      currentFile !== undefined &&
-      releasedFile !== undefined &&
-      holdsSameContent(currentFile, releasedFile)
-    ) {
-      continue;
-    }
     const read = currentFile?.unreadable ?? releasedFile?.unreadable;
     if (read === undefined) {
       continue;
     }
     const item = { objectType, ...beside, ...read };
-    unreadable.push(item);
     if (currentFile?.unreadable !== undefined) {
       toRelease.push(item);
+    }
+    // The two sides hold the same bytes, so the diff read that nothing
+    // moved inside the object. It makes no major, because no later Release
+    // can repair the file the last one carries
+    if (
+      currentFile === undefined ||
+      releasedFile === undefined ||
+      holdsSameContent(currentFile, releasedFile) === false
+    ) {
+      unreadable.push(item);
     }
   }
 

@@ -50,7 +50,7 @@ Before a Release is tagged, Core refuses what it cannot read in the content to r
 An object the Release would carry that this Core cannot read refuses the Release, because a site's build on this Core refuses that object too:
 
 - `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`. Every such object is on the `cause` with its `objectType`, its id and why, and the message names each id. Repair or remove each, then call again.
-- An object the last Release holds in the same shape is none of them. That Release carries it already and this one changes nothing of it, so it neither refuses the Release nor makes it a major, see [A Release an older Core made](#a-release-an-older-core-made).
+- An object the last Release holds in the same shape is one of them too. No later Release can repair a file that one carries, and a build refuses the object whichever Release carries it. Only `unreadable`, the list behind the major, leaves it out, see [A Release an older Core made](#a-release-an-older-core-made).
 
 Then every Destination of the Project is checked, and this is what it answers:
 
@@ -347,7 +347,7 @@ A Release keeps the file shapes the Core that made it wrote. They are migrated i
 
 - An object the tree holds is present, so none is reported as added or deleted because its file's shape moved since. Nor is one whose file git cannot hand over there at all, which a damaged object store leaves behind.
 - `unreadable` names every object the diff could not compare, each by its `objectType` and its id. `prepare()` names those the last Release holds, and `changes()` those of either side it compared.
-- An object both sides hold in the same shape is none of them. Its file says itself that nothing moved inside it, so such a Release is no major either.
+- An object both sides hold in the same shape is none of them. Its file says itself that nothing moved inside it, so such a Release is no major either. A Release of a Project that still holds that object is refused all the same, see [The check before a Release](#the-check-before-a-release).
 - An Entry carries one change inside itself, that its Values moved. Where both sides are readable, its Values are compared. Where either side is not, its whole file is, so a Release that only rewrote such a file's shape is reported as `modified` too. No Entry is ever in `unreadable`.
 - For a Collection, a Component, an Asset, a website or a Contract, which part changed cannot be read, so such a Release reports that the object is there and no change inside it.
 

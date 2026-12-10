@@ -1550,9 +1550,10 @@ describe('ReleaseService - a last Release Core cannot compare with', function ()
     expect(changes.unreadable.map(({ id }) => id)).toEqual([collection.id]);
   });
 
-  it('releases what the last Release holds in the same shape as a patch', async function () {
-    // The Release above carried the files nothing can read, so the next one
-    // carries no change of them: it neither refuses them nor is a major
+  it('refuses the Release after it, which still holds what nothing can read', async function () {
+    // The Release above carried the files nothing can read, and the content
+    // to release still holds them, so the next Release is refused whatever
+    // the last one carries
     await core.projects.update({
       id: project.id,
       name: 'Renamed Project',
@@ -1560,10 +1561,30 @@ describe('ReleaseService - a last Release Core cannot compare with', function ()
       settings: project.settings,
     });
 
-    const prepared = await core.releases.prepare({ projectId: project.id });
+    await expectCoreError(
+      core.releases.prepare({ projectId: project.id }),
+      'PreconditionFailed',
+      'Repair or remove'
+    );
+  });
 
-    expect(prepared.unreadable).toEqual([]);
-    expect(prepared.bump).toEqual('patch');
+  it('leaves what both sides hold in the same shape out of what it could not compare', async function () {
+    // That Release and the one before it hold the same bytes of the files,
+    // so the diff read that nothing moved inside them. No later Release is
+    // a major for a file none of them can repair
+    const tag = await core.git.tags.create({
+      path: core.util.pathTo.project(project.id),
+      message: { type: 'release', version: '1.0.1' },
+    });
+
+    const changes = await core.releases.changes({
+      projectId: project.id,
+      tagId: tag.id,
+    });
+
+    expect(changes.unreadable).toEqual([]);
+    expect(changes.collectionChanges).toEqual([]);
+    expect(changes.bump).toEqual('patch');
   });
 });
 
