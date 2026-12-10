@@ -74,7 +74,7 @@ On top of that envelope:
 - `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `isSingleEntry`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
 - `component.json` adds `name`, `slug` and `fieldDefinitions`.
 - An Entry file adds `values`, keyed by field-definition slug.
-- An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in an export.
+- An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in a `separate` export. A `nested` export copies no binary and keeps each Asset's own `absolutePath`.
 - `contract.json` adds `name` and the `origin` it comes from. A `{version}.json` beside it is no object file and carries the version, the commit and the Contract itself.
 - `destination.json` adds `name`, `kind`, the `contract` it follows with the version in use, the `mapping`, `waiting` for a newer version of the Contract with a Mapping of its own, and `createdFromTheme` for what it created from the theme. It names every one of them, so a file leaving one out is refused rather than read with a default.
 
@@ -84,7 +84,7 @@ The `coreVersion` stamp on each file is what the migration chain reads when upgr
 
 One UUID-to-slug map per kind of object carries two things: resolving a Collection or Component slug to an id, and checking that a Collection's, Component's or Asset's slug is free.
 
-Each map lives in memory, per Core instance, and is built by listing the Project's objects of that kind and reading each of their files the first time something needs it. A slug two objects share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids.
+Each map lives in memory, per Core instance, and is built by listing the Project's objects of that kind and reading each of their files the first time something needs it. A slug two objects share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids, once a map built from the tree holding both answers the lookup.
 
 Nothing on disk backs a map:
 

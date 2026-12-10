@@ -455,6 +455,7 @@ describe('An Asset keeps its name and carries a slug', function () {
     assert(error instanceof CoreError);
     expect(error.type).toEqual('Conflict');
     expect(error.message).toContain(holder.id);
+    expect(error.cause).toEqual([holder.id]);
     // The slug is made from what a User typed, so it stays out of the
     // message the service boundary logs
     expect(error.message).not.toContain('one-slug-only');
@@ -462,6 +463,114 @@ describe('An Asset keeps its name and carries a slug', function () {
       await core.assets.count({ projectId: project.id }),
       'the refused create to write no Asset'
     ).toEqual(before);
+  });
+
+  it('names every Asset that holds a slug two of them share', async function () {
+    const first = await createNamed('The first', 'shared-slug');
+    const second = await createNamed('The second', 'other-slug');
+    // A second holder, as a merge or a hand edit can leave one, which no
+    // write of Core makes on its own
+    const secondPath = core.util.pathTo.assetFile(project.id, second.id);
+    const asWritten = await Fs.readFile(secondPath, 'utf8');
+    await Fs.writeFile(
+      secondPath,
+      JSON.stringify(
+        { ...(JSON.parse(asWritten) as object), slug: 'shared-slug' },
+        null,
+        2
+      )
+    );
+    const projectPath = core.util.pathTo.project(project.id);
+    await core.git.add(projectPath, [secondPath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'asset', id: second.id },
+    });
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const error = await reader.assets
+        .create({
+          projectId: project.id,
+          filePath: Path.resolve('src/test/data/150x150.png'),
+          name: 'The third',
+          slug: 'shared-slug',
+          description: 'A 150x150 image',
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
+
+      expect(error).toBeInstanceOf(CoreError);
+      assert(error instanceof CoreError);
+      expect(error.type).toEqual('Conflict');
+      expect(error.message).toContain(first.id);
+      expect(error.message).toContain(second.id);
+      expect(error.cause).toEqual([first.id, second.id].toSorted());
+      expect(error.message).not.toContain('shared-slug');
+    } finally {
+      await reader.dispose();
+    }
+  });
+
+  it('refuses a write that claims a slug while an Asset of the Project does not read', async function () {
+    const unreadable = await createNamed('older-asset', 'to-be-dropped');
+    const other = await createNamed('The other', 'readable-slug');
+    const filePath = core.util.pathTo.assetFile(project.id, unreadable.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      // The slug the unreadable Asset carries is unknown, so no write can
+      // keep a slug free while it is there
+      await expectCoreError(
+        reader.assets.create({
+          projectId: project.id,
+          filePath: Path.resolve('src/test/data/150x150.png'),
+          name: 'A new Asset',
+          slug: 'older-asset',
+          description: 'A 150x150 image',
+        }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      await expectCoreError(
+        reader.assets.update({
+          projectId: project.id,
+          id: other.id,
+          name: other.name,
+          slug: 'another-slug',
+          description: other.description,
+        }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      // An update that keeps its own slug claims none, so it still goes
+      // through and the Asset stays editable while the repair waits
+      await expect(
+        reader.assets.update({
+          projectId: project.id,
+          id: other.id,
+          name: other.name,
+          slug: other.slug,
+          description: 'A new description',
+        })
+      ).resolves.toMatchObject({ slug: 'readable-slug' });
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Fs.writeFile(filePath, asWritten);
+      await reader.dispose();
+    }
   });
 
   it('refuses an update onto a slug another Asset holds', async function () {

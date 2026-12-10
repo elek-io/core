@@ -28,6 +28,7 @@ import {
   assetHistorySchema,
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { migrateAssetFile } from './migrations/index.js';
 import { datetime, uuid, CoreError } from '../util/shared.js';
 import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
@@ -92,10 +93,10 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    * and commits both. `name` is stored as given, and `extension`, `mimeType`
    * and `size` are derived from the file rather than passed in.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, `Conflict` on a slug another Asset holds, and
-   * `BadRequest` for a file type Core cannot recognize. A failure mid-write
-   * rolls the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
+   * the `draft` branch and while an Asset of the Project does not read,
+   * `Conflict` on a slug another Asset holds, and `BadRequest` for a file
+   * type Core cannot recognize. A failure mid-write rolls the tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -260,10 +261,10 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    * `newFilePath` it replaces the binary too, re-deriving `extension`,
    * `mimeType` and `size`, and removing the old one if the extension differs.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, `Conflict` on a changed slug another Asset holds,
-   * and `BadRequest` for an unrecognized file type. A failure mid-write rolls
-   * the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
+   * the `draft` branch and, for a changed slug, while an Asset of the Project
+   * does not read, `Conflict` on a changed slug another Asset holds, and
+   * `BadRequest` for an unrecognized file type. A failure rolls the tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -368,12 +369,13 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
   }
 
   /**
-   * Throws `Conflict` when another Asset already holds the slug, naming the
-   * Asset that holds it by id. `exclude` is the Asset being updated, so
+   * Throws `Conflict` naming every other Asset that holds the slug, with
+   * their ids on the `cause`. `exclude` is the Asset being updated, so
    * saving it again under its own slug is allowed.
    *
-   * The message never carries the slug the caller sent, which the service
-   * boundary would log.
+   * It refuses first, with `PreconditionFailed`, while the Project holds an
+   * Asset Core cannot read, because such an Asset is out of the slug index
+   * and its slug can therefore not be kept free.
    *
    * @see ../../contributing/logging.md
    */
@@ -382,15 +384,66 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
     assetSlug: string,
     exclude?: string
   ): Promise<void> {
-    const index = await this.getSlugIndex(projectId);
-    const holder = Object.entries(index).find(
-      ([id, existing]) => existing === assetSlug && id !== exclude
-    );
-    if (holder) {
+    const index = await this.assertEveryAssetReads(projectId);
+    // The ids alone, because the slug is made from a name a User typed
+    const holders = Object.entries(index)
+      .filter(([id, existing]) => existing === assetSlug && id !== exclude)
+      .map(([id]) => id)
+      .toSorted();
+    if (holders.length > 0) {
       throw CoreError.conflict(
-        `Asset slug is already in use by Asset "${holder[0]}"`
+        `Asset slug is already in use by ${holders.length === 1 ? 'Asset' : 'Assets'} ${holders.map((id) => `"${id}"`).join(' and ')}`,
+        holders
       );
     }
+  }
+
+  /**
+   * The slug index of the Project, once every Asset it holds is in it.
+   *
+   * An Asset whose file does not read is left out of the index, so its slug
+   * is invisible to the check above and a write could take it. Every Asset an
+   * older Core wrote is such an Asset until its slug is added by hand, which
+   * makes this the normal path rather than an edge of one.
+   *
+   * @see ../../docs/asset-management.md
+   */
+  private async assertEveryAssetReads(
+    projectId: string
+  ): Promise<Record<string, string>> {
+    let index = await this.getSlugIndex(projectId);
+    let missing = await this.idsOutsideOf(projectId, index);
+    if (missing.length > 0) {
+      // A cached index can be stale either way, so rebuild once and look
+      // again, because another Core may have written the Asset since
+      this.dropSlugIndex(projectId);
+      index = await this.getSlugIndex(projectId);
+      missing = await this.idsOutsideOf(projectId, index);
+    }
+    if (missing.length > 0) {
+      const { unreadable } = await this.collectResults(missing, (id) =>
+        this.jsonFileService.read(
+          this.entityFilePath(projectId, id),
+          assetFileSchema
+        )
+      );
+      refuseUnreadable(unreadable, `Assets of Project "${projectId}"`);
+    }
+    return index;
+  }
+
+  /** The ids of the Project's Assets the slug index does not hold */
+  private async idsOutsideOf(
+    projectId: string,
+    index: Record<string, string>
+  ): Promise<string[]> {
+    const references = await this.listReferences(
+      objectTypeSchema.enum.asset,
+      projectId
+    );
+    return references
+      .map(({ id }) => id)
+      .filter((id) => index[id] === undefined);
   }
 
   /**
