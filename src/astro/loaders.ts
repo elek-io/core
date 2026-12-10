@@ -297,7 +297,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
 
   /**
    * Copies the referenced Assets into the store and onto disk, removes what
-   * an earlier build copied and this one does not, and says which files it
+   * an earlier build recorded and this one does not, and says which files it
    * made public. Runs on load and again on every change in dev.
    */
   const syncAssets = async (

@@ -312,7 +312,7 @@ The binaries are derived artifacts and the docs tell consumers to gitignore `src
 
 ## Which Assets a build copies
 
-The loader copies the Assets the content the site reads references, and removes what an earlier build copied and this one does not. Three things follow from that:
+The loader copies the Assets the content the site reads references, and removes what an earlier build recorded and this one does not. Three things follow from that:
 
 - **It reads the Entries itself**, through Core's own calls, rather than waiting on the other loaders, because Astro decides their order.
   - Both loaders read through [`siteContent.ts`](../src/astro/siteContent.ts), so they cannot disagree about which Entries a site holds or which Values its Contract fills.
