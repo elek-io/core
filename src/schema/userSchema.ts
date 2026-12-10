@@ -57,9 +57,20 @@ export const userSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 
+/**
+ * The two shapes a User has, each named once, so what `user.json` holds and
+ * what `core.user.set()` takes cannot drift apart
+ */
+const localUserFileShapeSchema = localUserSchema.extend(
+  userSettingsSchema.shape
+);
+const cloudUserFileShapeSchema = cloudUserSchema.extend(
+  userSettingsSchema.shape
+);
+
 export const userFileSchema = z.union([
-  localUserSchema.extend(userSettingsSchema.shape),
-  cloudUserSchema.extend(userSettingsSchema.shape),
+  localUserFileShapeSchema,
+  cloudUserFileShapeSchema,
 ]);
 export type UserFile = z.infer<typeof userFileSchema>;
 
@@ -77,7 +88,7 @@ export type User = z.infer<typeof userSchema>;
  * an older Core wrote can carry a key this one does not know.
  */
 export const setUserSchema = z.discriminatedUnion('userType', [
-  localUserSchema.extend(userSettingsSchema.shape).strict(),
-  cloudUserSchema.extend(userSettingsSchema.shape).strict(),
+  localUserFileShapeSchema.strict(),
+  cloudUserFileShapeSchema.strict(),
 ]);
 export type SetUserProps = z.infer<typeof setUserSchema>;
