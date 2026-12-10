@@ -177,9 +177,10 @@ function toRelativePosix(from: string, path: string): string | null {
 
 /**
  * Astro content loader for elek.io Assets, which also writes their binaries
- * into the Astro project as it loads: images below `imageDir` so
- * `astro:assets` processes them, everything else below `publicDir` so Astro
- * serves it. Both default to a directory named after the Project's alias.
+ * into the Astro project as it loads, each file named `<slug>.<extension>`:
+ * images below `imageDir` so `astro:assets` processes them, everything else
+ * below `publicDir` so Astro serves it. Both default to a directory named
+ * after the Project's alias.
  *
  * An Asset landing outside those directories is still stored, with `src` or
  * `href` null and a warning, rather than failing the build. An Asset that
@@ -240,7 +241,9 @@ export function elekAssetsLoader<const T extends ElekConfig>(
     for (const asset of assets) {
       seen.add(asset.id);
       const isImage = hasImageExtension(asset.extension);
-      const fileName = `${asset.id}.${asset.extension}`;
+      // Named by its slug, which is what the editor chose to see in the
+      // site's URL, rather than by the id the Project stores it under
+      const fileName = `${asset.slug}.${asset.extension}`;
       const absoluteAssetFilePath = Path.join(
         isImage ? imageDir : publicDir,
         fileName

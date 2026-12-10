@@ -161,7 +161,7 @@ async function exportProjectsSeparate({
     for (const asset of assets) {
       const assetDestination = Path.join(
         assetOutDir,
-        `${asset.id}.${asset.extension}`
+        `${asset.slug}.${asset.extension}`
       );
       await Fs.copyFile(asset.absolutePath, assetDestination);
       copied.push({
@@ -265,8 +265,8 @@ async function exportProjects({
 /**
  * Writes the export into the caller's own project. It creates `outDir` and
  * writes JSON there, `nested` one file per run, `separate` a folder tree per
- * Project that also copies in every Asset binary and rewrites that Asset's
- * `absolutePath` to the copy. A re-run overwrites but never removes a file
+ * Project that also copies in every Asset binary as `<slug>.<extension>` and
+ * rewrites that Asset's `absolutePath` to the copy. A re-run overwrites but never removes a file
  * for content that is gone, and references inside Entry values stay
  * unresolved ids. Content it cannot read, and a Project under `all`, stop it
  * with `PreconditionFailed` before it writes anything. With `options.watch`

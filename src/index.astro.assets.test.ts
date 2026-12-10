@@ -32,6 +32,7 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: Path.resolve('src/test/data/150x150.png'),
       name: 'A picture',
+      slug: 'a-picture',
       description: 'An image Asset, which Astro can process',
     });
 
@@ -41,6 +42,7 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: Path.resolve('src/test/data/150x150.apng'),
       name: 'An animation',
+      slug: 'an-animation',
       description: 'An image Asset in a format Astro cannot process',
     });
 
@@ -52,6 +54,7 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: documentPath,
       name: 'A document',
+      slug: 'a-document',
       description: 'A non-image Asset, which is served as it is',
     });
     await Fs.remove(documentDir);
@@ -116,7 +119,7 @@ export const collections = { ...(await elekCollections(config)) };
 
   it('should hand an image Asset to Astro as an image to resolve', async function () {
     const store = await storeContents();
-    const fileName = `${image.id}.${image.extension}`;
+    const fileName = `${image.slug}.${image.extension}`;
 
     // Resolved relative to the entry's own file, which is what anchors
     // the import Astro records
@@ -137,7 +140,7 @@ export const collections = { ...(await elekCollections(config)) };
     // the pipeline fails the build with UnsupportedImageFormat. It takes the
     // public route a non-image takes instead, on every astro in the range.
     // See ../contributing/astro-entry.md
-    const fileName = `${animation.id}.${animation.extension}`;
+    const fileName = `${animation.slug}.${animation.extension}`;
     const store = await storeContents();
 
     expect(animation.extension).toBe('apng');
@@ -147,7 +150,7 @@ export const collections = { ...(await elekCollections(config)) };
 
   it('should hand a non-image Asset over as a public URL', async function () {
     const store = await storeContents();
-    const fileName = `${document.id}.${document.extension}`;
+    const fileName = `${document.slug}.${document.extension}`;
 
     expect(store).toContain(JSON.stringify(`/elek/website/assets/${fileName}`));
     // Nothing for Astro's image pipeline to pick up here
@@ -165,7 +168,7 @@ export const collections = { ...(await elekCollections(config)) };
           'elek',
           'website',
           'images',
-          `${image.id}.${image.extension}`
+          `${image.slug}.${image.extension}`
         )
       )
     ).toBe(true);
@@ -178,7 +181,7 @@ export const collections = { ...(await elekCollections(config)) };
           'elek',
           'website',
           'assets',
-          `${document.id}.${document.extension}`
+          `${document.slug}.${document.extension}`
         )
       )
     ).toBe(true);
@@ -197,7 +200,7 @@ export const collections = { ...(await elekCollections(config)) };
     await sync({ root, configFile: false, logLevel: 'info', cacheDir });
 
     expect(await imageImportContents()).toContain(
-      `./${image.id}.${image.extension}`
+      `./${image.slug}.${image.extension}`
     );
   });
 
@@ -221,7 +224,7 @@ export const collections = { ...(await elekCollections(config)) };
       'elek',
       'website',
       'images',
-      `${image.id}.${image.extension}`
+      `${image.slug}.${image.extension}`
     );
     await Fs.remove(imagePath);
     expect(await Fs.pathExists(imagePath)).toBe(false);
