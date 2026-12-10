@@ -77,6 +77,7 @@ const router = createRouter()
             },
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {
@@ -120,6 +121,7 @@ const router = createRouter()
             description: 'Collection UUID or slug',
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {

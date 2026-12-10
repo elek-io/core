@@ -55,6 +55,9 @@ const router = createRouter()
       method: 'get',
       path: '/count',
       tags,
+      request: {
+        query: z.strictObject({}),
+      },
       responses: {
         [200]: {
           content: {
@@ -89,6 +92,7 @@ const router = createRouter()
             },
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {

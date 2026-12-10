@@ -253,6 +253,7 @@ describe('API', function () {
   it('should be able to read a Project via API', async function () {
     const res = await client.content.v1.projects[':projectId'].$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -262,7 +263,7 @@ describe('API', function () {
   });
 
   it('should be able to count all Projects via API', async function () {
-    const res = await client.content.v1.projects.count.$get();
+    const res = await client.content.v1.projects.count.$get({ query: {} });
 
     expect(res.status).toEqual(200);
     const count = await res.json();
@@ -293,6 +294,7 @@ describe('API', function () {
       ':collectionIdOrSlug'
     ].$get({
       param: { projectId: project.id, collectionIdOrSlug: collection.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -309,6 +311,7 @@ describe('API', function () {
         projectId: project.id,
         collectionIdOrSlug: collection.slug.plural,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -322,6 +325,7 @@ describe('API', function () {
       ':projectId'
     ].collections.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -351,6 +355,7 @@ describe('API', function () {
       ':componentIdOrSlug'
     ].$get({
       param: { projectId: project.id, componentIdOrSlug: component.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -367,6 +372,7 @@ describe('API', function () {
         projectId: project.id,
         componentIdOrSlug: component.slug,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -380,6 +386,7 @@ describe('API', function () {
       ':projectId'
     ].components.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -477,6 +484,7 @@ describe('API', function () {
         collectionIdOrSlug: collection.id,
         entryId: entry.id,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -490,6 +498,7 @@ describe('API', function () {
       ':collectionIdOrSlug'
     ].entries.count.$get({
       param: { projectId: project.id, collectionIdOrSlug: collection.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -517,6 +526,7 @@ describe('API', function () {
       ':assetId'
     ].$get({
       param: { projectId: project.id, assetId: asset.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -530,6 +540,7 @@ describe('API', function () {
       ':projectId'
     ].assets.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -585,6 +596,52 @@ describe('API', function () {
         keys: ['ofset'],
       }),
     ]);
+  });
+
+  it('refuses an unknown query parameter on every route it documents', async function () {
+    // Walks the document rather than a list of paths, so a route added
+    // later is held to the same refusal. A route that declares no `query`
+    // at all drops the parameter and answers 200 instead
+    const response = await fetch(`http://127.0.0.1:${apiPort}/openapi.json`);
+    const document = (await response.json()) as OpenApiDocument;
+    const ids: Record<string, string> = {
+      projectId: project.id,
+      assetId: asset.id,
+      collectionIdOrSlug: collection.id,
+      componentIdOrSlug: component.id,
+      entryId: entry.id,
+    };
+
+    const withoutFixture: string[] = [];
+    const took: string[] = [];
+    for (const documented of Object.keys(document.paths)) {
+      let path = documented;
+      for (const [name, id] of Object.entries(ids)) {
+        path = path.replaceAll(`{${name}}`, id);
+      }
+      const leftOver = path.match(/\{[A-Za-z]+\}/g);
+      if (leftOver) {
+        withoutFixture.push(`${documented} ${leftOver.join(', ')}`);
+        continue;
+      }
+
+      const res = await app.request(`${path}?limitt=1`);
+      const body = (await res.json()) as {
+        error?: { issues?: { code?: string; keys?: string[] }[] };
+      };
+      const named = (body.error?.issues ?? []).some(
+        (issue) =>
+          issue.code === 'unrecognized_keys' &&
+          issue.keys?.includes('limitt') === true
+      );
+      if (res.status !== 422 || !named) {
+        took.push(`${res.status} ${documented}`);
+      }
+    }
+
+    expect(Object.keys(document.paths).length).toBeGreaterThan(0);
+    expect(withoutFixture).toEqual([]);
+    expect(took).toEqual([]);
   });
 
   it('should return 404 for unknown routes', async function () {
