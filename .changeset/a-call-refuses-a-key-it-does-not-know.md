@@ -25,6 +25,6 @@ await core.collections.update({
 });
 ```
 
-TypeScript does not check a key in a spread, so the compiler says nothing about either line. The local API answers `422` for a query parameter it does not know, naming it the same way, and a generated API client refuses an unknown key in `apiClient({ baseUrl, apiKey })` once it is generated again.
+TypeScript does not check a key in a spread, so the compiler says nothing about either line. The local API answers `422` for a query parameter it does not know, naming it the same way, and a generated API client refuses an unknown key in `apiClient({ baseUrl, apiKey })` once it is generated again. `core.logger` refuses one as well, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know.
 
 Reading a file is not a call, so this changes nothing about a Project an older Core wrote: it still reads and still upgrades.

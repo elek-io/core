@@ -73,7 +73,7 @@ Each value names the state rather than the call, so a read-only Core, a provisio
 
 ## A key a call does not know
 
-Every call's props are a closed set, so a key the call does not name is refused with `BadRequest` rather than dropped. A misspelled one fails instead of making Core do something else than you asked:
+Every call's props are a closed set, so a key the call does not name is refused rather than dropped. A misspelled one fails with `BadRequest` instead of making Core do something else than you asked:
 
 ```typescript
 // Throws, naming "commitHsh". It used to answer the Entry as it is now
@@ -102,6 +102,8 @@ await core.collections.update({
   entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
 });
 ```
+
+`core.logger` refuses an unknown key too, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know. Its `meta` stays free, so an attribute name is no key of the call.
 
 Reading a file is not a call, so a Project an older Core wrote still reads and still upgrades. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
 

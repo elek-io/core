@@ -109,6 +109,8 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   signInSchema: {},
   signUpSchema: {},
 
+  logSchema: {},
+
   setUserSchema: { userType: 'local' },
 
   apiClientSchema: {},

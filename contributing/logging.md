@@ -192,7 +192,7 @@ So every name Core writes is listed in [`logAttributeNames`](../src/schema/logSc
 
 `LogProps` is a discriminated union on `source`, so a host logging through `core.logger` keeps a free `meta`. Core cannot type what arrives over IPC, and the sink scrubs it instead.
 
-That is also why `logSchema` itself stays permissive. It is the runtime guard, and a logger that throws because an attribute name was misspelled is worse than a wrong key in a file. The type only ever narrows what the schema already accepts.
+`logSchema` is the runtime guard and keeps that `meta` free too, because a logger that throws over a misspelled attribute name is worse than a wrong key in a file. The type only ever narrows what the schema already accepts. Its own three keys are closed though, and a key beside them is refused with Zod's error rather than a `CoreError`.
 
 Two paths a type cannot see, both closed the same way:
 

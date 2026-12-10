@@ -4,7 +4,18 @@ import { versionSchema, type LogLevel } from './baseSchema.js';
 export const logSourceSchema = z.enum(['core', 'desktop']);
 export type LogSource = z.infer<typeof logSourceSchema>;
 
-export const logSchema = z.object({
+/**
+ * The props of every `core.logger` call, as they are read at runtime.
+ *
+ * A closed set, as every call's props are: a key beside the three below is
+ * refused rather than dropped, so a misspelled one fails instead of being
+ * written as something else. The refusal is Zod's own error rather than a
+ * `CoreError`, the same way a `source` nobody declared already fails.
+ *
+ * `meta` itself stays a free record, so a misspelled attribute name writes
+ * a wrong key into a log file instead of throwing inside a log call.
+ */
+export const logSchema = z.strictObject({
   source: logSourceSchema,
   message: z.string(),
   /**
@@ -23,9 +34,10 @@ export const logSchema = z.object({
  * What a caller hands `core.logger`.
  *
  * The type is narrower than `logSchema` on purpose, and only for Core's own
- * records. `logSchema` stays permissive at runtime, so a name nobody declared
- * writes a wrong key into a log file instead of throwing inside a log call.
- * A host logging through Core keeps a free `meta`, which the sink scrubs.
+ * records. `logSchema` keeps `meta` free at runtime, so an attribute name
+ * nobody declared writes a wrong key into a log file instead of throwing
+ * inside a log call. A host logging through Core keeps that free `meta`,
+ * which the sink scrubs.
  *
  * @see ../../contributing/logging.md
  */
@@ -37,6 +49,13 @@ export type LogProps =
       meta?: Record<string, unknown>;
     };
 
+/**
+ * One record as the console transport's formatter reads it back.
+ *
+ * Strict through `logSchema`, which holds because the formatter builds this
+ * object itself out of a record Core wrote. Anything else, such as an
+ * exception winston caught, misses `source` and is printed plain either way.
+ */
 export const logConsoleTransportSchema = logSchema.extend({
   timestamp: z.string(),
   level: z.string(),
