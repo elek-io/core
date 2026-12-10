@@ -85,10 +85,8 @@ export class ComponentService
   private coreVersion: string;
 
   protected entityFileSchema = componentFileSchema;
+  protected entityObjectType = objectTypeSchema.enum.component;
 
-  protected entitiesPath(projectId: string): string {
-    return this.pathTo.components(projectId);
-  }
   protected entityPath(projectId: string, id: string): string {
     return this.pathTo.component(projectId, id);
   }

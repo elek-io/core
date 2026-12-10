@@ -442,11 +442,18 @@ export async function createComponent(projectId: string) {
   return component;
 }
 
-export async function createAsset(projectId: string) {
+/**
+ * Creates a new Asset for testing
+ *
+ * Without a `slug` it takes a unique one, so two calls in one Project do not
+ * meet the refusal of a slug another Asset holds. Pass one to drive it.
+ */
+export async function createAsset(projectId: string, slug?: string) {
   const asset = await core.assets.create({
     projectId,
     filePath: Path.resolve('src/test/data/150x150.png'),
     name: 'elek.io',
+    slug: slug ?? `asset-${uuid()}`,
     description: 'A 150x150 image of the text "elek.ioo"',
   });
 

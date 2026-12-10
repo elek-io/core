@@ -85,10 +85,8 @@ export class CollectionService
   private referenceService: ReferenceService;
 
   protected entityFileSchema = collectionFileSchema;
+  protected entityObjectType = objectTypeSchema.enum.collection;
 
-  protected entitiesPath(projectId: string): string {
-    return this.pathTo.collections(projectId);
-  }
   protected entityPath(projectId: string, id: string): string {
     return this.pathTo.collection(projectId, id);
   }

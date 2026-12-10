@@ -1,12 +1,27 @@
 import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import core, { type Asset, type Project, uuid } from '../test/setup.js';
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+} from 'vitest';
+import ElekIoCore from '../index.node.js';
+import core, {
+  CoreError,
+  type Asset,
+  type Project,
+  uuid,
+} from '../test/setup.js';
 import {
   createAsset,
   createProject,
   ensureCleanGitStatus,
+  expectCoreError,
   expectTimestampBetween,
   getFileHash,
   tmpDirPath,
@@ -364,6 +379,176 @@ describe('AssetService robustness', function () {
         'hard',
         'HEAD'
       );
+    }
+  });
+});
+
+describe('An Asset keeps its name and carries a slug', function () {
+  let project: Project & { destroy: () => Promise<void> };
+
+  beforeAll(async function () {
+    project = await createProject();
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  /** Creates an Asset with the given name under a slug of its own */
+  function createNamed(name: string, slug: string): Promise<Asset> {
+    return core.assets.create({
+      projectId: project.id,
+      filePath: Path.resolve('src/test/data/150x150.png'),
+      name,
+      slug,
+      description: 'A 150x150 image',
+    });
+  }
+
+  it.each([
+    ['My Logo', 'my-logo'],
+    ['写真', 'the-photo'],
+    ['  Trailing spaces  ', 'trailing-spaces'],
+  ])('keeps the name "%s" as it was typed', async function (name, slug) {
+    const created = await createNamed(name, slug);
+
+    expect(created.name).toEqual(name.trim());
+    expect(created.slug).toEqual(slug);
+    expect(
+      (await core.assets.read({ projectId: project.id, id: created.id })).name,
+      'the name on disk to be the one that was typed'
+    ).toEqual(name.trim());
+  });
+
+  it('refuses a slug another Asset holds, naming that Asset by id', async function () {
+    const holder = await createNamed('The first', 'one-slug-only');
+    const before = await core.assets.count({ projectId: project.id });
+
+    const error = await createNamed('The second', 'one-slug-only').then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(error).toBeInstanceOf(CoreError);
+    assert(error instanceof CoreError);
+    expect(error.type).toEqual('Conflict');
+    expect(error.message).toContain(holder.id);
+    // The slug is made from what a User typed, so it stays out of the
+    // message the service boundary logs
+    expect(error.message).not.toContain('one-slug-only');
+    expect(
+      await core.assets.count({ projectId: project.id }),
+      'the refused create to write no Asset'
+    ).toEqual(before);
+  });
+
+  it('refuses an update onto a slug another Asset holds', async function () {
+    const holder = await createNamed('The holder', 'held-slug');
+    const other = await createNamed('The other', 'free-slug');
+
+    await expectCoreError(
+      core.assets.update({
+        projectId: project.id,
+        id: other.id,
+        name: other.name,
+        slug: 'held-slug',
+        description: other.description,
+      }),
+      'Conflict',
+      `"${holder.id}"`
+    );
+    expect(
+      (await core.assets.read({ projectId: project.id, id: other.id })).slug,
+      'the refused update to leave the slug as it was'
+    ).toEqual('free-slug');
+  });
+
+  it('takes an update that keeps the Asset under its own slug', async function () {
+    const asset = await createNamed('Keeps its slug', 'keeps-its-slug');
+
+    const updated = await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: asset.name,
+      slug: asset.slug,
+      description: 'A new description',
+    });
+
+    expect(updated.slug).toEqual('keeps-its-slug');
+    expect(updated.description).toEqual('A new description');
+  });
+
+  it('frees a slug once the Asset holding it is deleted', async function () {
+    const first = await createNamed('The first', 'freed-slug');
+    await core.assets.delete({
+      projectId: project.id,
+      id: first.id,
+      extension: first.extension,
+    });
+
+    const second = await createNamed('The second', 'freed-slug');
+
+    expect(second.slug).toEqual('freed-slug');
+  });
+
+  it('lists an Asset an older Core wrote as unreadable until a slug is added by hand', async function () {
+    // What an older Core left behind: it slugified the name, so the stored
+    // name is the slug to copy, and there is no `slug` key
+    const asset = await createNamed('older-asset', 'to-be-removed');
+    const filePath = core.util.pathTo.assetFile(project.id, asset.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(asWritten) as Record<string, unknown>;
+    const { slug: _, ...withoutTheSlug } = parsed;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      await expectCoreError(
+        reader.assets.read({ projectId: project.id, id: asset.id }),
+        'Internal'
+      );
+      const before = await reader.assets.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(before.list.map(({ id }) => id)).not.toContain(asset.id);
+      expect(before.unreadable.map(({ id }) => id)).toContain(asset.id);
+      // The path an older Project's upgrade takes refuses it too
+      expect(() => reader.assets.migrate(withoutTheSlug)).toThrow(
+        expect.objectContaining({ type: 'BadRequest' })
+      );
+
+      // The step the release notes name: add the key by hand, copying the
+      // name the older Core had slugified
+      await Fs.writeFile(
+        filePath,
+        JSON.stringify(
+          { ...withoutTheSlug, slug: withoutTheSlug['name'] },
+          null,
+          2
+        )
+      );
+
+      const repaired = await reader.assets.read({
+        projectId: project.id,
+        id: asset.id,
+      });
+      expect(repaired.slug).toEqual('older-asset');
+      const after = await reader.assets.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(after.unreadable).toEqual([]);
+      expect(after.list.map(({ id }) => id)).toContain(asset.id);
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Fs.writeFile(filePath, asWritten);
+      await reader.dispose();
     }
   });
 });

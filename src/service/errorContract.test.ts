@@ -159,6 +159,7 @@ const otherFailures = (): Call[] => [
         projectId: missing,
         filePath: 'src/test/data/150x150.png',
         name: 'a',
+        slug: 'a',
         description: 'a',
       }),
   ],

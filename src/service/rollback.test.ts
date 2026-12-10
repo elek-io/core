@@ -62,6 +62,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           filePath: Path.resolve('src/test/data/150x150.png'),
           name: 'rollback-test',
+          slug: 'rollback-test',
           description: 'Should not persist',
         })
       ).rejects.toThrow();
@@ -90,6 +91,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           id: asset.id,
           name: 'updated-name',
+          slug: asset.slug,
           description: asset.description,
           newFilePath: Path.resolve('src/test/data/150x150.jpeg'),
         })

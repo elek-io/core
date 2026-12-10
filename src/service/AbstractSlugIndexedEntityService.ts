@@ -4,9 +4,10 @@ import { CoreError } from '../util/shared.js';
 import {
   uuidSchema,
   type ElekIoCoreOptions,
+  type ObjectType,
   type ServiceType,
 } from '../schema/index.js';
-import { folders, type PathTo } from '../util/node.js';
+import type { PathTo } from '../util/node.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import type { CacheService } from './CacheService.js';
 import type { GitService } from './GitService.js';
@@ -17,10 +18,11 @@ import type { LogService } from './LogService.js';
  * The base for entities addressable by slug as well as by UUID.
  *
  * It holds a per-Project UUID to slug map, so an entity can be resolved and
- * slug uniqueness checked without scanning every folder. The map is derived
- * rather than authoritative: it lives in memory per Core instance, a miss
- * rebuilds it from the entity folders, a mutation drops its Project's index,
- * and `CacheService` drops all of them whenever git rewrites a working tree.
+ * slug uniqueness checked without reading every entity on every write. The
+ * map is derived rather than authoritative: it lives in memory per Core
+ * instance, a miss rebuilds it from the Project's entities of that type, a
+ * mutation drops its Project's index, and `CacheService` drops all of them
+ * whenever git rewrites a working tree.
  */
 export abstract class AbstractSlugIndexedEntityService<
   TFile = unknown,
@@ -51,9 +53,17 @@ export abstract class AbstractSlugIndexedEntityService<
     );
   }
 
-  /** Path to the folder containing all entities of this type. */
-  protected abstract entitiesPath(projectId: string): string;
-  /** Path to a specific entity folder */
+  /**
+   * The kind of object this service holds, which the rebuild lists the
+   * Project's ids of. An entity stored as one file per object fits as well
+   * as one stored as a folder.
+   */
+  protected abstract entityObjectType: ObjectType;
+  /**
+   * Path to the entity on disk, the folder of one stored as a folder and the
+   * file of one stored as a file. `resolveId` takes a UUID only while this
+   * path exists.
+   */
   protected abstract entityPath(projectId: string, id: string): string;
   /** Path to the JSON file for a specific entity */
   protected abstract entityFilePath(projectId: string, id: string): string;
@@ -72,9 +82,9 @@ export abstract class AbstractSlugIndexedEntityService<
   protected abstract entityFileSchema: z.ZodTypeAny;
 
   /**
-   * Returns the cached slug index, rebuilding it from the entity folders on a
-   * miss, and on every call when caching is off. Concurrent rebuilds of the
-   * same Project share one promise.
+   * Returns the cached slug index, rebuilding it from the Project's entities
+   * on a miss, and on every call when caching is off. Concurrent rebuilds of
+   * the same Project share one promise.
    */
   protected async getSlugIndex(
     projectId: string
@@ -111,7 +121,7 @@ export abstract class AbstractSlugIndexedEntityService<
    *
    * Never write an index back instead. One read before a git step can be
    * outdated by a clear that lands during it, and writing it back would
-   * undo that clear. A rebuild still running may have read the folders
+   * undo that clear. A rebuild still running may have read the entities
    * before the change, so its result is not kept either.
    */
   protected dropSlugIndex(projectId: string): void {
@@ -136,10 +146,10 @@ export abstract class AbstractSlugIndexedEntityService<
   /**
    * Resolves a UUID-or-slug string to a UUID.
    *
-   * Not an either/or: a UUID-shaped input is accepted only when its folder
+   * Not an either/or: a UUID-shaped input is accepted only when the entity
    * exists on disk, and otherwise falls through to the slug lookup and is
    * reported as a slug. The lookup rebuilds the index once on a miss, then
-   * throws `NotFound` when neither the folder nor the index matches.
+   * throws `NotFound` when neither the entity nor the index matches.
    */
   protected async resolveId(
     projectId: string,
@@ -185,10 +195,11 @@ export abstract class AbstractSlugIndexedEntityService<
   }
 
   /**
-   * Rebuilds the slug index by scanning all entity folders on disk.
+   * Rebuilds the slug index from every entity of this type the Project holds,
+   * listed the way a list lists them.
    *
-   * An entity folder whose file will not read or parse is warned about and
-   * left out, so it cannot be resolved by slug until it parses.
+   * An entity whose file will not read or parse is warned about and left out,
+   * so it cannot be resolved by slug until it parses.
    */
   private async rebuildSlugIndexInternal(
     projectId: string
@@ -200,28 +211,29 @@ export abstract class AbstractSlugIndexedEntityService<
     });
 
     const index: Record<string, string> = {};
-    const entityFolders = await folders(this.entitiesPath(projectId));
+    const references = await this.listReferences(
+      this.entityObjectType,
+      projectId
+    );
 
-    for (const folder of entityFolders) {
-      if (!uuidSchema.safeParse(folder.name).success) continue;
-
+    for (const { id } of references) {
       try {
         const file = await this.jsonFileService.read(
-          this.entityFilePath(projectId, folder.name),
+          this.entityFilePath(projectId, id),
           this.entityFileSchema
         );
         // read() infers from the schema field, which the subclass supplies
         // alongside TFile, so the two agree by construction but not by type
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        index[folder.name] = this.extractSlug(file as TFile);
+        index[id] = this.extractSlug(file as TFile);
       } catch (error) {
         this.logService.warn({
           source: 'core',
-          message: `Skipping ${this.type} folder "${folder.name}" during slug index rebuild: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Skipping ${this.type} "${id}" during slug index rebuild: ${error instanceof Error ? error.message : String(error)}`,
           meta: {
             'elek.project.id': projectId,
             'elek.object.type': this.type,
-            'file.name': folder.name,
+            'elek.object.id': id,
             'exception.message':
               error instanceof Error ? error.message : String(error),
           },

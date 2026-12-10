@@ -28,6 +28,7 @@ const sentinel = {
   collectionSlugSingular: 'zqx-canary-3e90b2-singularslug',
   collectionSlugPlural: 'zqx-canary-3e90b2-pluralslug',
   componentSlug: 'zqx-canary-3e90b2-heroslug',
+  assetSlug: 'zqx-canary-3e90b2-assetslug',
   queryParameter: 'zqx-canary-3e90b2-query',
   unmatchedPath: 'zqx-canary-3e90b2-path',
   entrySlugValue: 'zqx-canary-3e90b2-entryslug',
@@ -156,6 +157,7 @@ beforeAll(async function () {
     projectId,
     filePath: assetFilePath,
     name: sentinel.asset,
+    slug: sentinel.assetSlug,
     description: sentinel.asset,
   });
 
@@ -203,6 +205,7 @@ beforeAll(async function () {
     projectId,
     id: asset.id,
     name: sentinel.asset,
+    slug: sentinel.assetSlug,
     description: sentinel.asset,
   });
 
@@ -253,6 +256,16 @@ beforeAll(async function () {
     })
   ).rejects.toThrow();
   await expect(
+    core.assets.create({
+      projectId,
+      filePath: assetFilePath,
+      name: sentinel.asset,
+      // The slug already in use, so the Conflict names the Asset holding it
+      slug: sentinel.assetSlug,
+      description: sentinel.asset,
+    })
+  ).rejects.toThrow();
+  await expect(
     core.entries.create({
       projectId,
       collectionId: collection.id,
@@ -282,6 +295,7 @@ beforeAll(async function () {
       projectId,
       filePath: unsupportedPath,
       name: sentinel.asset,
+      slug: sentinel.assetSlug,
       description: sentinel.asset,
     })
   ).rejects.toThrow();

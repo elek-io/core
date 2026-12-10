@@ -3,6 +3,7 @@ import Path from 'node:path';
 import Semver from 'semver';
 import type { ZodType } from 'zod';
 import type {
+  Asset,
   Collection,
   Component,
   Contract,
@@ -1497,6 +1498,7 @@ export class ProjectService
     return {
       collections: collections.list,
       components: components.list,
+      assets: assets.list,
       entries,
       destinations: destinations.list,
       copies,
@@ -1508,8 +1510,8 @@ export class ProjectService
    * every write, because git merges files one by one: a Single Entry holding
    * several Entries, a unique Value two Entries hold, a field naming a
    * Component that is not there, Components in a ring, a Mapping row the
-   * Contract does not hold, or two Collections, Components or Destinations
-   * under one slug or name. Ids are on the cause.
+   * Contract does not hold, or two Collections, Components, Assets or
+   * Destinations under one slug or name. Ids are on the cause.
    *
    * @see ../../contributing/reference-integrity.md
    */
@@ -1649,6 +1651,10 @@ export class ProjectService
       ...sharedBy(
         'component',
         merged.components.map(({ id, slug }) => [id, slug])
+      ),
+      ...sharedBy(
+        'asset',
+        merged.assets.map(({ id, slug }) => [id, slug])
       ),
       ...sharedBy(
         'destination',
@@ -2305,6 +2311,7 @@ function quotedIds(ids: readonly string[]): string {
 interface MergedProject {
   collections: Collection[];
   components: Component[];
+  assets: Asset[];
   entries: Map<string, Entry[]>;
   destinations: DestinationFile[];
   /** The Contract copies the websites read, keyed `<contractId>@<version>` */
