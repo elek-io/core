@@ -47,10 +47,12 @@ A Project's first Release compares against the commit `core.projects.create()` m
 
 Before a Release is tagged, Core refuses what it cannot read in the content to release and checks every Destination of the Project against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what its websites can take.
 
-An object the Release would carry that this Core cannot read refuses the Release, because a site's build on this Core refuses that object too:
+An object the Release would carry that this Core cannot read refuses the Release, because a Release may carry no object the Core that cuts it could not read:
 
 - `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`. Every such object is on the `cause` with its `objectType`, its id and why, and the message names each id. Repair or remove each, then call again.
-- An object the last Release holds in the same shape is one of them too. No later Release can repair a file that one carries, and a build refuses the object whichever Release carries it. Only `unreadable`, the list behind the major, leaves it out, see [A Release an older Core made](#a-release-an-older-core-made).
+- An object a newer Core wrote is one of them, with `VersionSkew` as its `type`. Nothing in it is broken, so update the `@elek-io/core` dependency to at least the version its `message` names, see [`provisioning.md`](./provisioning.md#troubleshooting). Until then that Project releases nothing.
+- The check reads the Collections, Components, Assets, Entries, websites and Contracts of the two commits. The copies of a Contract's versions are compared by their file names alone, so one of those this Core cannot read refuses no Release.
+- An object the last Release holds in the same shape is one of them too, because this Release carries it again. Only `unreadable`, the list behind the major, leaves it out, since no later Release can repair a file that one carries, see [A Release an older Core made](#a-release-an-older-core-made).
 
 Then every Destination of the Project is checked, and this is what it answers:
 

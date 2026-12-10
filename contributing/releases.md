@@ -165,8 +165,9 @@ The rules the collection follows, and what each rejects:
 
 - An object the two sides hold the same bytes of is left out of `unreadable`. Nothing moved inside it, and the last Release carries the file already. Naming it was rejected: a Release's files never change, so every later Release of that Project would be a major for good.
 - No Entry is named. Its whole file answers whether it changed, and after a format change every Entry of the Project would otherwise be named.
-- An object of the newer side refuses a Release, with `refuseUnreadable()`, Entries included, whatever the released side holds. A site's build on this Core refuses that object, so releasing it publishes content no build takes.
-- Exempting an object the last Release carries in the same bytes from that refusal was rejected. A Project synced from a teammate on a newer Core releases silently then, and a build on this Core refuses its website. Only the objects of the released side make a Release a major.
+- An object of the newer side refuses a Release, with `refuseUnreadable()`, Entries included, whatever the released side holds. A Release may carry no object the Core that cuts it could not read, because nothing says what such a file holds or whether it moved.
+- Leaving it to a site's build was rejected, and that argument does not hold for a file a newer Core wrote. The read of the working copy does not migrate, so `collections.list()` and `entries.list()` answer such a file and the build takes it, while the read at a ref refuses it. Measured on a Project whose files all carry `coreVersion: 99.0.0`.
+- Exempting an object the last Release carries in the same bytes from that refusal was rejected. A Project synced from a teammate on a newer Core releases silently then, and the Release carries an object this Core never read. Only the objects of the released side make a Release a major.
 - A Release takes no bump from its caller. Choosing one needs to know what changed, which is exactly what nobody can read here, and `VersionSkew` already stops a build on an older Core, see [`../docs/provisioning.md`](../docs/provisioning.md).
 
 ## The check against every Destination
