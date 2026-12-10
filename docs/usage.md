@@ -70,7 +70,7 @@ The resolved options are exposed on `core.options`, and the running Core version
 
 Core reads its environment variables once at construction, never at import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
 
-A value Core cannot use stops the constructor with a `CoreError` of type `BadRequest`. One message names every unusable value, so fixing one does not uncover the next.
+An unusable value throws a `CoreError` of type `BadRequest` where Core reads it, and the constructor names every unusable value it read in one message.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |

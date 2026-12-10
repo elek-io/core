@@ -137,8 +137,8 @@ export interface DisposeResult {
  * at import, creates `<dataDir>/projects` and empties `<dataDir>/tmp` on
  * disk, and registers process-level exception and rejection handlers unless
  * `log.hasProcessErrorHandlers` is false. Throws `BadRequest` on invalid
- * options, and on an unusable `ELEK_IO_` value, naming every one of them
- * in one message.
+ * options, and on every unusable `ELEK_IO_` value it reads, naming them
+ * all in one message.
  *
  * @see ../docs/usage.md
  */
