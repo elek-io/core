@@ -77,6 +77,7 @@ import {
   projectMigrations,
 } from './migrations/index.js';
 import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import { acceptedContentLossOf } from '../util/contentLoss.js';
 import { redactUrlCredentials } from '../util/git.js';
 import { INITIAL_PROJECT_VERSION } from '../util/release.js';
@@ -831,7 +832,7 @@ export class ProjectService
         const projectPath = this.pathTo.project(validatedProps.id);
         const filePath = this.pathTo.projectFile(validatedProps.id);
 
-        const prevProjectFile = await this.read(validatedProps);
+        const prevProjectFile = await this.read({ id: validatedProps.id });
 
         const projectFile: ProjectFile = {
           ...prevProjectFile,
@@ -2098,7 +2099,12 @@ export class ProjectService
         const prevAssetFile =
           await this.jsonFileService.unsafeRead(assetFilePath);
         const migratedAssetFile = this.assetService.migrate(prevAssetFile);
-        await this.assetService.update({ projectId, ...migratedAssetFile });
+        await this.assetService.update({
+          projectId,
+          id: migratedAssetFile.id,
+          name: migratedAssetFile.name,
+          description: migratedAssetFile.description,
+        });
         this.logService.info({
           source: 'core',
           message: `Upgraded ${objectType} "${assetFilePath}"`,
@@ -2128,7 +2134,11 @@ export class ProjectService
           (acceptedContentLoss) =>
             this.componentService.update({
               projectId,
-              ...migratedComponentFile,
+              id: migratedComponentFile.id,
+              name: migratedComponentFile.name,
+              slug: migratedComponentFile.slug,
+              description: migratedComponentFile.description,
+              fieldDefinitions: migratedComponentFile.fieldDefinitions,
               ...(acceptedContentLoss && { acceptedContentLoss }),
             })
         );
@@ -2160,8 +2170,7 @@ export class ProjectService
           collectionFilePath,
           (acceptedContentLoss) =>
             this.collectionService.update({
-              projectId,
-              ...migratedCollectionFile,
+              ...collectionUpdateProps(projectId, migratedCollectionFile),
               ...(acceptedContentLoss && { acceptedContentLoss }),
             })
         );
@@ -2195,7 +2204,8 @@ export class ProjectService
         await this.entryService.update({
           projectId,
           collectionId,
-          ...migratedEntryFile,
+          id: migratedEntryFile.id,
+          values: migratedEntryFile.values,
         });
         this.logService.info({
           source: 'core',

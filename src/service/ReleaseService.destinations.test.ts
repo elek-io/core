@@ -21,6 +21,7 @@ import {
   writeKeptContract,
 } from '../test/theme.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -345,8 +346,7 @@ describe('Releasing a Project that has a website', function () {
 
     it('stops the Release on a deleted field the website needs, and names it', async function () {
       await core.collections.update({
-        ...specs,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, specs),
         fieldDefinitions: specs.fieldDefinitions.filter((fieldDefinition) => {
           return fieldDefinition.id !== specFieldId;
         }),
@@ -1180,11 +1180,10 @@ describe('Releasing a Project that has a website', function () {
       // The editor widens the field the theme needs and types Values the
       // theme's own rules refuse, in both languages
       await core.collections.update({
-        ...(await core.collections.read({
-          projectId: project.id,
-          id: specs.id,
-        })),
-        projectId: project.id,
+        ...collectionUpdateProps(
+          project.id,
+          await core.collections.read({ projectId: project.id, id: specs.id })
+        ),
         fieldDefinitions: specFields({ max: 100, options: ['red', 'blue'] }),
       });
       for (const entry of [firstSpec, secondSpec]) {
@@ -1284,21 +1283,19 @@ describe('Releasing a Project that has a website', function () {
       // The theme's field takes text and the Project's field now holds a
       // number, so nothing fills it any more
       await core.collections.update({
-        ...(await core.collections.read({
-          projectId: project.id,
-          id: labels.id,
-        })),
-        projectId: project.id,
+        ...collectionUpdateProps(
+          project.id,
+          await core.collections.read({ projectId: project.id, id: labels.id })
+        ),
         fieldDefinitions: labelFields(numberKind),
       });
       // An option the theme's field does not offer, beside the width the
       // Specs' field keeps from the test above
       await core.collections.update({
-        ...(await core.collections.read({
-          projectId: project.id,
-          id: specs.id,
-        })),
-        projectId: project.id,
+        ...collectionUpdateProps(
+          project.id,
+          await core.collections.read({ projectId: project.id, id: specs.id })
+        ),
         fieldDefinitions: specFields({
           max: 100,
           options: ['red', 'blue', 'teal'],

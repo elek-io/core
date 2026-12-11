@@ -159,7 +159,7 @@ export interface CrudServiceWithListCount<T> extends CrudService<T> {
   count: (...props: never[]) => Promise<number>;
 }
 
-const listSchema = z.object({
+const listSchema = z.strictObject({
   projectId: uuidSchema,
   limit: z.number().optional(),
   offset: z.number().optional(),
@@ -184,7 +184,7 @@ export const listProjectsSchema = listSchema.omit({
 });
 export type ListProjectsProps = z.infer<typeof listProjectsSchema>;
 
-export const listGitTagsSchema = z.object({
+export const listGitTagsSchema = z.strictObject({
   path: z.string(),
 });
 export type ListGitTagsProps = z.infer<typeof listGitTagsSchema>;

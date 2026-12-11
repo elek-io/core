@@ -138,6 +138,18 @@ A path or query parameter that fails its schema never reaches a service. It answ
 }
 ```
 
+A query parameter the route does not know is refused the same way, naming it in `keys`, so a misspelled `limit` fails instead of leaving the default in place:
+
+```json
+{
+  "success": false,
+  "error": {
+    "name": "ZodError",
+    "issues": [{ "code": "unrecognized_keys", "keys": ["limitt"], "path": [] }]
+  }
+}
+```
+
 ## Built-in documentation
 
 With the server running:

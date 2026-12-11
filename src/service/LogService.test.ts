@@ -314,6 +314,46 @@ describe('an error the log file raised', function () {
   });
 });
 
+describe('LogService payload', function () {
+  it('refuses a key it does not know, naming it', function () {
+    // TypeScript does not check a key in a spread, which is how a
+    // misspelled one reaches a log call at all. Dropped, `mta` wrote a
+    // record without the attributes it was given
+    const log = new LogService(options, pathTo);
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    expect(() =>
+      log.info({
+        source: 'core',
+        message: 'A record with a misspelled meta',
+        // @ts-expect-error the key the schema is there to catch
+        mta: { 'elek.project.id': uuid() },
+      })
+    ).toThrow('mta');
+  });
+
+  it('still formats the console line of a record it took', function () {
+    // The console formatter reads the record back through the same schema,
+    // so a key it does not know would print the plain fallback rather than
+    // the formatted line
+    const { transportsByPart } = LogService.createTransports(options, pathTo);
+
+    const formatted = transportsByPart.get('console')?.format?.transform({
+      level: 'info',
+      message: 'A console record',
+      timestamp: '10:11:12',
+      [Symbol.for('level')]: 'info',
+      [Symbol.for('splat')]: [{ source: 'core', meta: undefined }],
+    });
+
+    expect(String(Reflect.get(formatted ?? {}, Symbol.for('message')))).toMatch(
+      /\[core\].*info.*: A console record/
+    );
+  });
+});
+
 describe('LogService writes after close', function () {
   it('drops a record instead of throwing at the ended stream', function () {
     // Teardown races the last in-flight service call, and a host that logs

@@ -11,6 +11,7 @@ import {
   createTmpCore,
   execGit,
   expectCoreError,
+  projectUpdateProps,
   titleFieldDefinition,
 } from '../test/util.js';
 
@@ -44,7 +45,7 @@ describe('ReleaseService against a remote', function () {
   /** A patch change. */
   async function rename(on: ElekIoCore, id: string, name: string) {
     const project = await on.projects.read({ id });
-    await on.projects.update({ ...project, name });
+    await on.projects.update({ ...projectUpdateProps(project), name });
   }
 
   /**

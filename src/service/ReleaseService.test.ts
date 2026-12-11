@@ -10,6 +10,8 @@ import core, {
   type Project,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
+  componentUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -119,10 +121,9 @@ describe('ReleaseService', function () {
   it('should increment preview number on subsequent preview releases', async function () {
     // Make a small change so there's something new
     collection.name.singular.en = 'Preview Product';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const result = await core.releases.createPreview({
       projectId: project.id,
@@ -168,10 +169,9 @@ describe('ReleaseService', function () {
 
   it('should detect PATCH bump for label changes', async function () {
     collection.name.singular.en = 'Updated Product';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -191,10 +191,9 @@ describe('ReleaseService', function () {
     const field = collection.fieldDefinitions[0]!;
     field.label.en = 'Updated Label';
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -217,10 +216,9 @@ describe('ReleaseService', function () {
     ).find((fd) => fd.fieldType === 'entry')!;
     (entryRefField as { isRequired: boolean }).isRequired = true;
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -242,10 +240,9 @@ describe('ReleaseService', function () {
       (fd) => !('fieldType' in fd) || fd.fieldType !== 'entry'
     );
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -264,10 +261,9 @@ describe('ReleaseService', function () {
   it('should reset preview numbering after a full release', async function () {
     // Make a change after the full release
     collection.description.en = 'Changed description after v1';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const result = await core.releases.createPreview({
       projectId: project.id,
@@ -613,10 +609,7 @@ describe('ReleaseService', function () {
     const field = component.fieldDefinitions[0]!;
     field.label.de = 'Updated Title Label';
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -649,10 +642,7 @@ describe('ReleaseService', function () {
       max: null,
     });
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -672,10 +662,7 @@ describe('ReleaseService', function () {
     const field = component.fieldDefinitions[0]!;
     field.slug = 'heading';
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -694,10 +681,7 @@ describe('ReleaseService', function () {
   it('should detect MAJOR bump when a component field is deleted', async function () {
     component.fieldDefinitions = component.fieldDefinitions.slice(0, 1);
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -811,8 +795,7 @@ describe('ReleaseService - slug field changes', function () {
 
   it('detects a MAJOR slugFormatChanged when the separator changes', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: [titleDef(), slugDef({ separator: '_' })],
     });
 
@@ -827,8 +810,7 @@ describe('ReleaseService - slug field changes', function () {
 
   it('detects a PATCH ofFieldDefinitionsChanged when the source fields change', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: [titleDef(), slugDef({ ofFieldDefinitions: [] })],
     });
 
@@ -873,7 +855,9 @@ describe('ReleaseService - list', function () {
   it('should list every Release and preview with its type and version', async function () {
     await core.releases.createPreview({ projectId: project.id });
     collection.name.singular.en = 'Listed Product';
-    await core.collections.update({ projectId: project.id, ...collection });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
     await core.releases.create({ projectId: project.id });
 
     const { list, total } = await core.releases.list({ projectId: project.id });
@@ -955,8 +939,7 @@ describe('ReleaseService - a renamed Component', function () {
     });
 
     await core.components.update({
-      projectId: project.id,
-      ...teaser,
+      ...componentUpdateProps(project.id, teaser),
       slug: 'promo',
     });
 
@@ -977,13 +960,11 @@ describe('ReleaseService - a renamed Component', function () {
 
   it('reports no change for a rename undone in the same draft', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'banner',
     });
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'hero',
     });
 
@@ -999,8 +980,7 @@ describe('ReleaseService - a renamed Component', function () {
     const subtitle = textField('subtitle');
 
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'banner',
       fieldDefinitions: [...component.fieldDefinitions, subtitle],
     });
@@ -1036,8 +1016,7 @@ describe('ReleaseService - a renamed Component', function () {
     });
 
     await core.components.update({
-      projectId: project.id,
-      ...released,
+      ...componentUpdateProps(project.id, released),
       name: { en: 'Banner section', de: 'Banner section' },
     });
 
@@ -1106,8 +1085,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('reports a renamed plural slug as a MAJOR change of its own', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
     });
 
@@ -1129,8 +1107,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('leaves a renamed singular slug a PATCH', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'article', plural: 'articles' },
     });
 
@@ -1144,8 +1121,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('leaves a Collection whose localized name changes a PATCH', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       name: {
         singular: { en: 'Article', de: 'Article' },
@@ -1161,8 +1137,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('reports a narrowed dynamic field as a MAJOR change of its own', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       fieldDefinitions: [headlineField, blocksField([hero.id])],
     });
@@ -1193,8 +1168,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
     const title = textField('title');
 
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       fieldDefinitions: [headlineField, blocksField([hero.id]), title],
     });
@@ -1269,8 +1243,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('reports a narrowed list as a MAJOR change of the Component field', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [hero.id]),
         dynamicField('sections', []),
@@ -1294,8 +1267,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('reports an empty list replaced by an explicit one as a MAJOR change', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [hero.id, media.id]),
         dynamicField('sections', [hero.id, media.id]),
@@ -1321,8 +1293,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('leaves the same list in a different order a PATCH', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [media.id, hero.id]),
         dynamicField('sections', []),

@@ -84,7 +84,7 @@ export const projectSchema = projectFileSchema
   .openapi('Project');
 export type Project = z.infer<typeof projectSchema>;
 
-export const projectHistorySchema = z.object({
+export const projectHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type ProjectHistoryProps = z.infer<typeof projectHistorySchema>;
@@ -112,28 +112,32 @@ export const projectExportSchema = projectSchema.extend({
 });
 export type ProjectExport = z.infer<typeof projectExportSchema>;
 
-export const createProjectSchema = projectSchema.pick({
-  name: true,
-  description: true,
-  settings: true,
-});
+export const createProjectSchema = projectSchema
+  .pick({
+    name: true,
+    description: true,
+    settings: true,
+  })
+  .strict();
 export type CreateProjectProps = z.infer<typeof createProjectSchema>;
 
-export const readProjectSchema = z.object({
+export const readProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
 });
 export type ReadProjectProps = z.infer<typeof readProjectSchema>;
 
-export const updateProjectSchema = projectSchema.pick({
-  id: true,
-  name: true,
-  description: true,
-  settings: true,
-});
+export const updateProjectSchema = projectSchema
+  .pick({
+    id: true,
+    name: true,
+    description: true,
+    settings: true,
+  })
+  .strict();
 export type UpdateProjectProps = z.infer<typeof updateProjectSchema>;
 
-export const upgradeProjectSchema = z.object({
+export const upgradeProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
   /**
    * Force the upgrade even if the Project is up-to-date
@@ -147,7 +151,7 @@ export const deleteProjectSchema = readProjectSchema.extend({
 });
 export type DeleteProjectProps = z.infer<typeof deleteProjectSchema>;
 
-export const cloneProjectSchema = z.object({
+export const cloneProjectSchema = z.strictObject({
   url: z.string(),
 });
 export type CloneProjectProps = z.infer<typeof cloneProjectSchema>;
@@ -173,7 +177,7 @@ export type ContentChannel = z.infer<typeof contentChannelSchema>;
 export const contentRefSchema = z.union([contentChannelSchema, versionSchema]);
 export type ContentRef = z.infer<typeof contentRefSchema>;
 
-export const provisionProjectSchema = z.object({
+export const provisionProjectSchema = z.strictObject({
   id: uuidSchema,
   /**
    * The remote repository URL to provision from
@@ -212,21 +216,21 @@ export interface ProvisionResult {
   warning: string | null;
 }
 
-export const listBranchesProjectSchema = z.object({
+export const listBranchesProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type ListBranchesProjectProps = z.infer<
   typeof listBranchesProjectSchema
 >;
 
-export const currentBranchProjectSchema = z.object({
+export const currentBranchProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type CurrentBranchProjectProps = z.infer<
   typeof currentBranchProjectSchema
 >;
 
-export const switchBranchProjectSchema = z.object({
+export const switchBranchProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
   branch: z.string(),
   options: gitSwitchOptionsSchema.optional(),
@@ -235,14 +239,14 @@ export type SwitchBranchProjectProps = z.infer<
   typeof switchBranchProjectSchema
 >;
 
-export const getRemoteOriginUrlProjectSchema = z.object({
+export const getRemoteOriginUrlProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type GetRemoteOriginUrlProjectProps = z.infer<
   typeof getRemoteOriginUrlProjectSchema
 >;
 
-export const setRemoteOriginUrlProjectSchema = z.object({
+export const setRemoteOriginUrlProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
   url: z.string(),
 });
@@ -250,17 +254,17 @@ export type SetRemoteOriginUrlProjectProps = z.infer<
   typeof setRemoteOriginUrlProjectSchema
 >;
 
-export const getChangesProjectSchema = z.object({
+export const getChangesProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type GetChangesProjectProps = z.infer<typeof getChangesProjectSchema>;
 
-export const synchronizeProjectSchema = z.object({
+export const synchronizeProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
 export type SynchronizeProjectProps = z.infer<typeof synchronizeProjectSchema>;
 
-export const searchProjectSchema = z.object({
+export const searchProjectSchema = z.strictObject({
   id: uuidSchema.readonly(),
   query: z.string(),
   language: supportedLanguageSchema,

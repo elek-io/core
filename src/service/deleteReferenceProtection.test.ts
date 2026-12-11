@@ -18,6 +18,7 @@ import core, {
   type Value,
 } from '../test/setup.js';
 import {
+  assetDeleteProps,
   createAsset,
   createMarkdownCollection,
   createMediaComponent,
@@ -87,7 +88,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -109,7 +110,7 @@ describe('Delete reference protection', function () {
         collectionId: refCollection.id,
         id: referrer.id,
       });
-      await core.assets.delete({ projectId: project.id, ...asset });
+      await core.assets.delete(assetDeleteProps(project.id, asset));
       expect(
         await Fs.pathExists(core.util.pathTo.assetFile(project.id, asset.id))
       ).toBe(false);
@@ -150,7 +151,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -204,7 +205,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -257,7 +258,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -270,7 +271,7 @@ describe('Delete reference protection', function () {
 
     it('deletes an unreferenced Asset normally', async function () {
       const asset = await createAsset(project.id);
-      await core.assets.delete({ projectId: project.id, ...asset });
+      await core.assets.delete(assetDeleteProps(project.id, asset));
       expect(
         await Fs.pathExists(
           core.util.pathTo.asset(project.id, asset.id, asset.extension)

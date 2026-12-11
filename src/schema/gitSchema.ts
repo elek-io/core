@@ -184,7 +184,7 @@ export const gitMergeOptionsSchema = z.object({
 });
 export type GitMergeOptions = z.infer<typeof gitMergeOptionsSchema>;
 
-export const gitSwitchOptionsSchema = z.object({
+export const gitSwitchOptionsSchema = z.strictObject({
   /**
    * If true, creates a new local branch and then switches to it
    *
@@ -256,10 +256,11 @@ export const createGitTagSchema = gitTagSchema
   .extend({
     path: z.string(),
     hash: z.string().optional(),
-  });
+  })
+  .strict();
 export type CreateGitTagProps = z.infer<typeof createGitTagSchema>;
 
-export const readGitTagSchema = z.object({
+export const readGitTagSchema = z.strictObject({
   path: z.string(),
   id: uuidSchema.readonly(),
 });
@@ -268,7 +269,7 @@ export type ReadGitTagProps = z.infer<typeof readGitTagSchema>;
 export const deleteGitTagSchema = readGitTagSchema.extend({});
 export type DeleteGitTagProps = z.infer<typeof deleteGitTagSchema>;
 
-export const countGitTagsSchema = z.object({
+export const countGitTagsSchema = z.strictObject({
   path: z.string(),
 });
 export type CountGitTagsProps = z.infer<typeof countGitTagsSchema>;

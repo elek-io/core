@@ -17,11 +17,18 @@ import { CoreError } from '../util/shared.js';
 import { finishesWithin } from '../util/teardown.js';
 import { cleanupTimeoutMs } from './budgets.js';
 import type {
+  Asset,
   Collection,
   Component,
   ConstructorElekIoCoreProps,
+  DeleteAssetProps,
   EntryFieldDefinition,
   MarkdownFeatures,
+  Project,
+  UpdateAssetProps,
+  UpdateCollectionProps,
+  UpdateComponentProps,
+  UpdateProjectProps,
   Value,
 } from './setup.js';
 import core, {
@@ -391,6 +398,78 @@ export async function seedRemoteWithRelease() {
 }
 
 /**
+ * A Project as `projects.update()` takes it, so a test that changes one part
+ * of it sends the keys the call names rather than every key the Project it
+ * read carries.
+ */
+export function projectUpdateProps(project: Project): UpdateProjectProps {
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    settings: project.settings,
+  };
+}
+
+/** A Collection as `collections.update()` takes it, as above. */
+export function collectionUpdateProps(
+  projectId: string,
+  collection: Collection
+): UpdateCollectionProps {
+  return {
+    projectId,
+    id: collection.id,
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description,
+    icon: collection.icon,
+    isSingleEntry: collection.isSingleEntry,
+    fieldDefinitions: collection.fieldDefinitions,
+    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+  };
+}
+
+/** A Component as `components.update()` takes it, as above. */
+export function componentUpdateProps(
+  projectId: string,
+  component: Component
+): UpdateComponentProps {
+  return {
+    projectId,
+    id: component.id,
+    name: component.name,
+    slug: component.slug,
+    description: component.description,
+    fieldDefinitions: component.fieldDefinitions,
+  };
+}
+
+/** An Asset as `assets.update()` takes it, as above. */
+export function assetUpdateProps(
+  projectId: string,
+  asset: Asset
+): UpdateAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    name: asset.name,
+    description: asset.description,
+  };
+}
+
+/** An Asset as `assets.delete()` takes it, as above. */
+export function assetDeleteProps(
+  projectId: string,
+  asset: Asset
+): DeleteAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    extension: asset.extension,
+  };
+}
+
+/**
  * Creates a new Project for testing
  *
  * The Project has a special destroy method, that removes the Project again.
@@ -550,10 +629,9 @@ export async function createCollection(projectId: string) {
     }) as EntryFieldDefinition
   ).ofCollections = [collection.id];
 
-  const updatedCollection = await core.collections.update({
-    ...collection,
-    projectId,
-  });
+  const updatedCollection = await core.collections.update(
+    collectionUpdateProps(projectId, collection)
+  );
 
   return updatedCollection;
 }

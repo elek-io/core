@@ -81,6 +81,17 @@ describe('ComponentService', function () {
     });
     expect(readBySlug.id).to.equal(heroComponent.id);
 
+    // Read by slug with a key the call does not know, which the slug index
+    // used to answer anyway. TypeScript does not check a key in a spread
+    const misspelled = { commitHsh: 'abc' };
+    const reading = core.components.readBySlug({
+      projectId: project.id,
+      slug: 'hero',
+      ...misspelled,
+    });
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+
     // Count
     const count = await core.components.count({ projectId: project.id });
     expect(count).to.equal(1);

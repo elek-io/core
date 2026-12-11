@@ -452,6 +452,36 @@ describe('getCreateEntrySchemaFromFieldDefinitions', () => {
     expect(() => schema.parse(valid)).not.toThrow();
   });
 
+  it('refuses a key it does not know, and names it', () => {
+    const schema = getCreateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title' })],
+      [...singleLanguage]
+    );
+
+    const result = schema.safeParse({
+      projectId: uuid(),
+      collectionId: uuid(),
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Hello' },
+        },
+      },
+      // Built back from `createEntrySchema.shape`, which used to drop
+      // whatever the shape did not name
+      misspelledKey: true,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['misspelledKey'],
+      }),
+    ]);
+  });
+
   it('rejects entry values whose content is missing a project language', () => {
     const schema = getCreateEntrySchemaFromFieldDefinitions(
       [titleFieldDef({ en: 'Title', de: 'Titel' })],
@@ -478,6 +508,35 @@ describe('getCreateEntrySchemaFromFieldDefinitions', () => {
 });
 
 describe('getUpdateEntrySchemaFromFieldDefinitions', () => {
+  it('refuses a key it does not know, and names it', () => {
+    const schema = getUpdateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title' })],
+      [...singleLanguage]
+    );
+
+    const result = schema.safeParse({
+      id: uuid(),
+      projectId: uuid(),
+      collectionId: uuid(),
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Hello' },
+        },
+      },
+      objectType: 'entry',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['objectType'],
+      }),
+    ]);
+  });
+
   it('generates a valid update entry schema with dynamic values', () => {
     const schema = getUpdateEntrySchemaFromFieldDefinitions(
       [titleFieldDef({ en: 'Title' })],

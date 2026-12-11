@@ -78,7 +78,7 @@ export const keptContractSchema = contractFileSchema.extend({
 });
 export type KeptContract = z.infer<typeof keptContractSchema>;
 
-export const contractFromProjectSchema = z.object({
+export const contractFromProjectSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   name: contractNameSchema,
   version: versionSchema,
@@ -87,7 +87,7 @@ export type ContractFromProjectProps = z.infer<
   typeof contractFromProjectSchema
 >;
 
-export const projectFromContractSchema = z.object({
+export const projectFromContractSchema = z.strictObject({
   contract: contractSchema,
   name: z.string().trim().min(1),
   description: z.string().trim().min(1),
@@ -101,7 +101,7 @@ export type ProjectFromContractProps = z.infer<
   typeof projectFromContractSchema
 >;
 
-export const readThemeContractSchema = z.object({
+export const readThemeContractSchema = z.strictObject({
   url: z.string().trim().min(1),
   version: versionSchema.optional(),
 });
@@ -125,7 +125,7 @@ export const migrateContractSchema = z.looseObject(
 );
 export type MigrateContractProps = z.infer<typeof migrateContractSchema>;
 
-export const readContractSchema = z.object({
+export const readContractSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   id: uuidSchema.readonly(),
 });
@@ -138,14 +138,14 @@ export type ReadContractVersionProps = z.infer<
   typeof readContractVersionSchema
 >;
 
-export const listContractsSchema = z.object({
+export const listContractsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   limit: z.number().optional(),
   offset: z.number().optional(),
 });
 export type ListContractsProps = z.infer<typeof listContractsSchema>;
 
-export const countContractsSchema = z.object({
+export const countContractsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountContractsProps = z.infer<typeof countContractsSchema>;

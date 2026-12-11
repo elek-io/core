@@ -4,6 +4,7 @@ import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   countCollectionsSchema,
+  createCollectionSchema,
   deleteCollectionSchema,
   entryFileSchema,
   type EntryFile,
@@ -12,7 +13,10 @@ import {
   listCollectionsSchema,
   objectTypeSchema,
   type ReadBySlugCollectionProps,
+  readBySlugCollectionSchema,
   readCollectionSchema,
+  resolveCollectionIdSchema,
+  updateCollectionSchema,
   serviceTypeSchema,
   type Collection,
   type CollectionFile,
@@ -134,7 +138,12 @@ export class CollectionService
   public async resolveCollectionId(
     props: ResolveCollectionIdProps
   ): Promise<string> {
-    return this.resolveId(props.projectId, props.idOrSlug);
+    const parsed = this.parseOrThrow(
+      'resolveCollectionId',
+      resolveCollectionIdSchema,
+      props
+    );
+    return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
   /**
@@ -155,7 +164,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createCollectionSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -262,14 +272,19 @@ export class CollectionService
   public async readBySlug<T extends Collection = Collection>(
     props: ReadBySlugCollectionProps
   ): Promise<T> {
+    const parsed = this.parseOrThrow(
+      'readBySlug',
+      readBySlugCollectionSchema,
+      props
+    );
     const id = await this.resolveCollectionId({
-      projectId: props.projectId,
-      idOrSlug: props.slug,
+      projectId: parsed.projectId,
+      idOrSlug: parsed.slug,
     });
     return this.read<T>({
-      projectId: props.projectId,
+      projectId: parsed.projectId,
       id,
-      commitHash: props.commitHash,
+      commitHash: parsed.commitHash,
     });
   }
 
@@ -318,7 +333,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateCollectionSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
@@ -335,7 +351,10 @@ export class CollectionService
           validatedProps.id
         );
 
-        const prevCollectionFile = await this.read(validatedProps);
+        const prevCollectionFile = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
 
         if (
           validatedProps.isSingleEntry !== undefined &&

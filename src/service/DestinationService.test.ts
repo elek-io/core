@@ -13,6 +13,7 @@ import core, {
 } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -891,8 +892,7 @@ describe('DestinationService', function () {
         (field) => field.fieldType === 'entry'
       );
       await core.collections.update({
-        ...source,
-        projectId,
+        ...collectionUpdateProps(projectId, source),
         fieldDefinitions: source.fieldDefinitions.map((field) =>
           'ofCollections' in field && field.id === reference?.id
             ? { ...field, ofCollections: [target.id] }
@@ -1059,8 +1059,7 @@ describe('DestinationService', function () {
       // takes once the content loss is accepted, and the Mapping goes on
       // naming it
       await core.collections.update({
-        ...optional.collection,
-        projectId,
+        ...collectionUpdateProps(projectId, optional.collection),
         fieldDefinitions: optional.collection.fieldDefinitions.filter(
           (fieldDefinition) => {
             return fieldDefinition.id !== optional.fieldDefinitionId;

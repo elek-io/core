@@ -2,6 +2,7 @@ import Fs from 'fs-extra';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import core, { uuid } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createEntry,
@@ -159,8 +160,7 @@ describe('A Collection limited to one Entry', function () {
 
     await expectCoreError(
       core.collections.update({
-        projectId: project.id,
-        ...single,
+        ...collectionUpdateProps(project.id, single),
         isSingleEntry: false,
       }),
       'Conflict',
@@ -168,8 +168,7 @@ describe('A Collection limited to one Entry', function () {
     );
     await expectCoreError(
       core.collections.update({
-        projectId: project.id,
-        ...list,
+        ...collectionUpdateProps(project.id, list),
         isSingleEntry: true,
       }),
       'Conflict',
@@ -179,8 +178,7 @@ describe('A Collection limited to one Entry', function () {
     // An update repeating what the Collection was created as goes through,
     // which is what every caller sending a Collection back does
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...single,
+      ...collectionUpdateProps(project.id, single),
       description: { en: 'How to reach us today', de: 'Wie man uns erreicht' },
     });
     expect(updated.isSingleEntry).toBe(true);

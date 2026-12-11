@@ -226,7 +226,13 @@ export class AssetService extends AbstractEntityService {
    */
   public save(props: SaveAssetProps): Promise<void> {
     return this.validated('save', saveAssetSchema, props, async () => {
-      const asset = await this.read(props);
+      const asset = await this.read({
+        projectId: props.projectId,
+        id: props.id,
+        ...(props.commitHash === undefined
+          ? {}
+          : { commitHash: props.commitHash }),
+      });
       await Fs.copyFile(asset.absolutePath, props.filePath);
     });
   }
@@ -258,7 +264,10 @@ export class AssetService extends AbstractEntityService {
           validatedProps.id
         );
 
-        const prevAsset = await this.read(validatedProps);
+        const prevAsset = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const {
           projectId: _,
           newFilePath: __,

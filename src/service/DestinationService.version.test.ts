@@ -14,6 +14,7 @@ import core, {
 } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createEntry,
@@ -592,8 +593,7 @@ describe('a theme that tagged a new version', function () {
       // The field the new version added, with the id its Contract carries,
       // which is what a Contract exported from this Project gives
       await core.collections.update({
-        ...collection,
-        projectId,
+        ...collectionUpdateProps(projectId, collection),
         fieldDefinitions: [...collection.fieldDefinitions, second.field],
         resolutions: {
           [entry.id]: {
