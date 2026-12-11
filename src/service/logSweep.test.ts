@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApi } from '../api/lib/util.js';
 import apiRoutes from '../api/routes/index.js';
 import { logAttributeNames, logRecordSchema } from '../schema/logSchema.js';
-import core, { testUserProps, uuid } from '../test/setup.js';
+import core, { testUserProps, type Collection, uuid } from '../test/setup.js';
 
 /**
  * The broad pass over Core: create, update, delete, release, upgrade and
@@ -303,7 +303,7 @@ beforeAll(async function () {
   // The failure paths. `boundaryMessage` guards the service boundary, and
   // eleven `warn` and `error` calls interpolate a raw `error.message`
   // without it, so a failure has to be driven rather than reasoned about
-  await sweepFailures(projectId, collection.id);
+  await sweepFailures(projectId, collection);
 
   await core.entries.delete({
     projectId,
@@ -414,8 +414,9 @@ async function sweepApi(
  */
 async function sweepFailures(
   projectId: string,
-  collectionId: string
+  collection: Collection
 ): Promise<void> {
+  const collectionId = collection.id;
   const projectPath = core.util.pathTo.project(projectId);
   const entryFile = (id: string) =>
     core.util.pathTo.entryFile(projectId, collectionId, id);
@@ -468,6 +469,38 @@ async function sweepFailures(
 
   await Fs.remove(unparseable);
   await Fs.remove(invalid);
+
+  // A Collection the slug index cannot read. The lookup rebuilds the index
+  // over it and warns, and the slug claim after it refuses by naming it, so
+  // both of those messages are in the file too
+  const brokenCollection = Path.join(
+    core.util.pathTo.collections(projectId),
+    uuid(),
+    'collection.json'
+  );
+  await Fs.outputFile(
+    brokenCollection,
+    JSON.stringify({ ...collection, name: sentinel.collection }, null, 2)
+  );
+  await expect(
+    // A slug that matches nothing, because a NotFound names what was asked
+    core.collections.readBySlug({ projectId, slug: 'no-such-collection' })
+  ).rejects.toMatchObject({ type: 'NotFound' });
+  await expect(
+    core.collections.create({
+      ...collection,
+      projectId,
+      slug: {
+        singular: sentinel.collectionSlugSingular,
+        plural: sentinel.collectionSlugPlural,
+      },
+    })
+  ).rejects.toMatchObject({
+    type: 'PreconditionFailed',
+    reason: 'unreadable_objects',
+  });
+
+  await Fs.remove(Path.dirname(brokenCollection));
 }
 
 async function readLogs(): Promise<string> {

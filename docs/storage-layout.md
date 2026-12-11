@@ -86,6 +86,14 @@ One UUID-to-slug map per kind of object carries two things: resolving a Collecti
 
 Each map lives in memory, per Core instance, and is built by listing the Project's objects of that kind and reading each of their files the first time something needs it. A slug two objects share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids, once a map built from the tree holding both answers the lookup.
 
+How a write that claims a slug is answered, for a Collection, a Component and an Asset alike:
+
+- While an object of that kind does not read, the write throws `PreconditionFailed` with the reason `unreadable_objects`, naming each one by id, because Core cannot keep free a slug it cannot read. Repair or remove the file and call again, no restart needed.
+- An object of one kind never refuses a write of another, because a slug is unique per kind and each kind has its own map.
+- A write that keeps an object under its own slug claims none, so it goes through while the repair waits. So does every read, list and delete.
+- A slug another object of that kind holds throws `Conflict` naming every holder by id, with those ids on the `cause`. Neither message carries the slug, which is made from a name a User typed.
+- A claim reads the map it has, so a running Core sees an object another writer added at its next rebuild of that map rather than at the next claim. `core.projects.synchronize()` refuses a merged tree holding two objects under one slug.
+
 Nothing on disk backs a map:
 
 - A Core that has just started rebuilds the map on the first slug lookup or slug-uniqueness check of a Project.
