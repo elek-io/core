@@ -1,5 +1,184 @@
 # @elek-io/core
 
+## 0.31.0
+
+### Minor Changes
+
+- a95f591: **A build reads the content its ref names, or refuses.** Provisioning no longer reads another application's working copy for a Release, and no longer falls back onto the copy in the data directory when it cannot reach the remote, so a deploy cannot publish unreleased or older content without anyone noticing.
+  
+  - A copy no provisioning marker names, such as the one elek.io Desktop keeps, is read as it is for `ref: 'draft'` only. Every other ref throws `PreconditionFailed` naming the Project, the ref and the ways out: `ELEK_IO_CHANNEL=draft` for the drafts, or `ref: 'draft'` while that variable names no other channel, or another `ELEK_IO_DATA_DIR` for the ref that was asked for.
+  - A fetch that fails on an existing copy throws `PreconditionFailed` with git's failure as its `cause`, instead of building that copy behind a warning. For `release`, `preview` and a version the message names pinning the exact version the copy already holds as the way to build without the network. For `draft` it says there is none, because provisioning fetches the drafts on every run.
+  - `Unauthorized` still passes through unchanged, and an exact version the copy already holds still skips the remote entirely.
+  - A failure after the fetch, such as a checkout that cannot move the copy onto the ref, stops with its own error rather than reading the copy as it stands.
+  - Every Astro loader refuses a copy no provisioning marker names while `ELEK_IO_CHANNEL` asks for `release` or `preview`, for a Project declared without a `remoteUrl` as well. An unset variable and `draft` read the copy as it is, so `astro dev` still shows the live drafts of a Project the loaders read on their own. Where `elek()` provisions the Project, those drafts need `ELEK_IO_CHANNEL=draft` or `ref: 'draft'`, because the default `release` refuses that copy.
+  - A Project declared with a `ref` and no `remoteUrl` fails the config where it is declared, naming the alias. Only `elek()` reads the ref, and it provisions from the remote.
+  
+  **Breaking:** `ProvisionSource` loses `local-fallback` and `ProvisionResult` loses `warning`, which nothing can set any more.
+  
+  ```typescript
+  const { project, source } = await core.projects.provision({
+    id: '<project-id>',
+    url: 'https://github.com/acme/website-content.git',
+  });
+  ```
+  
+  An application that read `warning` to show the fallback drops that branch, and one that matched `'local-fallback'` catches the `PreconditionFailed` instead.
+- 205876c: **A call refuses a key it does not know, naming it, rather than dropping it.** The top level of a call's props is a closed set now, on every surface but the two named below, so a misspelled key fails with `BadRequest` instead of making Core do something other than what you asked. `read({ commitHsh })` used to answer the Entry as it is now, and `check({ isWaitingVerison: true })` used to check the version in use. One refusal names every key the call does not know, beside everything else that is wrong with the props, and the `ZodError` on the `cause` carries them in `keys`.
+  
+  **What to change in your code.** A call that passes a whole object it read is refused, because a Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `coreVersion`, `created` and `updated`, which no call takes. A Project also carries `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take. Pass the keys the call names:
+  
+  ```typescript
+  const collection = await core.collections.read({ projectId, id });
+  
+  // Refused, naming those four keys
+  await core.collections.update({ ...collection, projectId, icon: 'newspaper' });
+  
+  // Taken, the keys update() names
+  await core.collections.update({
+    projectId,
+    id: collection.id,
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description,
+    icon: 'newspaper',
+    fieldDefinitions: collection.fieldDefinitions,
+    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+  });
+  ```
+  
+  TypeScript does not check a key in a spread, so the compiler says nothing about either line. The local API answers `422` for a query parameter it does not know, naming it the same way, and a generated API client refuses an unknown key in `apiClient({ baseUrl, apiKey })` once it is generated again, while the pagination of its `list()` refuses one at once. `core.logger` refuses one as well, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know.
+  
+  Reading a file is not a call, so the refusal of an unknown key never stops a Project an older Core wrote from reading or upgrading. Two surfaces parse no props and still take a key they do not know: `core.git` with its options objects, and `core.references.findEntriesReferencing()`. `core.git.tags` is not part of this and refuses one. `docs/error-handling.md` says what each one does with such a key. An object nested in the props can also drop a key it does not know, such as `portt` in the `localApi` of `core.user.set()`.
+- cce91c8: **A Release names every object Core could not compare with the last Release, and goes out as a major while there are any.** A diff compared a file one side holds in a shape this Core cannot read by its content alone and added no bump for it, so a change inside such an object reached a site as a patch. Those objects are now named in `unreadable`, and that makes the Release a major.
+  
+  ```typescript
+  const prepared = await core.releases.prepare({ projectId: project.id });
+  prepared.unreadable; // [{ objectType: 'collection', id, type: 'BadRequest', message }]
+  prepared.bump; // 'major' while it has items
+  ```
+  
+  - `ReleaseDiff` gains `unreadable: UnreadableProjectObject[]`, empty when every object read. An object literal typed as one needs the key. `prepare()` and `changes()` both answer it, so a past Release says what it could not compare too.
+  - `UnreadableProjectObject` is new: the `id`, `type`, `reason` and `message` every list answers an unreadable object with, the `objectType` beside them, and the `collectionId` of an Entry or the `version` of a Contract copy. A synchronization refused over files Core cannot read carries the same shape on its `cause`.
+  - `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects` while the content to release holds an object this Core cannot read, naming each one and what to do with it. A Release may carry no object the Core that cuts it could not read, not even one the last Release carries with the same bytes. `unreadable` leaves that one out, because no later Release can repair the file the last one carries, so the major names a change inside an object alone.
+  - An object whose file holds a newer `coreVersion` than this Core, such as one a newer Core created, is one of those objects, with `VersionSkew` as its `type`. Nothing in it is broken, so the refusal names the dependency update for it rather than a repair. A Project that holds such a file releases nothing until the `@elek-io/core` dependency is at least the version the item names, or the object is gone. The read of the working copy still answers such a file, so a site's build takes it.
+  - No Entry is ever in `unreadable`. An Entry's whole file says whether it changed, so a Release that only rewrote its shape is a `modified` Entry as before.
+  - A file git cannot hand over, which a damaged object store leaves behind, is one Core cannot read rather than an object added on the one side and deleted on the other. A Release no longer drops such an object.
+- 517d126: **An Astro site's build takes the Assets the content it reads references, and no others, and it says which files it made public.** A build copies no Asset an editor keeps in the Project for another reason, and removes a file it copied once the last reference to that Asset is gone.
+  
+  ```typescript
+  // src/content.config.ts
+  export const collections = {
+    ...(await elekCollections(config, {
+      collections: { website: ['pages', 'posts'] },
+      assets: { website: true },
+    })),
+  };
+  ```
+  
+  - A reference counts wherever it sits: a reference field, a field of a Component item, or an `assetReference` node of a markdown field. Core's own value walker finds them, the one the delete and the sync gate read through, so each of the three counts for a build exactly as it counts for those two. An `assetReference` in a fixed Value of a website's Mapping counts for a build alone, because neither gate reads a Destination.
+  - The Collections under `collections` are what a build reads, so one you leave out publishes nothing. A theme that wants every Asset of a Project, a gallery for example, reads a Collection that references them.
+  - On a site built on its own Contract the Entries are the ones the website takes and the Values are the ones its Mapping fills, so an Asset only an Entry the website leaves out points at stays out too.
+  - Every file below the public directory can be downloaded and indexed whether a page links it or not, so the build lists each one by its address on the site in its `[elek-assets]` output. An image is not among them, it reaches the output only where a page imports it.
+  - An Asset whose last reference is gone leaves the site on the next build, on a checkout an earlier build already wrote into as well, as long as that build kept the record. The build keeps a record of what it wrote in `src/elek/<alias>/copied-assets.json`, and removes only files a build of that Project wrote, never a file of your own in a shared directory. A record that is there and cannot be read refuses the build, naming the file and the two directories to delete. Where Astro's own `publicDir` lies outside the Astro project, the build records nothing it writes there, so it removes none of those files, and it says so in a warning.
+  - **A checkout an earlier version built holds no such record**, so the first build in it removes nothing that version copied and keeps publishing those files. It says so in a warning naming the image and the public directory. Delete the files an earlier build copied in both once, then build again, and a file of your own in either of them is none of them.
+  - A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field slug that holds one. The build names each Entry and slug once per Asset, so the same field in two Component items of one Entry is named once. An Entry's own Value never holds such a reference through Core, because a write and a sync both refuse it.
+  - In `astro dev` an Assets collection follows the Entries of the Collections it was named beside the Project's Assets, so an Asset comes in without a restart as soon as an Entry the site reads references it.
+  
+  **`elekAssetsLoader` takes a required `collections`, which breaks a loader you declared yourself.** Name every Collection the site reads there, by plural slug or id, the same two `elekCollections()` takes. An empty list fails where you declared the loader, and so does naming a Project under `assets` while naming none of its Collections under `collections`, because nothing would be copied. The bare `elekCollections(config)` fails the same way on a Project that holds no Collection at all, and says to add the Collection the site reads to the Project.
+  
+  ```typescript
+  websiteAssets: defineCollection({
+    loader: elekAssetsLoader({
+      config,
+      project: 'website',
+      collections: ['pages', 'posts'],
+    }),
+  }),
+  ```
+  
+  **A directory Astro cannot use now fails the build with `BadRequest` before anything is copied, naming each setting**, where every Asset in it used to be stored with `src` or `href` null and a warning. `imageDir` has to stay inside the Astro project and outside Astro's own `publicDir`, which publishes the original of every image beside the processed copy, and `publicDir` has to stay inside Astro's own `publicDir`. So a site that renames Astro's own `publicDir` names a `publicDir` inside it rather than keeping the default.
+- 65449f3: **A Collection or Component slug claim is refused while Core cannot read an object of that kind.** `core.collections.create()`, `core.components.create()` and an `update()` that changes the slug throw `PreconditionFailed` with the reason `unreadable_objects`, naming each Collection, or each Component, the Project holds and Core cannot read. A slug can only be kept free against the objects Core reads, so a write before this release could take the slug a file nobody can read carries. `core.assets.create()` and `core.assets.update()` refuse the same way.
+  
+  ```typescript
+  const refused = await core.collections
+    .create({ projectId: project.id, ...collectionProps })
+    .catch((error: unknown) => error);
+  // PreconditionFailed, reason 'unreadable_objects'. Its cause holds each
+  // Collection the way collections.list() answers it in unreadable
+  ```
+  
+  - A write that keeps an object under its own slug claims none, so it goes through while the repair waits, and so does every read, list and delete. The Project stays open to repair.
+  - An object of one kind never refuses a write of the other kind, because a slug is unique per kind and each kind has a map of its own.
+  - Once the file reads again the next claim goes through, without restarting Core. Deleting the object through Core frees its slug the same way.
+  
+  **A taken slug names every object that holds it.** A slug claim through `create()`, or through an `update()` that changes the slug, throws `Conflict` naming every Collection, Component or Asset that holds the slug, by id, with those ids on the `cause`. For a Collection and a Component it named the first holder only and carried no `cause`. More than one holder comes from a writer outside Core, such as a merge. Neither refusal carries the slug, which is made from a name a User typed.
+  
+  **A create from a theme refuses the same way, before it writes anything.** `core.destinations.createCollection()` claims a Collection slug, and the slug of every Component the theme's fields need it to write, so one refusal names the Collections of the Project that do not read and, where it writes a Component, the Components too. `core.destinations.createFieldDefinition()` claims only the slug of a Component it writes, so it names the Components.
+  
+  **A running Core sees an object another writer added at the next rebuild of its slug index**, because a claim reads the map it has rather than listing the Project again. `core.projects.synchronize()` refuses a merged tree holding two objects under one slug.
+  
+  See `docs/storage-layout.md` and `docs/destinations.md`.
+- 19ec05d: **Three of Core's own dependencies moved.**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/zod-openapi`          | 1.6.3   | 1.6.4   |
+  | `@scalar/hono-api-reference` | 0.12.28 | 0.12.30 |
+  | `hono`                       | 4.13.23 | 4.13.24 |
+  
+  Four packages they bring moved with them: `@scalar/client-side-rendering` 0.4.27 to 0.4.29, `@scalar/helpers` 0.21.0 to 0.21.2, `@scalar/schemas` 0.22.1 to 0.23.0 and `@scalar/types` 0.34.1 to 0.35.0.
+  
+  These moves add, remove or rename no export of any entry point and change no public type. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+  
+  `hono` stays on the 4 line. `@scalar/hono-api-reference` 0.12.30 declares `hono@^4.12.5`, so hono 5 would leave that peer unmet and make an install resolve two physical copies of hono.
+  
+  **The reference page `elek api:start` serves at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.87.1 instead of 1.86.1. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
+  
+  - **The bundle is 4.72 MB instead of 4.73 MB.** Scalar moved the API Client's read-only responses onto its own code block and left CodeMirror's CSS and HTML modes out of the file.
+  - **The bundle now carries Scalar's own MIT license text.** The notice beside it already names that license, and the Apache 2.0 license of the parser Scalar vendors into the file.
+  - A response's code block renders a long body in a viewport and highlights it as it arrives, a response description keeps its Markdown, and the search, the sidebar and the links below the API title behave differently in several places.
+  - The page is served as the same HTML, byte for byte. The bundle names no host it did not name before and still no font file, and the OpenAPI document behind the page is unchanged.
+- 739c2ee: **`ELEK_IO_READ_ONLY` takes `true` and `false`, and refuses anything else.** A value Core does not know used to count as false, so `TRUE`, `1` or `yes` left Core writing where it was meant to only read. Such a value now stops the constructor with a `CoreError` of type `BadRequest`, naming both values it takes and the one it got. An empty or whitespace-only value still counts as unset. The `isReadOnly` option still wins over the variable, and Core then leaves it unread.
+  
+  **The constructor names every unusable `ELEK_IO_` value it reads in one refusal.** It used to throw at the first one, so an environment with two mistakes in it took two runs to find them both. The message opens with `elek.io Core cannot use its environment:` and lists each unusable value on a line of its own, a single one included, so code that compared the whole old message no longer matches it.
+- 1d6bd11: **An Asset keeps the name it was given and carries a slug of its own beside it.** `core.assets.create()` and `core.assets.update()` take a required `slug` and store `name` as it was typed, trimmed at its ends. A Core before this release ran `name` through its slugifier, so `"My Logo"` was stored as `"my-logo"`, and `"写真"` became an empty name that failed the file's own schema.
+  
+  ```typescript
+  const asset = await core.assets.create({
+    projectId: project.id,
+    filePath: Path.resolve('./logo.png'),
+    name: 'My Logo',
+    slug: 'my-logo',
+    description: 'The company logo',
+  });
+  ```
+  
+  What the slug is and what it does:
+  
+  - 1 to 128 chars, lowercase with hyphens, no reserved values, and unique within the Project. Core never derives one from the name, so suggest one in your own interface as you do for a Collection or a Component.
+  - `create()`, and an `update()` that changes it, throw `Conflict` naming every Asset that holds it by id, with those ids on the `cause`. Neither message carries the slug, which is made from what a User typed.
+  - It names the Asset's file where the Asset leaves the Project: `<slug>.<extension>` in a site `elekAssetsLoader` builds and in a `separate` export. Inside the Project the binary keeps `lfs/<id>.<extension>`.
+  - A changed slug moves the address of the file a site serves at the next build, as a renamed Entry slug moves its page, and counts as a `metadataChanged` patch in a Release's diff.
+  - `core.projects.synchronize()` refuses a merged tree holding two Assets under one slug, with `Conflict` carrying `{ objectType: 'asset', ids }`, as it does for two Collections or two Components.
+  
+  **An older Project has to add the key to every `assets/<id>.json` by hand.** There is no migration. The older Core had slugified the name, so copy `name` into `slug`:
+  
+  ```diff
+     "name": "my-logo",
+  +  "slug": "my-logo",
+     "description": "The company logo",
+  ```
+  
+  Two Assets that were left under one name need two different slugs, because a slug is unique within the Project. A name that is a reserved slug, such as `settings`, or longer than 128 chars is no slug either, so pick another one for that Asset.
+  
+  Until the key is there the Asset is one Core cannot read: `assets.list()` answers it in `unreadable` and leaves it out of `list`, `assets.read()` throws `Internal`, and `projects.upgrade()` refuses the whole Project with `BadRequest`. A sync and a site build refuse as they do for any file Core cannot read, see `docs/git-and-sync.md`.
+  
+  **A write that claims a slug is refused meanwhile**, with `PreconditionFailed` and the reason `unreadable_objects`, naming each Asset that does not read. That is `assets.create()` and an `assets.update()` that changes the slug, because Core cannot keep a slug free that it cannot read. An `update()` that keeps the Asset under its own slug still goes through, so the Project stays editable while the repair waits.
+  
+  A running Core sees the repaired file at once, because it keeps no content of a file that did not read. Commit the edit, through `core.git` for one, because a sync refuses uncommitted changes. A read at a `commitHash` an older Core wrote keeps failing afterward, because the Project's history still holds the file without the key.
+  
+  See `docs/asset-management.md`.
+
 ## 0.30.0
 
 ### Minor Changes
