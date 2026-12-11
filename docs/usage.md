@@ -70,7 +70,7 @@ The resolved options are exposed on `core.options`, and the running Core version
 
 Core reads an environment variable when it needs it, never at module import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
 
-The constructor reads every variable once, except `ELEK_IO_CHANNEL`, which provisioning reads for each Project. An unusable value throws a `CoreError` of type `BadRequest` where Core reads it, and the constructor names every unusable value it read in one message.
+The constructor reads every variable once, except `ELEK_IO_CHANNEL`, which Core reads each time it resolves the ref of a Project. An unusable value throws a `CoreError` of type `BadRequest` where Core reads it, and the constructor names every unusable value it read in one message.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
