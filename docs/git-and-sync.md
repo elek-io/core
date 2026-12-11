@@ -208,7 +208,8 @@ Core's update reads the file it replaces, so it refuses a file Core cannot read.
 
 A repair by hand is an exception to [changing a Project only through Core](#change-a-project-only-through-core):
 
-- Make it while no app has the Project open, because a running Core keeps the files and slugs it read, and a hand edit does not clear them.
+- A running Core sees a repair of a file it cannot read at once. It keeps no content of a file that did not read.
+- Make an edit of a file Core reads while no app has the Project open. A running Core keeps the files and slugs it read.
 - Commit it, through `core.git` for one, because a sync refuses uncommitted changes.
 
 Deleting an Entry Core cannot read skips the other Entries Core cannot read when it looks for references. Once a skipped one reads again, the sync names each reference it holds to a deleted Entry.
