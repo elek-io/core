@@ -496,6 +496,67 @@ describe('CollectionService - a Collection that does not read', function () {
     }
   });
 
+  it('names every Collection of the Project it cannot read', async function () {
+    const first = await collectionNamed(core, {
+      singular: 'mute',
+      plural: 'mutes',
+    });
+    const second = await collectionNamed(core, {
+      singular: 'blind',
+      plural: 'blinds',
+    });
+    const broken = [first, second].map(({ id }) => ({
+      id,
+      filePath: core.util.pathTo.collectionFile(project.id, id),
+    }));
+    const asWritten = await Promise.all(
+      broken.map(({ filePath }) => Fs.readFile(filePath, 'utf8'))
+    );
+    await Promise.all(
+      broken.map(async ({ filePath }, index) => {
+        const { slug: _, ...withoutTheSlug } = JSON.parse(
+          asWritten[index] ?? ''
+        ) as Record<string, unknown>;
+        await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+      })
+    );
+
+    // A Core of its own, because the one that wrote the files still holds them
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const error = await collectionNamed(reader, {
+        singular: 'seeing',
+        plural: 'seeings',
+      }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      assert(error instanceof CoreError);
+      expect(error.type).toEqual('PreconditionFailed');
+      expect(error.reason).toEqual('unreadable_objects');
+      // Both of them in the one refusal, so an app can say every file to
+      // repair rather than one of them per try
+      expect(error.message).toContain(first.id);
+      expect(error.message).toContain(second.id);
+      expect(error.cause).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: first.id }),
+          expect.objectContaining({ id: second.id }),
+        ])
+      );
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Promise.all(
+        broken.map(({ filePath }, index) =>
+          Fs.writeFile(filePath, asWritten[index] ?? '')
+        )
+      );
+      await reader.dispose();
+    }
+  });
+
   it('frees the slug of a Collection that does not read when it is deleted', async function () {
     const unreadable = await collectionNamed(core, {
       singular: 'gone',
