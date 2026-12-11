@@ -38,8 +38,8 @@ What it can do is what astro's own `glob` loader does: register handlers on the 
 
 The watcher is vite's and covers the whole Astro project, so every handler fires for every file the site has. Filtering the changed path against the watched directories is what keeps an edit in `src/` from reloading Project content, and what is watched is deliberately narrow:
 
-- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's.
-- The Assets loader watches `pathTo.assets(projectId)`.
+- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's. It also watches `pathTo.components(projectId)` and the Destination a site reads through, so a model change or a Mapping edit reaches the digest check.
+- The Assets loader watches `pathTo.assets(projectId)`, and the Entries folder of every Collection whose references it counts, with the Destination a site reads through, so an Asset comes in once an Entry references it.
 
 Watching the Project directory instead would pull in `.git`, which a Desktop app commit rewrites on every save, and every write there would trigger a reload of everything.
 
@@ -325,7 +325,7 @@ The loader copies the Assets the content the site reads references, and removes 
 
 `src/elek/<alias>/copied-assets.json` holds, per kind, the folder relative to the Astro project root and the plain names written in it. Removing what an earlier build wrote needs it, because the folders are shared: `./src/media` may hold the site's own images, and emptying them would take those along.
 
-- It cannot live in Astro's content store. Astro clears the store, `context.meta` included, when the Astro version, the Astro config or the content config changes, measured on 7.4.13 in `content-layer.js`. The store is also not the record of a checkout, and `.astro` in dev is not `node_modules/.astro` in a build.
+- It cannot live in Astro's content store. Astro clears the store, `context.meta` included, when the Astro version, the Astro config or the content config changes, measured on 7.4.14 in `content-layer.js`. The store is also not the record of a checkout, and `.astro` in dev is not `node_modules/.astro` in a build.
 - Its zod schema sits beside the loader, as `elekConfigSchema` does, and accepts no `..` segment, no absolute folder and no separator inside a name. So a recorded path can only name a file inside a folder a build wrote into, and a record that is there and does not parse refuses the build rather than removing a file nobody wrote.
 - A recorded folder this build no longer writes into is cleaned whole, which is what takes a changed `publicDir`'s files with it.
 - A folder that cannot be expressed below the root is recorded as nothing and cleaned as nothing, with one warning. Only Astro's own `publicDir` lying outside the root reaches it, and the alternative, refusing the config, is one line but an outcome no criterion of this change asks for.

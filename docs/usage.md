@@ -889,12 +889,12 @@ Every other Asset, a PDF or a ZIP for example, is served as it is and carries it
 
 On a site [built on its own Contract](#building-on-the-sites-own-contract) the Entries are the ones the website takes and the Values are the ones its Mapping fills. So an Asset only an Entry the website leaves out points at stays out as well.
 
-So a build copies no Asset an editor keeps in the Project for another reason, and `getEntry('websiteAssets', id)` answers `undefined` for it. A theme that wants every Asset of a Project, a gallery for example, reads a Collection that references them.
+So a build copies no Asset an editor keeps in the Project for another reason, and `getEntry('websiteAssets', id)` answers `undefined` for it. On a checkout that no earlier version of Core built, such an Asset never reaches the site. A theme that wants every Asset of a Project, a gallery for example, reads a Collection that references them.
 
 - The Collections a build reads are the ones under `collections`, so one left out publishes nothing. A loader you declare yourself takes them as `collections`, see [declaring collections explicitly](#declaring-collections-explicitly).
 - An Asset whose last reference an editor removed leaves the site with the next build, also on a checkout an earlier build already wrote into, as long as that build kept the record. A build removes only files a build of that Project wrote, which it keeps a record of in `src/elek/<alias>/copied-assets.json`. Delete that file together with both directories to start over.
 - A checkout built before that record existed holds none, so the first build in it removes nothing an earlier one copied and keeps serving those files. It says so in a warning naming both directories. Delete the files an earlier build copied there once, then build again, and a file of your own in a directory you point at is none of them.
-- A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field that holds one.
+- A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field slug that holds one. A field of a Component item is named by its slug in the Component, and the build names each Entry and slug once per Asset, so the same field in two Component items of one Entry is named once.
 - **Every file below the public directory can be downloaded and indexed by a search engine**, whether a page links it or not. So a build lists each file it made public by its address on the site, as `[elek-assets]` lines of the build output. An image is not among them: it reaches the output only where a page imports it.
 
 #### Where the binaries are saved
