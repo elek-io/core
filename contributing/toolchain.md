@@ -10,7 +10,12 @@ What Core builds, tests, lints, formats and type checks with, and why each tool 
 | Format | `prettier` | Also formats every markdown doc and the JSON and YAML |
 | Type check | `tsc --noEmit` | typescript 6.x, `include: ["src"]` |
 
-Every dependency is pinned exactly, and `pnpm outdated` is expected to list exactly two: `typescript`, which stays on the 6 line, and `@types/node`, which follows the Node major Core targets. [`peer-dependencies.md`](./peer-dependencies.md) holds both reasons. Anything else it lists is a bump nobody has taken yet.
+Every dependency is pinned exactly, and `pnpm outdated` is expected to list only the pins that are held back on purpose:
+
+- `typescript`, which stays on the 6 line, and `@types/node`, which follows the Node major Core targets. [`peer-dependencies.md`](./peer-dependencies.md) holds both reasons.
+- `hono`, which stays on the 4 line while the reference renderer takes no hono 5. [`api-reference.md`](./api-reference.md) holds that reason.
+
+Anything else `pnpm outdated` lists is a bump nobody has taken yet.
 
 Four of the five are already VoidZero projects. That happened one decision at a time, not by adopting a bundle, and the sections below record why that stays the pattern.
 
@@ -22,12 +27,12 @@ Cost is not the question. Vite+ is MIT licensed and free. VoidZero [dropped the 
 
 ### It takes the pins and sets the cadence
 
-`vite-plus` depends on its tools with exact pins, not ranges. As of 1.9.0:
+`vite-plus` depends on its tools with exact pins, not ranges. As of 1.10.0:
 
 | Tool              | Pinned by vite-plus | Available standalone |
 | ----------------- | ------------------- | -------------------- |
-| `oxlint`          | `=1.96.0`           | 1.96.0               |
-| `oxfmt`           | `=0.81.0`           | 0.81.0               |
+| `oxlint`          | `=1.97.0`           | 1.97.0               |
+| `oxfmt`           | `=0.82.0`           | 0.82.0               |
 | `vitest`          | `5.1.2`             | 5.1.2                |
 | `oxlint-tsgolint` | not a dependency    | 7.0.2009             |
 
@@ -81,7 +86,7 @@ On defaults it wanted to rewrite 202 files. After `--migrate=prettier` that fell
 +  | AssetMimeMismatchIssue;
 ```
 
-So it was one prettier minor behind, measured on oxfmt 0.61.0. It is at 0.81.0 today and still before 1.0. Stable output is the entire value of a formatter, and a pre-1.0 one means repo-wide churn every time it converges or diverges. Formatting is also not slow enough to be worth risk. Re-check at 1.0, and specifically re-run the `--migrate=prettier` measurement above.
+So it was one prettier minor behind, measured on oxfmt 0.61.0. It is at 0.82.0 today and still before 1.0. Stable output is the entire value of a formatter, and a pre-1.0 one means repo-wide churn every time it converges or diverges. Formatting is also not slow enough to be worth risk. Re-check at 1.0, and specifically re-run the `--migrate=prettier` measurement above.
 
 ### oxlint `--type-check` instead of `tsc --noEmit`
 
@@ -96,11 +101,11 @@ Coverage matches too, because [`tsconfig.json`](../tsconfig.json) is `include: [
 
 | Command                                       | Time |
 | --------------------------------------------- | ---- |
-| `tsc --noEmit`                                | 6.2s |
-| `oxlint` (lint only, what `pnpm lint` runs)   | 1.6s |
-| `oxlint --type-check` (lint plus diagnostics) | 2.2s |
+| `tsc --noEmit`                                | 8.1s |
+| `oxlint` (lint only, what `pnpm lint` runs)   | 2.0s |
+| `oxlint --type-check` (lint plus diagnostics) | 2.9s |
 
-That is roughly 7.8s of `lint` plus `check-types` down to 2.2s, measured on oxlint 1.96.0 and typescript 6.0.3, where both report the same 0 errors over `src`. The three numbers are a property of the machine as much as of the pins, and what the comparison rests on is the order they come in.
+That is roughly 10.1s of `lint` plus `check-types` down to 2.9s, measured on oxlint 1.97.0 and typescript 6.0.3, where both report the same 0 errors over `src`. The three numbers are a property of the machine as much as of the pins, and what the comparison rests on is the order they come in.
 
 It was turned down over one word, which is gone:
 
