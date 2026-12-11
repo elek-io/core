@@ -1,6 +1,7 @@
 import Fs from 'fs-extra';
 import {
   afterAll,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -2930,6 +2931,43 @@ describe('a create from the theme beside an object that does not read', function
       );
     } finally {
       await writeAndCommit(path, asWritten);
+    }
+  });
+
+  it('names both kinds in one refusal when a Collection and a Component do not read', async function () {
+    const collectionPath = core.util.pathTo.collectionFile(
+      siteProjectId,
+      own.id
+    );
+    const componentPath = core.util.pathTo.componentFile(
+      siteProjectId,
+      ownComponentId
+    );
+    const collectionAsWritten = await breakFile(collectionPath);
+    const componentAsWritten = await breakFile(componentPath);
+    const before = await treeOf();
+
+    try {
+      // One refusal rather than the Collection's alone, because the create
+      // claims a slug of each kind before it writes either
+      const refused = await core.destinations
+        .createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('shelves').id,
+        })
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(CoreError);
+      assert(refused instanceof CoreError);
+      expect(refused.type).toEqual('PreconditionFailed');
+      expect(refused.reason).toEqual('unreadable_objects');
+      expect(refused.message).toContain(own.id);
+      expect(refused.message).toContain(ownComponentId);
+      expect(await treeOf()).toEqual(before);
+    } finally {
+      await writeAndCommit(collectionPath, collectionAsWritten);
+      await writeAndCommit(componentPath, componentAsWritten);
     }
   });
 

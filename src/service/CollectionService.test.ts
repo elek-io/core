@@ -434,6 +434,24 @@ describe('CollectionService - a Collection that does not read', function () {
       ).resolves.toMatchObject({
         slug: { singular: 'other', plural: 'others' },
       });
+      // A read, a list and a delete claim no slug either, so the Project
+      // stays open to the repair rather than closing around it
+      await expect(
+        reader.collections.read({ projectId: project.id, id: other.id })
+      ).resolves.toMatchObject({ id: other.id });
+      const listed = await reader.collections.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
+      expect(listed.list.map(({ id }) => id)).toContain(other.id);
+      const spare = await collectionNamed(core, {
+        singular: 'spare',
+        plural: 'spares',
+      });
+      await expect(
+        reader.collections.delete({ projectId: project.id, id: spare.id })
+      ).resolves.toBeUndefined();
       // A Component carries a slug of its own kind, which this file is none
       // of, so a Component write goes through
       await expect(
