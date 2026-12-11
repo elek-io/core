@@ -1556,6 +1556,11 @@ describe('Releasing a Project that has a website', function () {
           },
         ]) as unknown,
       });
+      // Nothing in such a file is broken, so the refusal asks for the
+      // dependency update rather than for a repair or a removal
+      expect(error instanceof CoreError && error.message).toContain(
+        'A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names'
+      );
     });
   });
 
