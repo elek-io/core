@@ -10,6 +10,7 @@ import {
   createProject,
   ensureCleanGitStatus,
   expectTimestampBetween,
+  projectUpdateProps,
 } from '../test/util.js';
 
 describe('ProjectService', function () {
@@ -74,7 +75,7 @@ describe('ProjectService', function () {
   it('should be able to update a Project', async function ({ task }) {
     project.name = 'Project #1';
     const before = Date.now();
-    await core.projects.update(project);
+    await core.projects.update(projectUpdateProps(project));
     const after = Date.now();
     const updatedProject = await core.projects.read({ id: project.id });
 
@@ -399,7 +400,10 @@ describe('ProjectService', function () {
   it('should be able to update the cloned Project and verify there is a change', async function ({
     task,
   }) {
-    await core.projects.update({ ...clonedProject, name: 'A new name' });
+    await core.projects.update({
+      ...projectUpdateProps(clonedProject),
+      name: 'A new name',
+    });
     await createAsset(clonedProject.id);
     const changes = await core.projects.getChanges({
       id: clonedProject.id,

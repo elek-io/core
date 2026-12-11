@@ -144,14 +144,31 @@ A provisioned copy is the copy Core itself makes of a truncated history. Its tag
 
 ### An object whose file this Core cannot read
 
-The readers at a ref take presence from the tree and the parsed file only to classify what moved inside an object. A file an older Core wrote runs through its migration chain first, as any read from history does, and one that still fails its schema keeps its content alone.
+The readers at a ref take presence from the tree and the parsed file only to classify what moved inside an object. A file an older Core wrote runs through its migration chain first, as any read from history does, and one that still fails its schema keeps its content alone. `fileAtRef()` keeps the error of either failure, and one of a file git cannot hand over, which keeps no content either.
 
-Dropping such a file, which is what the readers did before, made the object read as absent at that ref: a Release made by an older Core reported every Entry it held as added, and the Release after it as deleted. The bump of a Release made against such a ref was major for content that never moved.
+Dropping such a file, which is what the readers did before, made the object read as absent at that ref:
+
+- A Release made by an older Core reported every Entry it held as added, and the Release after it as deleted. The bump of a Release made against such a ref was major for content that never moved.
+- A file git cannot hand over, which a damaged object store leaves behind, read as added on the one side and as deleted on the other, for the same reason.
 
 What is then reported of such an object:
 
 - An Entry, whose only change inside itself is that its Values moved. An unreadable side has no Values to read, so the whole file is compared there instead, which counts a Release that rewrote such a file's shape alone as `modified`. Reporting no change was rejected: the Values of an unreadable file may well have moved, and an approximation beats a wrong answer.
-- A Collection, a Component or an Asset, whose change types each name a part of the file an unreadable one cannot answer, so its presence alone is reported. Inventing a change type was rejected: `metadataChanged` on an Asset whose binary moved is a wrong answer where no answer is an honest one.
+- A Collection, a Component, an Asset, a Destination or a Contract, whose change types each name a part of the file an unreadable one cannot answer, so its presence alone is reported. Inventing a change type was rejected: `metadataChanged` on an Asset whose binary moved is a wrong answer where no answer is an honest one.
+- A `project.json` at either ref this Core cannot read throws rather than being named, because the Release's own version is in it.
+
+### What a diff could not compare
+
+`changesBetween()` collects every object one of the two sides cannot read beside the changes, in `unreadable`, and `diff()` gives `bump: 'major'` while it has items. Reporting the changes alone was rejected: a Release carried a change inside such an object as a patch, and that patch reached a site's build as a harmless one.
+
+The rules the collection follows, and what each rejects:
+
+- An object the two sides hold the same bytes of is left out of `unreadable`. Nothing moved inside it, and the last Release carries the file already. Naming it was rejected: a Release's files never change, so every later Release of that Project would be a major for good.
+- No Entry is named. Its whole file answers whether it changed, and after a format change every Entry of the Project would otherwise be named.
+- An object of the newer side refuses a Release, with `refuseUnreadable()`, Entries included, whatever the released side holds. A Release may carry no object the Core that cuts it could not read, because nothing says what such a file holds or whether it moved.
+- Leaving it to a site's build was rejected, and that argument does not hold for a file a newer Core wrote. The read of the working copy does not migrate, so `collections.list()` and `entries.list()` answer such a file and the build takes it, while the read at a ref refuses it. Measured on a Project whose files all carry `coreVersion: 99.0.0`.
+- Exempting an object the last Release carries in the same bytes from that refusal was rejected. A Project synced from a teammate on a newer Core releases silently then, and the Release carries an object this Core never read. Only the objects of the released side make a Release a major.
+- A Release takes no bump from its caller. Choosing one needs to know what changed, which is exactly what nobody can read here, and `VersionSkew` already stops a build on an older Core, see [`../docs/provisioning.md`](../docs/provisioning.md).
 
 ## The check against every Destination
 

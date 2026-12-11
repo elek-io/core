@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import core, { uuid, type Project } from '../test/setup.js';
 import {
   createProject,
+  projectUpdateProps,
   seedRemoteWithRelease,
   titleFieldDefinition,
 } from '../test/util.js';
@@ -67,7 +68,10 @@ describe('Provisioned copy', function () {
 
   it('should reject Project mutations on a provisioned copy', async function () {
     await expectProvisionedError(
-      core.projects.update({ ...provisioned, name: 'New name' })
+      core.projects.update({
+        ...projectUpdateProps(provisioned),
+        name: 'New name',
+      })
     );
     await expectProvisionedError(
       core.projects.synchronize({ id: seed.projectId })

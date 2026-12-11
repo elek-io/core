@@ -58,6 +58,12 @@ describe('generateApiClientAction (TypeScript output)', () => {
     expect(client).toContain('projects:');
   });
 
+  it('parses the whole props object, so a key nobody declared is refused', () => {
+    expect(client).toContain(
+      'const { baseUrl, apiKey } = apiClientSchema.parse(props);'
+    );
+  });
+
   it('includes the generated Project and Collection', () => {
     expect(client).toContain(project.id);
     expect(client).toContain(collectionSlugPlural);

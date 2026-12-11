@@ -6,6 +6,7 @@ import { createTestApi } from '../api/lib/util.js';
 import apiRoutes from '../api/routes/index.js';
 import { logAttributeNames, logRecordSchema } from '../schema/logSchema.js';
 import core, { testUserProps, type Collection, uuid } from '../test/setup.js';
+import { collectionUpdateProps, componentUpdateProps } from '../test/util.js';
 
 /**
  * The broad pass over Core: create, update, delete, release, upgrade and
@@ -196,11 +197,10 @@ beforeAll(async function () {
     },
   });
   await core.collections.update({
-    ...collection,
-    projectId,
+    ...collectionUpdateProps(projectId, collection),
     description: { en: sentinel.collection },
   });
-  await core.components.update({ ...component, projectId });
+  await core.components.update(componentUpdateProps(projectId, component));
   await core.assets.update({
     projectId,
     id: asset.id,
@@ -239,8 +239,12 @@ beforeAll(async function () {
   // message, so the two audiences meet in one string
   await expect(
     core.collections.create({
-      ...collection,
       projectId,
+      name: collection.name,
+      description: collection.description,
+      icon: collection.icon,
+      fieldDefinitions: collection.fieldDefinitions,
+      entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
       slug: {
         singular: 'other',
         // The slug already in use, so the Conflict names it
@@ -250,8 +254,10 @@ beforeAll(async function () {
   ).rejects.toThrow();
   await expect(
     core.components.create({
-      ...component,
       projectId,
+      name: component.name,
+      description: component.description,
+      fieldDefinitions: component.fieldDefinitions,
       slug: sentinel.componentSlug,
     })
   ).rejects.toThrow();
@@ -488,8 +494,12 @@ async function sweepFailures(
   ).rejects.toMatchObject({ type: 'NotFound' });
   await expect(
     core.collections.create({
-      ...collection,
       projectId,
+      name: collection.name,
+      description: collection.description,
+      icon: collection.icon,
+      fieldDefinitions: collection.fieldDefinitions,
+      entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
       slug: {
         singular: sentinel.collectionSlugSingular,
         plural: sentinel.collectionSlugPlural,

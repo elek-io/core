@@ -65,6 +65,7 @@ import {
   type Uuid,
   type Value,
 } from '../schema/index.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import {
   contractComponentsNeeded,
   fieldDefinitionsFromContract,
@@ -166,7 +167,8 @@ export class DestinationService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createDestinationSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -295,8 +297,9 @@ export class DestinationService
     this.assertNotReadOnly('update');
     const { projectId } = this.parseOrThrow(
       'update',
-      updateDestinationSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      updateDestinationSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
@@ -306,7 +309,10 @@ export class DestinationService
       updateDestinationSchema,
       props,
       async (validatedProps) => {
-        const previous = await this.read(validatedProps);
+        const previous = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         if (
           validatedProps.name !== undefined &&
           validatedProps.name !== previous.name
@@ -373,8 +379,9 @@ export class DestinationService
     this.assertNotReadOnly('delete');
     const { projectId } = this.parseOrThrow(
       'delete',
-      deleteDestinationSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      deleteDestinationSchema
     );
     await this.assertNotProvisioned('delete', projectId);
     await this.assertOnDraft('delete', projectId);
@@ -386,7 +393,10 @@ export class DestinationService
       async (validatedProps) => {
         // Read first, so an unknown id is NotFound rather than a commit of
         // nothing
-        await this.read(validatedProps);
+        await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const projectPath = this.pathTo.project(validatedProps.projectId);
         const destinationPath = this.pathTo.destination(
           validatedProps.projectId,
@@ -617,7 +627,10 @@ export class DestinationService
       newerDestinationVersionsSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const kept = await this.contractService.read({
           projectId: validatedProps.projectId,
           id: destination.contract.id,
@@ -650,8 +663,9 @@ export class DestinationService
     this.assertNotReadOnly('keepVersion');
     const { projectId } = this.parseOrThrow(
       'keepVersion',
-      keepDestinationVersionSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      keepDestinationVersionSchema
     );
     await this.assertNotProvisioned('keepVersion', projectId);
     await this.assertOnDraft('keepVersion', projectId);
@@ -661,7 +675,10 @@ export class DestinationService
       keepDestinationVersionSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const kept = await this.contractService.read({
           projectId: validatedProps.projectId,
           id: destination.contract.id,
@@ -794,8 +811,9 @@ export class DestinationService
     this.assertNotReadOnly('switchVersion');
     const { projectId } = this.parseOrThrow(
       'switchVersion',
-      switchDestinationVersionSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      switchDestinationVersionSchema
     );
     await this.assertNotProvisioned('switchVersion', projectId);
     await this.assertOnDraft('switchVersion', projectId);
@@ -974,7 +992,10 @@ export class DestinationService
       createdCollectionsSchema,
       props,
       async (validatedProps) => {
-        const destination = await this.read(validatedProps);
+        const destination = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const created: Collection[] = [];
         for (const id of destination.createdFromTheme.collectionIds) {
           const collection = await this.collectionService
@@ -1007,8 +1028,9 @@ export class DestinationService
     this.assertNotReadOnly('createCollection');
     const { projectId } = this.parseOrThrow(
       'createCollection',
-      createFromContractSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      createFromContractSchema
     );
     await this.assertNotProvisioned('createCollection', projectId);
     await this.assertOnDraft('createCollection', projectId);
@@ -1145,8 +1167,7 @@ export class DestinationService
           );
           if (itself.size > 0) {
             await this.collectionService.update({
-              ...created,
-              projectId: validatedProps.projectId,
+              ...collectionUpdateProps(validatedProps.projectId, created),
               fieldDefinitions: withSelfReferences(
                 created.fieldDefinitions,
                 itself,
@@ -1211,8 +1232,9 @@ export class DestinationService
     this.assertNotReadOnly('createFieldDefinition');
     const { projectId } = this.parseOrThrow(
       'createFieldDefinition',
-      createContractFieldSchema.pick({ projectId: true }),
-      props
+      projectScopeSchema,
+      props,
+      createContractFieldSchema
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
     await this.assertOnDraft('createFieldDefinition', projectId);
@@ -1313,8 +1335,7 @@ export class DestinationService
         }
 
         await this.collectionService.update({
-          ...collection,
-          projectId: validatedProps.projectId,
+          ...collectionUpdateProps(validatedProps.projectId, collection),
           fieldDefinitions: [
             ...collection.fieldDefinitions,
             ...fields.fieldDefinitions,

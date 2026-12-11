@@ -49,6 +49,11 @@ Two places do that on purpose and keep their names:
 
 A build that will not say which Project it read is worse at its job, and none of that output leaves the machine.
 
+The same surface is why the Assets loader may name each file it made public by its address on the site:
+
+- An address below the public directory is public by construction, so naming it in the developer's own build output tells them nothing the site does not already tell the world.
+- It never reaches a log file. An Asset's file is named by its slug, which a User typed, and the site already shows that slug to the world in the address.
+
 `ELEK_IO_LOG_LEVEL` configures `core.logger`, so it reaches none of those lines. [`usage.md`](../docs/usage.md#astro-integration) states that to a consumer and [`astro-entry.md`](./astro-entry.md) holds why they stay on Astro's logger, so moving one of them is a documentation change as much as a code change.
 
 So the test for a call site is not "does it mention a name" but **"does it go through `core.logger`"**.
@@ -85,7 +90,10 @@ A `CoreError` message is written for whoever made the call, and [`AbstractServic
 
 The rule at a throw site is that **the message may not repeat the caller's own string back**. It rarely needs to: a slug clash names the id of the entity holding the slug, which the caller does not know, rather than the slug, which they just sent.
 
-Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message.
+Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message, and two strings reach one that way:
+
+- the message a refinement authored, which can hold the Value it rejected
+- the name of a key a props schema refuses, which the caller just sent, where the file holds only the path of the object it sat in and the code, such as `Validation failed at <root> (unrecognized_keys)`
 
 ### Text Core did not author goes on the cause
 
@@ -189,7 +197,7 @@ So every name Core writes is listed in [`logAttributeNames`](../src/schema/logSc
 
 `LogProps` is a discriminated union on `source`, so a host logging through `core.logger` keeps a free `meta`. Core cannot type what arrives over IPC, and the sink scrubs it instead.
 
-That is also why `logSchema` itself stays permissive. It is the runtime guard, and a logger that throws because an attribute name was misspelled is worse than a wrong key in a file. The type only ever narrows what the schema already accepts.
+`logSchema` is the runtime guard and keeps that `meta` free too, because a logger that throws over a misspelled attribute name is worse than a wrong key in a file. The type only ever narrows what the schema already accepts. Its own three keys are closed though, and a key beside them is refused with Zod's error rather than a `CoreError`.
 
 Two paths a type cannot see, both closed the same way:
 

@@ -23,6 +23,11 @@ import { CoreError } from '../../util/shared.js';
  *
  * Every router built here answers a bad request the same way, so no handler
  * validates its own path or query parameters.
+ *
+ * A route that takes no query parameter declares `query: z.strictObject({})`
+ * rather than leaving `query` out, because a route without one drops a
+ * parameter nobody declared and runs, where the empty strict object answers
+ * `422` naming it.
  */
 export function createRouter() {
   return new OpenAPIHono<ApiEnv>({

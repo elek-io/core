@@ -17,7 +17,7 @@ const router = createRouter()
       path: '/',
       tags,
       request: {
-        query: z.object({
+        query: z.strictObject({
           limit: z.string().pipe(z.coerce.number()).optional().openapi({
             default: 15,
             description: 'The maximum number of Projects to return',
@@ -55,6 +55,9 @@ const router = createRouter()
       method: 'get',
       path: '/count',
       tags,
+      request: {
+        query: z.strictObject({}),
+      },
       responses: {
         [200]: {
           content: {
@@ -89,6 +92,7 @@ const router = createRouter()
             },
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {

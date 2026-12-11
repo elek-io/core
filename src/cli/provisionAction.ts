@@ -18,8 +18,6 @@ export const provisionAction = async ({
 }: ProvisionProps) => {
   const core = getCore();
   const resolvedRef = resolveContentRef(ref);
-  // A fallback warning is already logged by Core itself, which shares
-  // this logger, so it is part of the command output
   const result = await core.projects.provision({
     id: project,
     url,

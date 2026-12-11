@@ -22,6 +22,8 @@ export const logLevels = ['debug', 'info', 'warn', 'error'] as const;
  */
 export function createLoaderContext(options: {
   root: string;
+  /** Astro's own public directory, `<root>/public` unless it is given */
+  publicDir?: string;
   watcher?: ContentWatcher;
   parse?: (data: unknown) => Promise<unknown>;
 }) {
@@ -50,7 +52,7 @@ export function createLoaderContext(options: {
     config: {
       root: Url.pathToFileURL(`${options.root}${Path.sep}`),
       publicDir: Url.pathToFileURL(
-        `${Path.join(options.root, 'public')}${Path.sep}`
+        `${options.publicDir ?? Path.join(options.root, 'public')}${Path.sep}`
       ),
       base: '/',
     },

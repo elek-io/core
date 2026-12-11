@@ -17,11 +17,18 @@ import { CoreError } from '../util/shared.js';
 import { finishesWithin } from '../util/teardown.js';
 import { cleanupTimeoutMs } from './budgets.js';
 import type {
+  Asset,
   Collection,
   Component,
   ConstructorElekIoCoreProps,
+  DeleteAssetProps,
   EntryFieldDefinition,
   MarkdownFeatures,
+  Project,
+  UpdateAssetProps,
+  UpdateCollectionProps,
+  UpdateComponentProps,
+  UpdateProjectProps,
   Value,
 } from './setup.js';
 import core, {
@@ -174,6 +181,9 @@ const slugs = {
 
 /** The slug of the one-line text field `titleFieldDefinition` declares. */
 export const titleFieldSlug = 'title';
+
+/** The slug of the Asset reference field `createCollection` declares. */
+export const assetFieldSlug = slugs.assetReferenceFieldDefinition;
 
 /**
  * A text field definition that can title an Entry, for a Collection whose
@@ -372,6 +382,9 @@ export async function seedRemoteWithRelease() {
   const project = await core.projects.clone({ url: remotePath });
   const collection = await createCollection(project.id);
   const asset = await createAsset(project.id);
+  // An Entry referencing the Asset, because a site's build copies the
+  // binaries its content references
+  const entry = await createEntry(project.id, collection.id, asset.id);
   const preview = await core.releases.createPreview({
     projectId: project.id,
   });
@@ -383,11 +396,85 @@ export async function seedRemoteWithRelease() {
     projectId: project.id,
     remotePath,
     collectionId: collection.id,
+    entryId: entry.id,
     assetId: asset.id,
     assetSlug: asset.slug,
     assetExtension: asset.extension,
     previewVersion: preview.version,
     releaseVersion: release.version,
+  };
+}
+
+/**
+ * A Project as `projects.update()` takes it, so a test that changes one part
+ * of it sends the keys the call names rather than every key the Project it
+ * read carries.
+ */
+export function projectUpdateProps(project: Project): UpdateProjectProps {
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    settings: project.settings,
+  };
+}
+
+/** A Collection as `collections.update()` takes it, as above. */
+export function collectionUpdateProps(
+  projectId: string,
+  collection: Collection
+): UpdateCollectionProps {
+  return {
+    projectId,
+    id: collection.id,
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description,
+    icon: collection.icon,
+    isSingleEntry: collection.isSingleEntry,
+    fieldDefinitions: collection.fieldDefinitions,
+    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+  };
+}
+
+/** A Component as `components.update()` takes it, as above. */
+export function componentUpdateProps(
+  projectId: string,
+  component: Component
+): UpdateComponentProps {
+  return {
+    projectId,
+    id: component.id,
+    name: component.name,
+    slug: component.slug,
+    description: component.description,
+    fieldDefinitions: component.fieldDefinitions,
+  };
+}
+
+/** An Asset as `assets.update()` takes it, as above. */
+export function assetUpdateProps(
+  projectId: string,
+  asset: Asset
+): UpdateAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    name: asset.name,
+    slug: asset.slug,
+    description: asset.description,
+  };
+}
+
+/** An Asset as `assets.delete()` takes it, as above. */
+export function assetDeleteProps(
+  projectId: string,
+  asset: Asset
+): DeleteAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    extension: asset.extension,
   };
 }
 
@@ -558,10 +645,9 @@ export async function createCollection(projectId: string) {
     }) as EntryFieldDefinition
   ).ofCollections = [collection.id];
 
-  const updatedCollection = await core.collections.update({
-    ...collection,
-    projectId,
-  });
+  const updatedCollection = await core.collections.update(
+    collectionUpdateProps(projectId, collection)
+  );
 
   return updatedCollection;
 }

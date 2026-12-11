@@ -61,6 +61,12 @@ Direction and walker are separate axes. The table above gives the direction, and
 
 So the value-only walker serves a reverse gate and a forward one. Asking which Entries point at a doomed target and asking which of a reference's targets are gone both need the ids and nothing else, which is what makes the field definitions dispensable there.
 
+It serves a third reader outside the gates, which is why it lives in [`valueReferences.ts`](../src/util/valueReferences.ts) rather than inside the service. The Assets loader of the Astro entry asks it which Assets the Entries a site reads reference, to copy those and no others.
+
+- So a reference field, a Component item and a markdown node count for a build exactly as they count for the gates.
+- The references themselves are not the same set. All three gates read the Values of Entry files, while a site on its own Contract reads the Values its Mapping fills.
+- A Mapping fills a markdown field from a fixed Value as well, and no gate reads a Destination, so such an `assetReference` is one only a build counts.
+
 `findEntriesReferencing` reports the first match per referring Entry, because one link is enough to block a delete. `findDanglingReferences` reports every one, because each broken reference is a separate thing to repair.
 
 ## Why the forward gate reads files directly

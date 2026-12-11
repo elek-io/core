@@ -35,6 +35,12 @@ One copy is made, and `dist/node`, `dist/astro` and `dist/cli` each bundle the c
 
 Nothing mechanical ties the two versions, because the renderer asks jsDelivr for whatever Scalar published last rather than for a version. [`../src/api/reference.test.ts`](../src/api/reference.test.ts) holds what can be checked: the pin is exact, the copy in `dist` matches it, and the publish carries both files.
 
+## The renderer decides which hono Core carries
+
+`@scalar/hono-api-reference` declares a `hono` peer range, and Core's `hono` pin has to stay inside it. A pin above the range makes `pnpm install` report an unmet peer, and it makes `npm install` of Core's own tarball resolve two physical hono copies: the newest one the range allows, hoisted for the renderer, and Core's own, nested under `@elek-io/core`.
+
+The pinned renderer takes `^4.12.5`, so `hono` stays on the newest 4.x. A hono major waits for the renderer release that widens that range, and a dependency round takes the two together.
+
 ## What a change here has to keep true
 
 - The page names no absolute address, so a browser asks the host it came from and no other.

@@ -1,5 +1,8 @@
+import Fs from 'fs-extra';
+import Path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import core, {
+  CoreError,
   flattenFieldDefinitions,
   projectFileSchema,
   uuid,
@@ -10,6 +13,8 @@ import core, {
   type Project,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
+  componentUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -17,6 +22,8 @@ import {
   createMediaComponent,
   createProject,
   ensureCleanGitStatus,
+  execGit,
+  expectCoreError,
 } from '../test/util.js';
 
 /** An optional text field, so a test can restate a whole definition list. */
@@ -36,6 +43,28 @@ function textField(slug: string) {
     min: null,
     max: null,
   };
+}
+
+/**
+ * Commits what `write` leaves behind on `main`, the released side, and
+ * switches back to `draft`.
+ *
+ * It stands for a Release an older Core made, whose files this Core cannot
+ * read, which `create()` refuses to make itself.
+ */
+async function commitOnMain(
+  projectId: string,
+  write: () => Promise<string[]>
+): Promise<void> {
+  const projectPath = core.util.pathTo.project(projectId);
+  await core.git.branches.switch(projectPath, 'main');
+  const paths = await write();
+  await core.git.add(projectPath, paths);
+  await core.git.commit(projectPath, {
+    method: 'update',
+    reference: { objectType: 'project', id: projectId },
+  });
+  await core.git.branches.switch(projectPath, 'draft');
 }
 
 describe('ReleaseService', function () {
@@ -119,10 +148,9 @@ describe('ReleaseService', function () {
   it('should increment preview number on subsequent preview releases', async function () {
     // Make a small change so there's something new
     collection.name.singular.en = 'Preview Product';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const result = await core.releases.createPreview({
       projectId: project.id,
@@ -168,10 +196,9 @@ describe('ReleaseService', function () {
 
   it('should detect PATCH bump for label changes', async function () {
     collection.name.singular.en = 'Updated Product';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -191,10 +218,9 @@ describe('ReleaseService', function () {
     const field = collection.fieldDefinitions[0]!;
     field.label.en = 'Updated Label';
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -217,10 +243,9 @@ describe('ReleaseService', function () {
     ).find((fd) => fd.fieldType === 'entry')!;
     (entryRefField as { isRequired: boolean }).isRequired = true;
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -242,10 +267,9 @@ describe('ReleaseService', function () {
       (fd) => !('fieldType' in fd) || fd.fieldType !== 'entry'
     );
 
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -264,10 +288,9 @@ describe('ReleaseService', function () {
   it('should reset preview numbering after a full release', async function () {
     // Make a change after the full release
     collection.description.en = 'Changed description after v1';
-    await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     const result = await core.releases.createPreview({
       projectId: project.id,
@@ -614,10 +637,7 @@ describe('ReleaseService', function () {
     const field = component.fieldDefinitions[0]!;
     field.label.de = 'Updated Title Label';
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -650,10 +670,7 @@ describe('ReleaseService', function () {
       max: null,
     });
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -673,10 +690,7 @@ describe('ReleaseService', function () {
     const field = component.fieldDefinitions[0]!;
     field.slug = 'heading';
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -695,10 +709,7 @@ describe('ReleaseService', function () {
   it('should detect MAJOR bump when a component field is deleted', async function () {
     component.fieldDefinitions = component.fieldDefinitions.slice(0, 1);
 
-    await core.components.update({
-      projectId: project.id,
-      ...component,
-    });
+    await core.components.update(componentUpdateProps(project.id, component));
 
     const diff = await core.releases.prepare({ projectId: project.id });
 
@@ -812,8 +823,7 @@ describe('ReleaseService - slug field changes', function () {
 
   it('detects a MAJOR slugFormatChanged when the separator changes', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: [titleDef(), slugDef({ separator: '_' })],
     });
 
@@ -828,8 +838,7 @@ describe('ReleaseService - slug field changes', function () {
 
   it('detects a PATCH ofFieldDefinitionsChanged when the source fields change', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: [titleDef(), slugDef({ ofFieldDefinitions: [] })],
     });
 
@@ -911,7 +920,9 @@ describe('ReleaseService - list', function () {
   it('should list every Release and preview with its type and version', async function () {
     await core.releases.createPreview({ projectId: project.id });
     collection.name.singular.en = 'Listed Product';
-    await core.collections.update({ projectId: project.id, ...collection });
+    await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
     await core.releases.create({ projectId: project.id });
 
     const { list, total } = await core.releases.list({ projectId: project.id });
@@ -993,8 +1004,7 @@ describe('ReleaseService - a renamed Component', function () {
     });
 
     await core.components.update({
-      projectId: project.id,
-      ...teaser,
+      ...componentUpdateProps(project.id, teaser),
       slug: 'promo',
     });
 
@@ -1015,13 +1025,11 @@ describe('ReleaseService - a renamed Component', function () {
 
   it('reports no change for a rename undone in the same draft', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'banner',
     });
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'hero',
     });
 
@@ -1037,8 +1045,7 @@ describe('ReleaseService - a renamed Component', function () {
     const subtitle = textField('subtitle');
 
     await core.components.update({
-      projectId: project.id,
-      ...component,
+      ...componentUpdateProps(project.id, component),
       slug: 'banner',
       fieldDefinitions: [...component.fieldDefinitions, subtitle],
     });
@@ -1074,8 +1081,7 @@ describe('ReleaseService - a renamed Component', function () {
     });
 
     await core.components.update({
-      projectId: project.id,
-      ...released,
+      ...componentUpdateProps(project.id, released),
       name: { en: 'Banner section', de: 'Banner section' },
     });
 
@@ -1144,8 +1150,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('reports a renamed plural slug as a MAJOR change of its own', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
     });
 
@@ -1167,8 +1172,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('leaves a renamed singular slug a PATCH', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'article', plural: 'articles' },
     });
 
@@ -1182,8 +1186,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('leaves a Collection whose localized name changes a PATCH', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       name: {
         singular: { en: 'Article', de: 'Article' },
@@ -1199,8 +1202,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
 
   it('reports a narrowed dynamic field as a MAJOR change of its own', async function () {
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       fieldDefinitions: [headlineField, blocksField([hero.id])],
     });
@@ -1231,8 +1233,7 @@ describe('ReleaseService - a renamed Collection and a narrowed dynamic field', f
     const title = textField('title');
 
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'articles' },
       fieldDefinitions: [headlineField, blocksField([hero.id]), title],
     });
@@ -1307,8 +1308,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('reports a narrowed list as a MAJOR change of the Component field', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [hero.id]),
         dynamicField('sections', []),
@@ -1332,8 +1332,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('reports an empty list replaced by an explicit one as a MAJOR change', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [hero.id, media.id]),
         dynamicField('sections', [hero.id, media.id]),
@@ -1359,8 +1358,7 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
 
   it('leaves the same list in a different order a PATCH', async function () {
     await core.components.update({
-      projectId: project.id,
-      ...section,
+      ...componentUpdateProps(project.id, section),
       fieldDefinitions: [
         dynamicField('blocks', [media.id, hero.id]),
         dynamicField('sections', []),
@@ -1373,5 +1371,319 @@ describe('ReleaseService - a dynamic field inside a Component', function () {
     // part of the contract and reordering alone changes nothing
     expect(diff.componentFieldChanges).toEqual([]);
     expect(diff.bump).toEqual('patch');
+  });
+});
+
+describe('ReleaseService - an object Core cannot read', function () {
+  /**
+   * Removes the loose git object of a file as one ref holds it. The tree
+   * still lists the file, so git can name it and cannot hand its content
+   * over, which is what a damaged object store leaves behind.
+   */
+  async function dropBlobAt(
+    projectId: string,
+    filePath: string,
+    ref: string
+  ): Promise<void> {
+    const projectPath = core.util.pathTo.project(projectId);
+    const relativePath = Path.relative(projectPath, filePath)
+      .split(Path.sep)
+      .join('/');
+    const hash = await execGit(projectPath, [
+      'rev-parse',
+      `${ref}:${relativePath}`,
+    ]);
+    await Fs.remove(
+      Path.join(projectPath, '.git', 'objects', hash.slice(0, 2), hash.slice(2))
+    );
+  }
+
+  it('names an Asset git cannot hand over at the released ref, rather than reporting it as added', async function () {
+    const project = await createProject('Dropped released blob');
+    const asset = await createAsset(project.id);
+    await core.releases.create({ projectId: project.id });
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: 'Another name',
+      slug: asset.slug,
+      description: 'Another description',
+    });
+    await dropBlobAt(
+      project.id,
+      core.util.pathTo.assetFile(project.id, asset.id),
+      'main'
+    );
+
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    expect(prepared.assetChanges).toEqual([]);
+    expect(prepared.unreadable).toEqual([
+      {
+        objectType: 'asset',
+        id: asset.id,
+        type: 'Internal',
+        message: expect.any(String) as string,
+      },
+    ]);
+    expect(prepared.bump).toEqual('major');
+    await project.destroy();
+  });
+
+  it('refuses a Release while git cannot hand over a file to release, rather than reporting it as deleted', async function () {
+    const project = await createProject('Dropped draft blob');
+    const asset = await createAsset(project.id);
+    await core.releases.create({ projectId: project.id });
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: 'Another name',
+      slug: asset.slug,
+      description: 'Another description',
+    });
+    await dropBlobAt(
+      project.id,
+      core.util.pathTo.assetFile(project.id, asset.id),
+      'draft'
+    );
+
+    await expectCoreError(
+      core.releases.prepare({ projectId: project.id }),
+      'PreconditionFailed',
+      'Repair or remove'
+    );
+    await project.destroy();
+  });
+});
+
+describe('ReleaseService - a last Release Core cannot compare with', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let collection: Collection;
+  let entry: Entry;
+
+  beforeAll(async function () {
+    project = await createProject();
+    collection = await createCollection(project.id);
+    const asset = await createAsset(project.id);
+    entry = await createEntry(project.id, collection.id, asset.id);
+    await core.releases.create({ projectId: project.id });
+
+    // The Collection and its Entry as a Core that stored them differently
+    // left them, on the released side alone, which is what a Release made
+    // before a change of the format holds. create() refuses such a file in
+    // the content to release, so the released side is written here
+    await commitOnMain(project.id, async function () {
+      const collectionFilePath = core.util.pathTo.collectionFile(
+        project.id,
+        collection.id
+      );
+      const entryFilePath = core.util.pathTo.entryFile(
+        project.id,
+        collection.id,
+        entry.id
+      );
+      await Fs.writeJson(collectionFilePath, {
+        ...(await Fs.readJson(collectionFilePath)),
+        coreVersion: '0.1.0',
+        fieldDefinitions: { title: { valueType: 'string' } },
+      });
+      await Fs.writeJson(entryFilePath, {
+        ...(await Fs.readJson(entryFilePath)),
+        coreVersion: '0.1.0',
+        values: [{ fieldDefinitionId: uuid(), content: { en: 'A', de: 'A' } }],
+      });
+      return [collectionFilePath, entryFilePath];
+    });
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('names the objects of the last Release it could not compare, and never an Entry', async function () {
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    // An Entry's whole file says whether it changed, so the list names the
+    // Collection alone and the Entry is reported as modified
+    // Strictly, because an item carries no `reason` where the error raised
+    // none, and a caller tells an absent key from one holding undefined
+    expect(prepared.unreadable).toStrictEqual([
+      {
+        objectType: 'collection',
+        id: collection.id,
+        type: 'BadRequest',
+        message: expect.any(String) as string,
+      },
+    ]);
+    expect(prepared.entryChanges).toEqual([
+      {
+        collectionId: collection.id,
+        entryId: entry.id,
+        changeType: 'modified',
+        bump: 'patch',
+      },
+    ]);
+    expect(prepared.collectionChanges).toEqual([]);
+    expect(prepared.fieldChanges).toEqual([]);
+  });
+
+  it('is a major, as a preview Release and as a Release', async function () {
+    const prepared = await core.releases.prepare({ projectId: project.id });
+
+    expect(prepared.bump).toEqual('major');
+    expect(prepared.nextVersion).toEqual('1.0.0');
+
+    const preview = await core.releases.createPreview({
+      projectId: project.id,
+    });
+    const released = await core.releases.create({ projectId: project.id });
+
+    expect(preview.version).toEqual('1.0.0-preview.1');
+    expect(preview.diff.bump).toEqual('major');
+    expect(released.version).toEqual('1.0.0');
+    expect(released.diff.bump).toEqual('major');
+
+    // What that Release changed names it too, so a developer reading a past
+    // Release sees what its major comes from
+    const { list } = await core.releases.list({ projectId: project.id });
+    const changes = await core.releases.changes({
+      projectId: project.id,
+      tagId:
+        list.find((release) => release.version === released.version)?.tagId ??
+        '',
+    });
+
+    expect(changes.bump).toEqual('major');
+    expect(changes.unreadable.map(({ id }) => id)).toEqual([collection.id]);
+  });
+
+  it('refuses the Release after it, which still holds what nothing can read', async function () {
+    // The Release above carried the files nothing can read, and the content
+    // to release still holds them, so the next Release is refused whatever
+    // the last one carries
+    await core.projects.update({
+      id: project.id,
+      name: 'Renamed Project',
+      description: project.description,
+      settings: project.settings,
+    });
+
+    await expectCoreError(
+      core.releases.prepare({ projectId: project.id }),
+      'PreconditionFailed',
+      'Repair or remove'
+    );
+  });
+
+  it('leaves what both sides hold in the same shape out of what it could not compare', async function () {
+    // That Release and the one before it hold the same bytes of the files,
+    // so the diff read that nothing moved inside them. No later Release is
+    // a major for a file none of them can repair
+    const tag = await core.git.tags.create({
+      path: core.util.pathTo.project(project.id),
+      message: { type: 'release', version: '1.0.1' },
+    });
+
+    const changes = await core.releases.changes({
+      projectId: project.id,
+      tagId: tag.id,
+    });
+
+    expect(changes.unreadable).toEqual([]);
+    expect(changes.collectionChanges).toEqual([]);
+    expect(changes.bump).toEqual('patch');
+  });
+});
+
+describe('ReleaseService - an object to release Core cannot read', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let collection: Collection;
+  let entry: Entry;
+
+  beforeAll(async function () {
+    project = await createProject();
+    collection = await createCollection(project.id);
+    const asset = await createAsset(project.id);
+    entry = await createEntry(project.id, collection.id, asset.id);
+    await core.releases.create({ projectId: project.id });
+
+    // Both files in a shape this Core does not read, committed on `draft`,
+    // which is what a Release would carry
+    const projectPath = core.util.pathTo.project(project.id);
+    const collectionFilePath = core.util.pathTo.collectionFile(
+      project.id,
+      collection.id
+    );
+    const entryFilePath = core.util.pathTo.entryFile(
+      project.id,
+      collection.id,
+      entry.id
+    );
+    await Fs.writeJson(collectionFilePath, {
+      ...(await Fs.readJson(collectionFilePath)),
+      fieldDefinitions: { title: { valueType: 'string' } },
+    });
+    await Fs.writeJson(entryFilePath, {
+      ...(await Fs.readJson(entryFilePath)),
+      values: [{ fieldDefinitionId: uuid(), content: { en: 'A', de: 'A' } }],
+    });
+    await core.git.add(projectPath, [collectionFilePath, entryFilePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('refuses a Release and a preview Release, naming each object to repair or remove', async function () {
+    const projectPath = core.util.pathTo.project(project.id);
+    const tagsBefore = await core.git.tags.list({ path: projectPath });
+
+    for (const refused of [
+      core.releases.prepare({ projectId: project.id }),
+      core.releases.create({ projectId: project.id }),
+      core.releases.createPreview({ projectId: project.id }),
+    ]) {
+      const error = await refused.then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toMatchObject({
+        type: 'PreconditionFailed',
+        reason: 'unreadable_objects',
+        cause: [
+          {
+            objectType: 'collection',
+            id: collection.id,
+            type: 'BadRequest',
+          },
+          {
+            objectType: 'entry',
+            collectionId: collection.id,
+            id: entry.id,
+            type: 'BadRequest',
+          },
+        ],
+      });
+      expect(error instanceof CoreError && error.message).toContain(
+        `"${collection.id}" (BadRequest), "${entry.id}" (BadRequest). Each is on the cause with why. Repair or remove each, then try again.`
+      );
+    }
+
+    // It refuses before anything is written, so the Project stays as it was
+    expect(await core.git.tags.list({ path: projectPath })).toEqual(tagsBefore);
+    expect(await core.git.branches.current(projectPath)).toEqual('draft');
   });
 });

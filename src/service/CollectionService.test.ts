@@ -9,6 +9,7 @@ import {
   expect,
   it,
 } from 'vitest';
+import { ZodError } from 'zod';
 import ElekIoCore from '../index.node.js';
 import { CoreError } from '../util/shared.js';
 import core, {
@@ -21,6 +22,7 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -68,14 +70,75 @@ describe('CollectionService', function () {
   it('should be able to update a Collection', async function () {
     collection.description.en =
       'The title should be short and catchy, to grab the users attention.';
-    collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    collection = await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     expect(collection.description.en).toEqual(
       'The title should be short and catchy, to grab the users attention.'
     );
+  });
+
+  it('refuses a whole Collection that was read, naming the keys update does not take', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+    // What every caller used to send back, which carried four keys only the
+    // file holds. TypeScript does not check a key in a spread
+    const updating = core.collections.update({
+      ...read,
+      ...collectionUpdateProps(project.id, read),
+      icon: 'newspaper',
+    });
+
+    await expect(updating).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(updating).rejects.toThrow('objectType');
+    await expect(updating).rejects.toThrow('coreVersion');
+    await expect(updating).rejects.toThrow('created');
+    await expect(updating).rejects.toThrow('updated');
+    // The keys are on the cause as well, so an app names them itself
+    const refusal = await updating.catch((error: unknown) => error);
+    const cause = refusal instanceof CoreError ? refusal.cause : null;
+    expect(cause).toBeInstanceOf(ZodError);
+    expect(cause instanceof ZodError ? cause.issues : []).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['objectType', 'coreVersion', 'created', 'updated'],
+      }),
+    ]);
+    expect(
+      (
+        await core.collections.read({
+          projectId: project.id,
+          id: collection.id,
+        })
+      ).icon
+    ).not.toEqual('newspaper');
+  });
+
+  it('takes the same change with the keys update names, as the docs show', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+
+    const updated = await core.collections.update({
+      projectId: project.id,
+      id: read.id,
+      name: read.name,
+      slug: read.slug,
+      description: read.description,
+      icon: 'newspaper',
+      fieldDefinitions: read.fieldDefinitions,
+      entryTitleFieldDefinitionId: read.entryTitleFieldDefinitionId,
+    });
+
+    expect(updated.icon).toEqual('newspaper');
+    collection = await core.collections.update({
+      ...collectionUpdateProps(project.id, updated),
+      icon: read.icon,
+    });
   });
 
   it('should be able to get a Collection of a specific commit', async function () {
@@ -222,6 +285,32 @@ describe('CollectionService - readBySlug', function () {
     expect(readCollection.slug.plural).toEqual(collection.slug.plural);
   });
 
+  it('refuses a key readBySlug does not know, and names it', async function () {
+    // The slug index would have answered, and the misspelled commit it was
+    // asked to read at would have been dropped
+    const misspelled = { commitHsh: 'abc' };
+    const reading = core.collections.readBySlug({
+      projectId: project.id,
+      slug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+  });
+
+  it('refuses a key resolveCollectionId does not know, and names it', async function () {
+    const misspelled = { idOrSlugg: collection.slug.plural };
+    const resolving = core.collections.resolveCollectionId({
+      projectId: project.id,
+      idOrSlug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(resolving).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(resolving).rejects.toThrow('idOrSlugg');
+  });
+
   it('should return error when reading by a non-existent slug', async function () {
     await expect(
       core.collections.readBySlug({
@@ -353,8 +442,7 @@ describe('CollectionService - slug uniqueness', function () {
     // Try to update it to use the first collection's slug
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...secondCollection,
+        ...collectionUpdateProps(project.id, secondCollection),
         slug: {
           singular: secondCollection.slug.singular,
           plural: collection.slug.plural, // conflict
@@ -453,8 +541,7 @@ describe('CollectionService - a Collection that does not read', function () {
       );
       await expectCoreError(
         reader.collections.update({
-          ...other,
-          projectId: project.id,
+          ...collectionUpdateProps(project.id, other),
           slug: { singular: 'another', plural: 'anothers' },
         }),
         'PreconditionFailed',
@@ -465,8 +552,7 @@ describe('CollectionService - a Collection that does not read', function () {
       // through and the Collection stays editable while the repair waits
       await expect(
         reader.collections.update({
-          ...other,
-          projectId: project.id,
+          ...collectionUpdateProps(project.id, other),
           description: { en: 'A new description', de: 'A new description' },
         })
       ).resolves.toMatchObject({
@@ -775,8 +861,7 @@ describe('CollectionService - fieldDefinition slug uniqueness', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...collection,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: updatedFieldDefs,
       })
     ).rejects.toThrow();
@@ -827,8 +912,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -863,8 +947,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -1389,8 +1472,7 @@ describe('CollectionService - icon', function () {
     ).resolves.toMatchObject({ icon: 'newspaper' });
 
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       icon: 'car',
     });
     expect(updated.icon).toEqual('car');
@@ -1398,8 +1480,7 @@ describe('CollectionService - icon', function () {
     // "settings" is a Lucide name and a reserved slug, so it proves the icon
     // follows the characters of a slug without taking its reserved words
     const renamed = await core.collections.update({
-      projectId: project.id,
-      ...updated,
+      ...collectionUpdateProps(project.id, updated),
       icon: 'settings',
     });
     expect(renamed.icon).toEqual('settings');
@@ -1482,8 +1563,7 @@ describe('CollectionService - icon', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         icon: 'House',
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1593,8 +1673,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // A field definition inside a group titles an Entry too
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: permalinkId,
     });
     expect(updated.entryTitleFieldDefinitionId).toEqual(permalinkId);
@@ -1684,8 +1763,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update drops the field definition it names
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1693,8 +1771,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update turns it into a type that cannot title an Entry
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [bodyFieldDefinition(titleId)],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1708,8 +1785,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // The same removal applies once it names the field definition that stays
     const applied = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: subtitleId,
       fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
     });
