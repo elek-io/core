@@ -182,6 +182,9 @@ const slugs = {
 /** The slug of the one-line text field `titleFieldDefinition` declares. */
 export const titleFieldSlug = 'title';
 
+/** The slug of the Asset reference field `createCollection` declares. */
+export const assetFieldSlug = slugs.assetReferenceFieldDefinition;
+
 /**
  * A text field definition that can title an Entry, for a Collection whose
  * other fields cannot. Pass its id as `entryTitleFieldDefinitionId`, and the
@@ -379,6 +382,9 @@ export async function seedRemoteWithRelease() {
   const project = await core.projects.clone({ url: remotePath });
   const collection = await createCollection(project.id);
   const asset = await createAsset(project.id);
+  // An Entry referencing the Asset, because a site's build copies the
+  // binaries its content references
+  const entry = await createEntry(project.id, collection.id, asset.id);
   const preview = await core.releases.createPreview({
     projectId: project.id,
   });
@@ -390,6 +396,7 @@ export async function seedRemoteWithRelease() {
     projectId: project.id,
     remotePath,
     collectionId: collection.id,
+    entryId: entry.id,
     assetId: asset.id,
     assetExtension: asset.extension,
     previewVersion: preview.version,

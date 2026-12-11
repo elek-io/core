@@ -4,32 +4,22 @@ import { z } from '@hono/zod-openapi';
 import Path from 'node:path';
 import Url from 'node:url';
 import Fs from 'fs-extra';
-import {
-  assetSchema,
-  CoreError,
-  flattenFieldDefinitions,
-} from '../index.node.js';
+import { assetSchema, CoreError } from '../index.node.js';
+import type { Asset } from '../schema/assetSchema.js';
 import type { CollectionFile } from '../schema/collectionSchema.js';
-import {
-  makeComponentsContext,
-  type Component,
-} from '../schema/componentSchema.js';
+import { makeComponentsContext } from '../schema/componentSchema.js';
 import type { Entry } from '../schema/entrySchema.js';
-import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
-  contractValuesOf,
-  entryTakers,
   entryIssuesOf,
   isValueIssue,
   mappingIssuesOf,
-  takesEntry,
 } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
+import { collectReferencesInValue } from '../util/valueReferences.js';
 import {
   buildEntryValuesSchema,
   buildEntryValuesTypeString,
-  buildModelDigest,
 } from './schema.js';
 import { transformEntryValues } from './transform.js';
 import {
@@ -38,10 +28,20 @@ import {
   type ElekConfig,
 } from './elekConfig.js';
 import {
-  contractCollectionOf,
-  readSiteContract,
-  type SiteContract,
-} from './siteContract.js';
+  copiedAssetsPath,
+  readCopiedAssets,
+  staleFilesOf,
+  writeCopiedAssets,
+  type CopiedAssets,
+} from './copiedAssets.js';
+import {
+  readCollectionsOf,
+  readEntriesPlan,
+  readTakenEntries,
+  selectCollections,
+  type EntriesPlan,
+} from './siteContent.js';
+import { readSiteContract } from './siteContract.js';
 import { getCore, ensureProjectAvailable, logReadingProject } from './core.js';
 import { watchContent } from './watch.js';
 import { toPascalCase } from '../cli/util.js';
@@ -53,9 +53,17 @@ export interface ElekAssetsLoaderProps<T extends ElekConfig> {
   /** Alias of the Project in config.projects */
   project: keyof T['projects'] & string;
   /**
+   * The Collections this site reads, by plural slug or id, the Contract's
+   * own where the Project is declared with a `destination`. Only the Assets
+   * their Entries reference are copied into the site, so a Collection left
+   * out publishes nothing of its own. A name matching none throws
+   * `NotFound`, and an empty list `BadRequest` where the loader is declared.
+   */
+  collections: string[];
+  /**
    * Where the binaries of image Assets are saved, so Astro can process
-   * them. Has to be inside the Astro project. A relative path resolves
-   * against the Astro project root.
+   * them. Has to be inside the Astro project and outside Astro's own
+   * `publicDir`. A relative path resolves against the Astro project root.
    *
    * @default 'src/elek/<alias>/images'
    */
@@ -169,21 +177,40 @@ const IMAGE_IMPORT_PREFIX = '__ASTRO_IMAGE_';
  */
 function toRelativePosix(from: string, path: string): string | null {
   const relative = Path.relative(from, path);
-  if (relative.startsWith('..') || Path.isAbsolute(relative)) {
+  // A step out of `from` is ".." on its own or in front of a separator. A
+  // directory named "..media" begins with the same two characters and is
+  // below `from` like any other
+  if (
+    relative === '..' ||
+    relative.startsWith(`..${Path.sep}`) ||
+    Path.isAbsolute(relative)
+  ) {
     return null;
   }
   return relative.split(Path.sep).join('/');
 }
 
 /**
- * Astro content loader for elek.io Assets, which also writes their binaries
- * into the Astro project as it loads: images below `imageDir` so
- * `astro:assets` processes them, everything else below `publicDir` so Astro
- * serves it. Both default to a directory named after the Project's alias.
- *
- * An Asset landing outside those directories is still stored, with `src` or
- * `href` null and a warning, rather than failing the build. An Asset that
- * cannot be read stops it with `PreconditionFailed`.
+ * What a reload follows while `astro dev` runs: the Collection of the Project
+ * the Entries come from, and the Destination whose Mapping decides which
+ * Value fills which field of the Contract. The Collection is undefined where
+ * nothing fills the collection, the Destination for a site that reads a
+ * Project's own Collections.
+ */
+interface WatchedSources {
+  collectionId: string | undefined;
+  destinationId: string | undefined;
+}
+
+/**
+ * Astro content loader for elek.io Assets, which copies the binary of every
+ * Asset the content this site reads references into the Astro project: an
+ * image below `imageDir` so `astro:assets` processes it, every other file
+ * below `publicDir` so Astro serves it. An Asset nothing it reads references
+ * is neither copied nor stored, and a file an earlier build copied and this
+ * one does not is removed. Refuses an `imageDir` or `publicDir` Astro cannot
+ * use before copying anything, and a reference to an Asset the Project does
+ * not hold.
  *
  * @see ../../docs/usage.md
  */
@@ -193,18 +220,89 @@ export function elekAssetsLoader<const T extends ElekConfig>(
   assertElekConfig(props.config);
   const alias = props.project;
   const { id: projectId } = readDeclaration(props.config, alias);
+  // Copying what nothing references is copying nothing, which no setting
+  // should do without saying so. A config built by hand reaches this with no
+  // list at all, and elekCollections(config) on a Project that holds no
+  // Collection with an empty one, so the message names a way out for each
+  if (
+    Array.isArray(props.collections) === false ||
+    props.collections.length === 0
+  ) {
+    throw CoreError.badRequest(
+      `The Assets of Project "${alias}" name no Collection, so no Asset would be copied. Name every Collection the site reads, in the "collections" of elekCollections() or of the loader, or leave the Assets of "${alias}" out. A Project that holds no Collection has none to name, so add the Collection the site reads to the Project first.`
+    );
+  }
 
   /**
-   * Reads every Asset of the Project into the store, saving the
-   * binaries. Runs on load and again on every change in dev.
+   * Which Assets the Entries this site reads reference, by the Asset's id and
+   * with every Entry and field holding one. Read through Core itself, because
+   * Astro decides the order of the loaders, and through the calls the Entries
+   * loader reads through, so the two agree on what the site holds.
    */
-  const syncAssets = async (context: LoaderContext): Promise<void> => {
-    const core = getCore();
-    await ensureProjectAvailable(core, alias, projectId);
-    await logReadingProject(core, projectId, (message) =>
-      context.logger.info(message)
-    );
+  const readReferences = async (
+    core: ReturnType<typeof getCore>
+  ): Promise<{
+    references: Map<string, AssetReference[]>;
+    watched: WatchedSources[];
+  }> => {
+    const site = await readSiteContract({ core, config: props.config, alias });
+    const holder =
+      site === undefined
+        ? `Project "${alias}"`
+        : `the Contract "${site.contract.name}" of Project "${alias}"`;
+    const held =
+      site === undefined
+        ? await readCollectionsOf(core, projectId, alias)
+        : site.contract.collections;
+    const references = new Map<string, AssetReference[]>();
+    const watched: WatchedSources[] = [];
 
+    for (const collection of selectCollections(
+      held,
+      props.collections,
+      holder
+    )) {
+      const plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: collection.id,
+      });
+      const { taken } = await readTakenEntries({
+        core,
+        config: props.config,
+        alias,
+        plan,
+      });
+      watched.push({
+        collectionId: plan.source?.id,
+        destinationId: plan.through?.destination.id,
+      });
+      for (const { entry, values } of taken) {
+        for (const [fieldSlug, value] of Object.entries(values)) {
+          for (const found of collectReferencesInValue(value, fieldSlug, [])) {
+            if (found.refKind !== 'asset') {
+              continue;
+            }
+            addReference(references, found.id, {
+              entryId: entry.id,
+              fieldSlug: found.fieldSlug,
+            });
+          }
+        }
+      }
+    }
+    return { references, watched };
+  };
+
+  /**
+   * Copies the referenced Assets into the store and onto disk, removes what
+   * an earlier build recorded and this one does not, and says which files it
+   * made public. Runs on load and again on every change in dev.
+   */
+  const syncAssets = async (
+    context: LoaderContext
+  ): Promise<WatchedSources[]> => {
     // Relative paths belong to the Astro project, not to whatever
     // directory the build was started from
     const root = Url.fileURLToPath(context.config.root);
@@ -217,9 +315,39 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       root,
       props.publicDir ?? defaultPublicDir(alias)
     );
+    // Before anything is read, listed or copied, because a folder Astro
+    // cannot use publishes every image or serves nothing at all
+    assertDirsUsable({ alias, root, astroPublicDir, imageDir, publicDir });
+
+    const core = getCore();
+    await ensureProjectAvailable(core, alias, projectId);
+    await logReadingProject(core, projectId, (message) =>
+      context.logger.info(message)
+    );
     context.logger.info(
       `Loading elek.io Assets of Project "${alias}", saving images to "${imageDir}" and every other file to "${publicDir}"`
     );
+
+    const recordPath = copiedAssetsPath(root, alias);
+    const recorded = await readCopiedAssets({
+      path: recordPath,
+      alias,
+      imageDir,
+      publicDir,
+    });
+    // A build before the record existed copied files this one cannot tell
+    // from the site's own, so it says what it found rather than removing it,
+    // and asks only for the files such a build copied
+    const hasRecord =
+      recorded.images !== undefined || recorded.files !== undefined;
+    if (
+      hasRecord === false &&
+      ((await holdsAnything(imageDir)) || (await holdsAnything(publicDir)))
+    ) {
+      context.logger.warn(
+        `The Assets of Project "${alias}" have no record of what an earlier build copied, while "${imageDir}" or "${publicDir}" already holds files. A build removes only the files its own record names, so a file that a build before this version copied there stays in the site and is still served. Where a build before this version wrote into these directories, delete the files it copied there once, then build again. A file of your own in a directory you point at is not one of them, so leave it where it is.`
+      );
+    }
 
     const {
       list: assets,
@@ -236,11 +364,19 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       context.logger.info(`Found ${total} Assets`);
     }
 
-    const seen = new Set<string>();
-    for (const asset of assets) {
-      seen.add(asset.id);
+    const { references, watched } = await readReferences(core);
+    assertEveryReferenceHeld(alias, assets, references);
+    const copied = assets.filter((asset) => references.has(asset.id));
+    context.logger.info(
+      `The content this site reads references ${copied.length} of them, and those are the ones copied into the site`
+    );
+
+    const names: Record<CopiedKind, string[]> = { images: [], files: [] };
+    const addresses: string[] = [];
+    for (const asset of copied) {
       const isImage = hasImageExtension(asset.extension);
       const fileName = `${asset.id}.${asset.extension}`;
+      names[isImage ? 'images' : 'files'].push(fileName);
       const absoluteAssetFilePath = Path.join(
         isImage ? imageDir : publicDir,
         fileName
@@ -250,16 +386,12 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       // serves a public file at its path below the public directory
       const filePath = toRelativePosix(root, absoluteAssetFilePath);
       const publicPath = toRelativePosix(astroPublicDir, absoluteAssetFilePath);
-
-      if (isImage && filePath === null) {
-        context.logger.warn(
-          `Asset "${asset.id}" is saved outside the Astro project, so it cannot be processed as an image. Point imageDir inside the project to optimize it.`
-        );
-      }
-      if (!isImage && publicPath === null) {
-        context.logger.warn(
-          `Asset "${asset.id}" is saved outside Astro's public directory, so it is not served. Point publicDir inside it to link this Asset.`
-        );
+      const href =
+        isImage || publicPath === null
+          ? null
+          : Path.posix.join(context.config.base, publicPath);
+      if (href !== null) {
+        addresses.push(href);
       }
 
       const data = {
@@ -269,10 +401,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
           isImage && filePath !== null
             ? `${IMAGE_IMPORT_PREFIX}./${fileName}`
             : null,
-        href:
-          !isImage && publicPath !== null
-            ? Path.posix.join(context.config.base, publicPath)
-            : null,
+        href,
       };
       const digest = context.generateDigest(data);
 
@@ -303,12 +432,55 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       });
     }
 
-    // Remove store entries for Assets that no longer exist in the Project.
-    for (const id of context.store.keys()) {
-      if (!seen.has(id)) context.store.delete(id);
+    // Anybody can read a file below the public directory, whether a page
+    // links it or not, so a build says which ones it put there
+    if (addresses.length === 0) {
+      context.logger.info(`No file of Project "${alias}" is public`);
+    } else {
+      context.logger.info(
+        `These files of Project "${alias}" are public, so anyone who knows the address can download them and a search engine can index them: "${addresses.join('", "')}"`
+      );
     }
 
+    // Remove store entries for Assets the site does not read any more.
+    const kept = new Set(copied.map(({ id }) => id));
+    for (const id of context.store.keys()) {
+      if (!kept.has(id)) context.store.delete(id);
+    }
+
+    const wrote = {
+      ...recordOfFolder({
+        root,
+        kind: 'images',
+        folder: imageDir,
+        names: names.images,
+        onOutside: (message) => context.logger.warn(message),
+        alias,
+      }),
+      ...recordOfFolder({
+        root,
+        kind: 'files',
+        folder: publicDir,
+        names: names.files,
+        onOutside: (message) => context.logger.warn(message),
+        alias,
+      }),
+    };
+    const stale = staleFilesOf({ root, recorded, wrote });
+    for (const path of stale) {
+      await Fs.remove(path);
+    }
+    if (stale.length > 0) {
+      context.logger.info(
+        `Removed what an earlier build copied and this one does not: "${stale
+          .map((path) => toRelativePosix(root, path) ?? path)
+          .join('", "')}"`
+      );
+    }
+    await writeCopiedAssets({ path: recordPath, recorded, wrote });
+
     context.logger.info('Finished loading Assets');
+    return watched;
   };
 
   return {
@@ -340,16 +512,22 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       });
     },
     load: async (context) => {
-      await syncAssets(context);
+      const watched = await syncAssets(context);
 
-      // In dev the Desktop app keeps editing the Project, so reload
-      // when its Assets change instead of waiting for a restart
+      // In dev the Desktop app keeps editing the Project, so reload when its
+      // Assets change, and when an Entry or a Mapping deciding which of them
+      // the site references changes, instead of waiting for a restart
       if (context.watcher) {
         const core = getCore();
         watchContent({
           watcher: context.watcher,
-          paths: [core.util.pathTo.assets(projectId)],
-          onChange: () => syncAssets(context),
+          paths: [
+            core.util.pathTo.assets(projectId),
+            ...watchedPathsOf(core, projectId, watched),
+          ],
+          onChange: async () => {
+            await syncAssets(context);
+          },
           onError: (error) =>
             context.logger.error(
               `Reloading the Assets of Project "${alias}" failed: ${String(error)}`
@@ -358,44 +536,6 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       }
     },
   };
-}
-
-/**
- * What a reload follows while `astro dev` runs: the Collection of the Project
- * the Entries come from, and the Destination whose Mapping decides which
- * Value fills which field of the Contract. The Collection is undefined where
- * nothing fills the collection, the Destination for a site that reads a
- * Project's own Collections.
- */
-interface WatchedSources {
-  collectionId: string | undefined;
-  destinationId: string | undefined;
-}
-
-/**
- * What one sync of a collection reads: where the Entries come from, what the
- * schema and the types describe, and what the site reads them through.
- */
-interface EntriesPlan {
-  /**
-   * The Collection of the Project the Entries come from, undefined where a
-   * Mapping fills the Contract's Collection from nothing
-   */
-  source: CollectionFile | undefined;
-  /** Whether the collection holds the one Entry a site reads under `single` */
-  isSingleEntry: boolean;
-  /** The field definitions the schema and the types describe */
-  fieldDefinitions: FieldDefinition[];
-  /** The Components those field definitions name */
-  components: readonly Component[];
-  /** The languages every translatable Value is keyed by */
-  languages: ProjectLanguages;
-  /** The plural slug Astro names the collection and its `Entry` type after */
-  pluralSlug: string;
-  /** What the site reads through, absent where it reads a Project's own */
-  through: (SiteContract & { collection: CollectionFile }) | undefined;
-  /** Fingerprint of everything a reload cannot rebuild */
-  digest: string;
 }
 
 /**
@@ -451,131 +591,6 @@ export function elekEntriesLoader<const T extends ElekConfig>(
    * Collections, which has none.
    */
   let destinationId: string | undefined;
-
-  /**
-   * Everything one sync reads, which is the Collection, the Project's
-   * languages and the Components without a Destination, and the site's own
-   * Contract and the Mapping with one.
-   *
-   * Takes the resolved Collection id of a caller that resolved it already,
-   * which also keeps this from throwing `NotFound` on a Collection renamed
-   * since.
-   */
-  const readPlan = async (
-    core: ReturnType<typeof getCore>,
-    knownCollectionId?: string
-  ): Promise<EntriesPlan> => {
-    const project = await core.projects.read({ id: projectId });
-    const languages = project.settings.language.supported;
-    const site = await readSiteContract({ core, config: props.config, alias });
-
-    if (site !== undefined) {
-      const collection = contractCollectionOf(
-        site.contract,
-        props.collectionIdOrSlug
-      );
-      const mapped = site.destination.mapping.collections[collection.id];
-      // A Mapping naming a Collection the Project dropped fills nothing,
-      // which the check reports rather than failing to read here
-      const source =
-        mapped === undefined
-          ? undefined
-          : await core.collections
-              .read({ projectId, id: mapped.from.collectionId })
-              .catch((error: unknown) => {
-                if (error instanceof CoreError && error.type === 'NotFound') {
-                  return undefined;
-                }
-                throw error;
-              });
-      const fieldDefinitions = flattenFieldDefinitions(
-        collection.fieldDefinitions
-      );
-      holding = `Collection "${collection.slug.plural}" of the Contract "${site.contract.name}" of Project "${alias}"`;
-      return {
-        source,
-        isSingleEntry: collection.isSingleEntry,
-        fieldDefinitions,
-        components: site.contract.components,
-        languages,
-        pluralSlug: collection.slug.plural,
-        through: { ...site, collection },
-        digest: buildModelDigest(
-          fieldDefinitions,
-          languages,
-          site.contract.components,
-          { mapped, source }
-        ),
-      };
-    }
-
-    const resolvedId =
-      knownCollectionId ??
-      (await core.collections.resolveCollectionId({
-        projectId,
-        idOrSlug: props.collectionIdOrSlug,
-      }));
-    const collection = await core.collections.read({
-      projectId,
-      id: resolvedId,
-    });
-    const { list: components, unreadable } = await core.components.list({
-      projectId,
-      limit: 0,
-    });
-    refuseUnreadable(unreadable, `Components of Project "${alias}"`);
-    const fieldDefinitions = flattenFieldDefinitions(
-      collection.fieldDefinitions
-    );
-    return {
-      source: collection,
-      isSingleEntry: collection.isSingleEntry,
-      fieldDefinitions,
-      components,
-      languages,
-      pluralSlug: collection.slug.plural,
-      through: undefined,
-      digest: buildModelDigest(fieldDefinitions, languages, components),
-    };
-  };
-
-  /**
-   * Which Collections of the Contract take each Entry of the Project, read
-   * through Core's own calls and weighed by `entryTakers`, which Core's own
-   * check reads through as well. So the build and the check name the same
-   * Entries, and land a reference in the same Collection.
-   */
-  const readEntryTakers = async (
-    core: ReturnType<typeof getCore>,
-    through: NonNullable<EntriesPlan['through']>
-  ): Promise<Map<string, string[]>> => {
-    return entryTakers({
-      mapping: through.destination.mapping,
-      read: async (sourceId) => {
-        const collection = await core.collections
-          .read({ projectId, id: sourceId })
-          .catch((error: unknown) => {
-            if (error instanceof CoreError && error.type === 'NotFound') {
-              return undefined;
-            }
-            throw error;
-          });
-        if (collection === undefined) {
-          return null;
-        }
-        const { list, unreadable } = await core.entries.list({
-          projectId,
-          collectionId: sourceId,
-          limit: 0,
-        });
-        refuseUnreadable(
-          unreadable,
-          `Entries of Collection "${sourceId}" of Project "${alias}"`
-        );
-        return { collection, entries: list };
-      },
-    });
-  };
 
   /**
    * Throws `BadRequest` naming every Collection, required field and Entry the
@@ -697,7 +712,14 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     // the Collection again here would throw rather than warn
     let plan: EntriesPlan;
     try {
-      plan = await readPlan(core, knownCollectionId);
+      plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: props.collectionIdOrSlug,
+        ...(knownCollectionId === undefined ? {} : { knownCollectionId }),
+      });
+      holding = plan.holding;
     } catch (error) {
       // On a reload the Destination or the site's own Contract moved under
       // the schema and the types Astro built once, which needs a restart
@@ -717,52 +739,30 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     context.logger.info(`Loading elek.io Entries of ${holding}`);
 
     const source = plan.source;
-    const all =
-      source === undefined
-        ? { list: [], total: 0, unreadable: [] }
-        : await core.entries.list({
-            projectId,
-            collectionId: source.id,
-            limit: 0,
-          });
-    if (source !== undefined) {
-      refuseUnreadable(
-        all.unreadable,
-        `Entries of Collection "${source.id}" of Project "${alias}"`
-      );
-    }
-    const read = all.list;
-    if (all.total === 0) {
-      context.logger.warn('No Entries found');
-    } else {
-      context.logger.info(`Found ${all.total} Entries`);
-    }
-
     // The website takes what its Mapping's conditions let through, so the
     // rest is neither stored nor checked. A site reads a website's content,
     // not the Project's
-    const through = plan.through;
-    const where =
-      through === undefined
-        ? []
-        : (through.destination.mapping.collections[through.collection.id]?.from
-            .where ?? []);
-    const entries: Entry[] =
-      source === undefined || where.length === 0
-        ? read
-        : read.filter((entry) =>
-            takesEntry({ where, collection: source, entry })
-          );
-    if (entries.length < read.length) {
+    const { total, taken, takers } = await readTakenEntries({
+      core,
+      config: props.config,
+      alias,
+      plan,
+    });
+    if (total === 0) {
+      context.logger.warn('No Entries found');
+    } else {
+      context.logger.info(`Found ${total} Entries`);
+    }
+    if (taken.length < total) {
       context.logger.info(
-        `The website takes ${entries.length} of them, as its Mapping says`
+        `The website takes ${taken.length} of them, as its Mapping says`
       );
     }
 
     // Before anything is stored, so a site never goes live with half a
     // Collection the website cannot take
-    const takers =
-      through === undefined ? undefined : await readEntryTakers(core, through);
+    const through = plan.through;
+    const entries = taken.map(({ entry }) => entry);
     if (through !== undefined && takers !== undefined) {
       assertFits(through, source, entries, plan.languages, takers);
     }
@@ -777,26 +777,12 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       );
     }
     const seen = new Set<string>();
-    for (const entry of entries) {
+    for (const { entry, values: read } of taken) {
       const storeId = plan.isSingleEntry ? SINGLE_ENTRY_ID : entry.id;
       seen.add(storeId);
       // Read in the Contract's shape where the site names a Destination, so
       // the site's code never names the Project's own slugs
-      const values = transformEntryValues(
-        through === undefined || source === undefined
-          ? entry.values
-          : contractValuesOf({
-              contract: through.contract,
-              mapping: through.destination.mapping,
-              contractCollectionId: through.collection.id,
-              collection: source,
-              entry,
-              languages: plan.languages,
-              ...(takers === undefined ? {} : { entryTakers: takers }),
-            }),
-        componentsContext,
-        entry.id
-      );
+      const values = transformEntryValues(read, componentsContext, entry.id);
       const digest = context.generateDigest(values);
 
       // Skip re-validating Entries whose data has not changed.
@@ -824,7 +810,13 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     createSchema: async () => {
       const core = getCore();
       await ensureProjectAvailable(core, alias, projectId);
-      const plan = await readPlan(core);
+      const plan = await readEntriesPlan({
+        core,
+        config: props.config,
+        alias,
+        collectionIdOrSlug: props.collectionIdOrSlug,
+      });
+      holding = plan.holding;
 
       // Remembered so a reload can tell that the model moved on
       modelDigest = plan.digest;
@@ -894,4 +886,152 @@ function entryIdsOf(entries: readonly Entry[]): string {
   return quoted.length === 0
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/** One Entry and field of it holding a reference to an Asset */
+interface AssetReference {
+  entryId: string;
+  fieldSlug: string;
+}
+
+/** The two kinds of binary a build writes, each into its own folder */
+type CopiedKind = 'images' | 'files';
+
+/**
+ * Notes one Entry and field referencing an Asset, which two languages of one
+ * field hold twice and the build names once.
+ */
+function addReference(
+  references: Map<string, AssetReference[]>,
+  assetId: string,
+  holder: AssetReference
+): void {
+  const holders = references.get(assetId) ?? [];
+  const isKnown = holders.some(
+    (other) =>
+      other.entryId === holder.entryId && other.fieldSlug === holder.fieldSlug
+  );
+  if (isKnown === false) {
+    holders.push(holder);
+  }
+  references.set(assetId, holders);
+}
+
+/**
+ * Throws `BadRequest` naming every folder setting Astro cannot use, before a
+ * build reads or copies anything. An `imageDir` outside the project is not
+ * processed, one inside Astro's `publicDir` publishes every image unprocessed
+ * beside its processed copy, and a `publicDir` outside Astro's serves nothing.
+ */
+function assertDirsUsable(props: {
+  alias: string;
+  root: string;
+  astroPublicDir: string;
+  imageDir: string;
+  publicDir: string;
+}): void {
+  const refused: string[] = [];
+  if (toRelativePosix(props.root, props.imageDir) === null) {
+    refused.push(
+      `- imageDir "${props.imageDir}" lies outside the Astro project "${props.root}", so Astro cannot process an image saved there. Point it inside the project.`
+    );
+  } else if (toRelativePosix(props.astroPublicDir, props.imageDir) !== null) {
+    refused.push(
+      `- imageDir "${props.imageDir}" lies inside Astro's public directory "${props.astroPublicDir}", which is published as it is, so every image would be public unprocessed beside its processed copy. Point it outside.`
+    );
+  }
+  if (toRelativePosix(props.astroPublicDir, props.publicDir) === null) {
+    refused.push(
+      `- publicDir "${props.publicDir}" lies outside Astro's public directory "${props.astroPublicDir}", which is what serves a file, so nothing saved there would be served. Point it inside.`
+    );
+  }
+  if (refused.length === 0) {
+    return;
+  }
+  throw CoreError.badRequest(
+    `The Assets of Project "${props.alias}" cannot be saved where they are pointed:\n${refused.join('\n')}`
+  );
+}
+
+/**
+ * Throws `Conflict` naming every Entry and field that references an Asset the
+ * Project does not hold, rather than building a site linking a file that is
+ * not there. An Entry's own Value never reaches that state through Core,
+ * because a write and a sync both refuse it.
+ */
+function assertEveryReferenceHeld(
+  alias: string,
+  assets: readonly Asset[],
+  references: ReadonlyMap<string, readonly AssetReference[]>
+): void {
+  const held = new Set(assets.map(({ id }) => id));
+  const missing = [...references].filter(([id]) => held.has(id) === false);
+  if (missing.length === 0) {
+    return;
+  }
+  const named = missing.flatMap(([id, holders]) =>
+    holders.map(
+      (holder) =>
+        `- Asset "${id}", referenced by Entry "${holder.entryId}" in field "${holder.fieldSlug}"`
+    )
+  );
+  throw CoreError.conflict(
+    `Project "${alias}" does not hold every Asset the content this site reads references:\n${named.join('\n')}\nRestore each Asset, or remove the reference to it, then build again.`
+  );
+}
+
+/**
+ * Whether a folder holds anything at all, which a folder that is not there
+ * or cannot be read does not. Read where no record was kept, to say what the
+ * folder holds rather than which build put it there: a folder the site keeps
+ * its own files in holds files as well. A folder this build cannot read says
+ * nothing here and fails at the copy instead.
+ */
+async function holdsAnything(folder: string): Promise<boolean> {
+  const held = await Fs.readdir(folder).catch(() => [] as string[]);
+  return held.length > 0;
+}
+
+/**
+ * What this build wrote into one folder, for the record, and nothing for a
+ * folder it cannot express below the root.
+ *
+ * @see ../../contributing/astro-entry.md
+ */
+function recordOfFolder(props: {
+  root: string;
+  kind: CopiedKind;
+  folder: string;
+  names: string[];
+  alias: string;
+  onOutside: (message: string) => void;
+}): CopiedAssets {
+  const folder = toRelativePosix(props.root, props.folder);
+  if (folder === null) {
+    const setting = props.kind === 'images' ? 'imageDir' : 'publicDir';
+    props.onOutside(
+      `The ${setting} of the Assets of Project "${props.alias}" is "${props.folder}", outside the Astro project "${props.root}", which only Astro's own publicDir lying outside the project leads to. So this build keeps publishing what an earlier build copied there and removes nothing. Point Astro's publicDir inside the project to have them removed again.`
+    );
+    return {};
+  }
+  const copied = { folder, names: props.names.toSorted() };
+  return props.kind === 'images' ? { images: copied } : { files: copied };
+}
+
+/** The Collection and Destination folders a reload in dev follows */
+function watchedPathsOf(
+  core: ReturnType<typeof getCore>,
+  projectId: string,
+  watched: readonly WatchedSources[]
+): string[] {
+  const paths = new Set<string>();
+  for (const one of watched) {
+    if (one.collectionId !== undefined) {
+      paths.add(core.util.pathTo.entries(projectId, one.collectionId));
+    }
+    if (one.destinationId !== undefined) {
+      paths.add(core.util.pathTo.destination(projectId, one.destinationId));
+    }
+  }
+  return [...paths];
 }

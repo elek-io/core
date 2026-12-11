@@ -558,6 +558,8 @@ A Project aliased `website` with a `products` and a `blog-posts` Collection prod
 
 Called like that, with no second argument, it derives **everything** and says so in a warning. That is the shape to start with, before you know what a Project holds. Replace it with a selection before you ship, see [Choosing what to derive](#choosing-what-to-derive).
 
+A Project that holds no Collection yet fails instead, because its Assets collection would copy nothing: there is no content to reference an Asset. Add the Collection the site reads to the Project first, in elek.io Desktop.
+
 Nothing discovers `elek.config.ts` automatically, the filename is a convention and the imports are what connect the three files. Put it wherever you like as long as both sides can import it.
 
 ### What an Entry looks like
@@ -712,13 +714,14 @@ One rule covers both keys. **A key you leave out contributes nothing, and so doe
 - Name Collections by their plural slug or their id, the same two a loader's `collectionIdOrSlug` takes.
 - Under `assets`, `true` takes the default directories, and an object sets `imageDir` for image binaries and `publicDir` for every other file.
 
-Deriving less is worth doing. An unread Collection costs a file read and a schema validation per Entry on every sync, and an unread Assets collection copies every binary of its Project into the site each time.
+Deriving less is worth doing. An unread Collection costs a file read and a schema validation per Entry on every sync, and it decides what an Assets collection publishes: a build copies the Assets the Collections you name reference, and nothing else, see [Assets and astro:assets](#assets-and-astroassets).
 
-Three mistakes fail the build rather than passing quietly, because each would otherwise produce exactly what success produces:
+These mistakes fail the build rather than passing quietly, because each would otherwise produce exactly what success produces:
 
 - A name that matches no Collection of the Project it is listed under. The error names the alias and lists what that Project does have, so a typo is obvious.
 - A selection that derives nothing at all, including `elekCollections(config, {})`.
 - A derived Collection that can reference Assets, through a reference field or a markdown field with `assetReferences` enabled, while that Project's Assets are left out. Following such a reference is `getEntry('websiteAssets', ref.id)`, so without the collection it would break while a page renders, far from the config that caused it.
+- A Project named under `assets` while none of its Collections are named under `collections`. Its Assets collection would copy nothing at all, since nothing the site reads references an Asset.
 
 A site whose theme states a Contract takes its Collections from that instead, see [building on the site's own Contract](#building-on-the-sites-own-contract).
 
@@ -800,7 +803,11 @@ A pipeline of your own needs this site's repository and read access to the Proje
 ```typescript
 // src/content.config.ts
 import { defineCollection } from 'astro:content';
-import { elekCollections, elekEntriesLoader } from '@elek-io/core/astro';
+import {
+  elekAssetsLoader,
+  elekCollections,
+  elekEntriesLoader,
+} from '@elek-io/core/astro';
 import { config } from '../elek.config';
 
 export const collections = {
@@ -812,8 +819,17 @@ export const collections = {
       collectionIdOrSlug: 'blog-posts',
     }),
   }),
+  websiteAssets: defineCollection({
+    loader: elekAssetsLoader({
+      config,
+      project: 'website',
+      collections: ['pages', 'blog-posts'],
+    }),
+  }),
 };
 ```
+
+An Assets loader takes every Collection the site reads, because those decide which Assets it copies, see [which Assets a build takes](#which-assets-a-build-takes). Name them the same way as under `collections`, by plural slug or id, and name all of them: one you leave out publishes nothing, and an empty list fails where you declared the loader.
 
 The `project` of a loader and the aliases in `elekCollections()`'s options accept only the aliases the config declares, so a typo is a TypeScript error rather than a failing build.
 
@@ -861,7 +877,27 @@ const assets = await getCollection('websiteAssets');
 )}
 ```
 
-Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart.
+Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart. `getCollection('websiteAssets')` answers the Assets the content this site reads references, which is what the build copies.
+
+#### Which Assets a build takes
+
+**A build copies the Assets the content it reads references, and no others.** A reference counts wherever it sits:
+
+- A reference field of an Entry.
+- A field of a Component item inside a `dynamic` field.
+- An `assetReference` node of a markdown field.
+
+On a site [built on its own Contract](#building-on-the-sites-own-contract) the Entries are the ones the website takes and the Values are the ones its Mapping fills. So an Asset only an Entry the website leaves out points at stays out as well.
+
+So a build copies no Asset an editor keeps in the Project for another reason, and `getEntry('websiteAssets', id)` answers `undefined` for it. On a checkout that no earlier version of Core built, such an Asset never reaches the site. A theme that wants every Asset of a Project, a gallery for example, reads a Collection that references them.
+
+- The Collections a build reads are the ones under `collections`, so one left out publishes nothing. A loader you declare yourself takes them as `collections`, see [declaring collections explicitly](#declaring-collections-explicitly).
+- An Asset whose last reference an editor removed leaves the site with the next build, also on a checkout an earlier build already wrote into, as long as that build kept the record. A build removes only files a build of that Project wrote, which it keeps a record of in `src/elek/<alias>/copied-assets.json`. Delete that file together with both directories to start over.
+- A checkout built before that record existed holds none, so the first build in it removes nothing an earlier one copied and keeps serving those files. It says so in a warning naming both directories. Delete the files an earlier build copied there once, then build again, and a file of your own in a directory you point at is none of them.
+- A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field slug that holds one. A field of a Component item is named by its slug in the Component, and the build names each Entry and slug once per Asset, so the same field in two Component items of one Entry is named once.
+- **Every file below the public directory can be downloaded and indexed by a search engine**, whether a page links it or not. So a build lists each file it made public by its address on the site, as `[elek-assets]` lines of the build output. An image is not among them: it reaches the output only where a page imports it.
+
+#### Where the binaries are saved
 
 The two kinds are saved in different places, because that is what makes each work. Images go to `src/elek/<alias>/images`, below `src/` where Astro can process them. Everything else goes to `public/elek/<alias>/assets`, because only the public directory is served. Override either per Project:
 
@@ -874,7 +910,15 @@ await elekCollections(config, {
 });
 ```
 
-`shop` is not named under `assets` there, so its Assets are not derived at all, see [Choosing what to derive](#choosing-what-to-derive). Relative paths resolve against the Astro project root. `imageDir` has to stay inside the project and `publicDir` inside Astro's own `publicDir`, otherwise the Asset cannot be processed or served, and the build says so.
+`shop` is not named under `assets` there, so its Assets are not derived at all, see [Choosing what to derive](#choosing-what-to-derive). Relative paths resolve against the Astro project root.
+
+A directory Astro cannot use fails the build with `BadRequest` before anything is copied, naming each setting:
+
+- `imageDir` has to stay inside the Astro project, which is what lets Astro process an image at all.
+- `imageDir` has to stay outside Astro's own `publicDir`, which is published as it is, so an image there would be public unprocessed beside its processed copy.
+- `publicDir` has to stay inside Astro's own `publicDir`, which is what serves a file.
+
+So a site that renames Astro's own `publicDir` names a `publicDir` inside it. Where Astro's own `publicDir` lies outside the Astro project, a build warns and keeps publishing what an earlier build copied there, because nothing tells those files from the site's own.
 
 These binaries are derived from the Project, so they do not belong in your site's repository:
 
@@ -915,7 +959,7 @@ See [Environment variables](#environment-variables) for the full list, and note 
 
 While `astro dev` runs, the loaders watch the Projects they read. Editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
 
-Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes and Assets reload on their own. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
+Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes. An Assets collection follows the Project's Assets and the Entries of the Collections it was named, so an Asset comes in as soon as an Entry the site reads references it. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
 
 **Content edits are live, model edits need a restart.** Astro builds a collection's schema and its TypeScript types once, when it loads the content config, and offers no way to rebuild them while the server runs. So changing the content model means restarting `astro dev`:
 

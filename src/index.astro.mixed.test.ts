@@ -3,7 +3,11 @@ import { sync } from 'astro';
 import Os from 'node:os';
 import Path from 'node:path';
 import Fs from 'fs-extra';
-import { createProject, seedRemoteWithRelease } from './test/util.js';
+import {
+  createCollection,
+  createProject,
+  seedRemoteWithRelease,
+} from './test/util.js';
 import core, { uuid } from './test/setup.js';
 import { defineElekConfig, elek } from './index.astro.js';
 import type { Project } from './index.node.js';
@@ -25,6 +29,9 @@ describe('Astro elek() integration with a mixed config', function () {
   beforeAll(async function () {
     seed = await seedRemoteWithRelease();
     local = await createProject('Astro Local Only');
+    // An Assets collection publishes what the Collections a site reads
+    // reference, so every Project needs one to contribute Assets
+    await createCollection(local.id);
 
     // The integration constructs its own Core, which empties the data
     // directory's tmp folder, so the remote must live outside of it

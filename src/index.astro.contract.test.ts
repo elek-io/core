@@ -1,12 +1,16 @@
 import { sync } from 'astro';
 import Fs from 'fs-extra';
+import Os from 'node:os';
 import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import core, {
   CONTRACT_FILE_NAME,
   uuid,
+  type Asset,
+  type AssetFieldDefinition,
   type Collection,
   type Contract,
+  type FieldDefinition,
   type Mapping,
   type StringFieldDefinition,
 } from './test/setup.js';
@@ -36,6 +40,25 @@ function textField(
   };
 }
 
+/** A field referencing Assets, on both sides of the Mapping below */
+function assetField(slug: string): AssetFieldDefinition {
+  return {
+    id: uuid(),
+    slug,
+    valueType: 'reference',
+    fieldType: 'asset',
+    label: { en: slug, de: slug },
+    description: null,
+    isRequired: false,
+    isDisabled: false,
+    isUnique: false,
+    inputWidth: '12',
+    min: null,
+    max: null,
+    ofAssetMimeTypes: [],
+  };
+}
+
 /** A Value holding one string in both languages */
 function text(content: string) {
   return {
@@ -47,8 +70,12 @@ function text(content: string) {
 
 const themeTitle = textField('title', true, 10);
 const themeTeaser = textField('teaser', false);
+const themeCover = assetField('cover');
 const siteHeadline = textField('headline', true, 200);
 const siteStandfirst = textField('standfirst', false);
+const siteStatus = textField('status', false);
+const sitePhoto = assetField('photo');
+const siteInternal = assetField('internal');
 
 /**
  * Own test file on purpose, every sync() spins up a full Astro
@@ -59,7 +86,37 @@ describe('a site built on its Contract through astro sync', function () {
   let themePosts: Collection;
   let siteArticles: Collection;
   let siteProjectId = '';
+  let taken: Asset;
+  let dropped: Asset;
+  let unmapped: Asset;
   const destroy: Array<() => Promise<void>> = [];
+
+  /** A non-image Asset, the kind a build publishes as it is */
+  async function createDocument(description: string): Promise<Asset> {
+    const dir = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
+    const path = Path.join(dir, 'brochure.pdf');
+    await Fs.outputFile(path, '%PDF-1.4 not a real pdf\n');
+    const asset = await core.assets.create({
+      projectId: siteProjectId,
+      filePath: path,
+      name: 'A document',
+      description,
+    });
+    await Fs.remove(dir);
+    return asset;
+  }
+
+  /** A Value referencing one Asset in both languages */
+  function assetValue(asset: Asset) {
+    return {
+      objectType: 'value' as const,
+      valueType: 'reference' as const,
+      content: {
+        en: [{ objectType: 'asset' as const, id: asset.id }],
+        de: [{ objectType: 'asset' as const, id: asset.id }],
+      },
+    };
+  }
 
   beforeAll(async function () {
     const themeProject = await createProject('Theme of the Contract');
@@ -67,6 +124,7 @@ describe('a site built on its Contract through astro sync', function () {
     themePosts = await createCollection(themeProject.id, 'post', 'posts', [
       themeTitle,
       themeTeaser,
+      themeCover,
     ]);
     contract = await core.contracts.export({
       projectId: themeProject.id,
@@ -81,12 +139,35 @@ describe('a site built on its Contract through astro sync', function () {
       siteProjectId,
       'article',
       'articles',
-      [siteHeadline, siteStandfirst]
+      [siteHeadline, siteStandfirst, siteStatus, sitePhoto, siteInternal]
     );
+    taken = await createDocument('A brochure the website shows');
+    dropped = await createDocument('A price list the website does not show');
+    unmapped = await createDocument('A file only an unmapped field points at');
     await core.entries.create({
       projectId: siteProjectId,
       collectionId: siteArticles.id,
-      values: { headline: text('Golf GTI'), standfirst: text('Fast') },
+      values: {
+        headline: text('Golf GTI'),
+        standfirst: text('Fast'),
+        status: text('for-sale'),
+        photo: assetValue(taken),
+        // A field the Contract does not name, so the site never reads it
+        internal: assetValue(unmapped),
+      },
+    });
+    // An Entry the website's own conditions leave out, so the site reads
+    // neither it nor the file it points at
+    await core.entries.create({
+      projectId: siteProjectId,
+      collectionId: siteArticles.id,
+      values: {
+        headline: text('Polo'),
+        standfirst: text('Sold'),
+        status: text('sold'),
+        photo: assetValue(dropped),
+        internal: assetValue(unmapped),
+      },
     });
 
     const theme = await createFakeTheme();
@@ -113,7 +194,7 @@ describe('a site built on its Contract through astro sync', function () {
     singular: string,
     plural: string,
     /** The first one titles the Entries */
-    fieldDefinitions: [StringFieldDefinition, ...StringFieldDefinition[]]
+    fieldDefinitions: [StringFieldDefinition, ...FieldDefinition[]]
   ): Promise<Collection> {
     return core.collections.create({
       projectId,
@@ -134,7 +215,10 @@ describe('a site built on its Contract through astro sync', function () {
     return {
       collections: {
         [themePosts.id]: {
-          from: { collectionId: siteArticles.id, where: [] },
+          from: {
+            collectionId: siteArticles.id,
+            where: [{ fieldDefinitionId: siteStatus.id, equals: ['for-sale'] }],
+          },
           fields: {
             [themeTitle.id]: {
               fill: 'field',
@@ -143,6 +227,10 @@ describe('a site built on its Contract through astro sync', function () {
             [themeTeaser.id]: {
               fill: 'field',
               fieldDefinitionId: siteStandfirst.id,
+            },
+            [themeCover.id]: {
+              fill: 'field',
+              fieldDefinitionId: sitePhoto.id,
             },
           },
         },
@@ -186,7 +274,10 @@ const config = defineElekConfig({
 });
 
 export const collections = {
-  ...(await elekCollections(config, { collections: { website: ['posts'] } })),
+  ...(await elekCollections(config, {
+    collections: { website: ['posts'] },
+    assets: { website: true },
+  })),
 };
 `
     );
@@ -220,6 +311,34 @@ export const collections = {
     expect(store).not.toContain('headline');
   });
 
+  it('copies only the Assets the Entries the website takes reference', async function () {
+    const root = await writeAstroProject();
+
+    await sync({
+      root,
+      configFile: false,
+      logLevel: 'info',
+      cacheDir: Path.join(root, '.cache'),
+    });
+
+    const publicPathOf = (asset: Asset) =>
+      Path.join(
+        root,
+        'public',
+        'elek',
+        'website',
+        'assets',
+        `${asset.id}.${asset.extension}`
+      );
+    expect(await Fs.pathExists(publicPathOf(taken))).toBe(true);
+    // The Entry pointing at it is one the website's conditions leave out,
+    // so nothing the site reads references it
+    expect(await Fs.pathExists(publicPathOf(dropped))).toBe(false);
+    // Its Value is one the Mapping fills nothing of the Contract with, so
+    // the site reads no reference to it either
+    expect(await Fs.pathExists(publicPathOf(unmapped))).toBe(false);
+  });
+
   it('fails the build naming the Entry the Contract refuses', async function () {
     const tooLong = await core.entries.create({
       projectId: siteProjectId,
@@ -227,6 +346,11 @@ export const collections = {
       values: {
         headline: text('Tiguan Allspace R-Line'),
         standfirst: text('Too long for the theme'),
+        // Taken by the website, which is what puts it in front of the
+        // Contract at all
+        status: text('for-sale'),
+        photo: assetValue(taken),
+        internal: assetValue(unmapped),
       },
     });
     const root = await writeAstroProject();
