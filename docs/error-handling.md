@@ -1,6 +1,6 @@
 # Error handling
 
-All services throw `CoreError` on failure. `CoreError` extends `Error` with a `type`, a `statusCode` and, where Core has a value for what it refused, a `reason`. The `ElekIoCore` constructor throws a `CoreError` of type `BadRequest` for invalid options too.
+All services throw `CoreError` on failure, except `core.logger`, which throws a `ZodError` for props it refuses, see [A key a call does not know](#a-key-a-call-does-not-know). `CoreError` extends `Error` with a `type`, a `statusCode` and, where Core has a value for what it refused, a `reason`. The `ElekIoCore` constructor throws a `CoreError` of type `BadRequest` for invalid options too.
 
 ## CoreError
 
@@ -11,8 +11,8 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `NotFound` | 404 | Entity doesn't exist, whether addressed by id or by slug |
 | `BadRequest` | 400 | Invalid input, bad UUID, unsupported file type |
 | `Unauthorized` | 401 | No user configured, or the remote refused the credentials |
-| `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take |
-| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, an object a site's build, an export or a Release needs that cannot be read |
+| `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take, an Asset a site's content references that the Project does not hold, or a Single Entry a site's build finds holding more than one Entry |
+| `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, or an object a site's build, an export or a Release needs that cannot be read |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
 | `VersionSkew` | 422 | Content written by a newer Core than installed |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
@@ -33,9 +33,11 @@ Three fields say what happened, and each is read differently:
 
 | Field | Holds | What to do with it |
 | --- | --- | --- |
-| `message` | what happened, for a person. It can run over several lines, such as a first line with one line per problem below it. Never a string the caller sent and never text Core did not author | show it, and write it into a log file |
+| `message` | what happened, for a person. It can run over several lines, such as a first line with one line per problem below it. Never text Core did not author | show it, and write it into a log file |
 | `reason` | one value of `CoreErrorReason` where Core has one for what it refused, absent otherwise | branch on it, and pass it anywhere |
 | `cause` | whatever was originally thrown, which is where the text the message leaves out lives | read it while debugging, and keep it out of what you pass on |
+
+A message Core writes itself repeats no string the caller sent: a slug clash names the id of the entity holding the slug rather than the slug, which the caller just sent. A refusal of the props is Zod's own message instead, so it holds what a schema rejected, every key the call does not know included.
 
 `error.cause` carries git's own stdout and stderr for a failed git command, while the message keeps the redacted command line and the exit code. A file that will not parse puts `JSON.parse`'s own failure there, and the message names the file.
 
@@ -68,6 +70,49 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
 
 Each value names the state rather than the call, so a read-only Core, a provisioned copy, a loader that fails and a Cloud or git host that refuses name theirs wherever they are met. A refusal Core has no value for leaves `reason` absent, so branch on the `type` as well.
+
+## A key a call does not know
+
+A call's props are a closed set at their top level, except on the two surfaces below, so a key the call does not name there is refused rather than dropped. A misspelled one fails with `BadRequest` instead of making Core do something other than what you asked:
+
+```typescript
+// Throws, naming "commitHsh". It used to answer the Entry as it is now
+await core.entries.read({ projectId, collectionId, id, commitHsh: hash });
+```
+
+One refusal names every key the call does not know, beside everything else that is wrong with the props. The `cause` is the `ZodError` behind it, whose `unrecognized_keys` issue carries them in `keys`, so an app can name them itself. An object nested in the props can still drop a key it does not know, such as `portt` in the `localApi` of `core.user.set()`.
+
+Two surfaces parse no props, so each one drops a key it does not know:
+
+| Surface | What a misspelled key does |
+| --- | --- |
+| `core.git`, its options objects and the props of `core.git.readFileAtRemoteTag()` | `core.git.init(path, { initalBranch: 'draft' })` makes a repository on git's own default branch rather than on `draft`. `core.git.tags` is not part of this and refuses an unknown key |
+| `core.references.findEntriesReferencing()` | `{ projectId, collectionId, entryIdd }` scans for what references the whole Collection rather than the Entry, because the key that is spelled right is what says which target it is |
+
+So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `coreVersion`, `created` and `updated`, which no call takes. A Project also carries `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take:
+
+```typescript
+const collection = await core.collections.read({ projectId, id });
+
+// Refused, naming those four keys
+await core.collections.update({ ...collection, projectId, icon: 'newspaper' });
+
+// Taken, the keys update() names
+await core.collections.update({
+  projectId,
+  id: collection.id,
+  name: collection.name,
+  slug: collection.slug,
+  description: collection.description,
+  icon: 'newspaper',
+  fieldDefinitions: collection.fieldDefinitions,
+  entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+});
+```
+
+`core.logger` refuses an unknown key too, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know. Its `meta` stays free, so an attribute name is no key of the call.
+
+Reading a file is not a call, so a Project an older Core wrote still reads and still upgrades. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
 
 ## Consumer patterns
 

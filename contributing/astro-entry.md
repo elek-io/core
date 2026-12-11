@@ -38,8 +38,8 @@ What it can do is what astro's own `glob` loader does: register handlers on the 
 
 The watcher is vite's and covers the whole Astro project, so every handler fires for every file the site has. Filtering the changed path against the watched directories is what keeps an edit in `src/` from reloading Project content, and what is watched is deliberately narrow:
 
-- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's.
-- The Assets loader watches `pathTo.assets(projectId)`.
+- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's. It also watches `pathTo.components(projectId)` and the Destination a site reads through, so a model change or a Mapping edit reaches the digest check.
+- The Assets loader watches `pathTo.assets(projectId)`, and the Entries folder of every Collection whose references it counts, with the Destination a site reads through, so an Asset comes in once an Entry references it.
 
 Watching the Project directory instead would pull in `.git`, which a Desktop app commit rewrites on every save, and every write there would trigger a reload of everything.
 
@@ -133,21 +133,24 @@ The loader takes the first and warns, naming both routes, rather than letting th
 
 ## Selecting what is derived
 
-One rule governs both options: **no options object derives everything, and an options object is the complete list.** A key left out contributes nothing, and so does an alias left out of a key. Deriving all twenty Collections of a Project to read two means syncing all twenty, and an Assets collection copies every binary into the site on each sync.
+One rule governs both options: **no options object derives everything, and an options object is the complete list.** A key left out contributes nothing, and so does an alias left out of a key. Deriving all twenty Collections of a Project to read two means syncing all twenty, and it decides what the Assets collection publishes, because a build copies the Assets those Collections reference.
 
 Two consequences:
 
 - The bare `elekCollections(config)` survives that argument only as the exploration step. You cannot name Collections you have not seen yet, and with no argument there is no partial specification to misread. It warns every time, naming what it derived, and the warning goes through `core.logger` so `ELEK_IO_LOG_LEVEL` silences it for anyone who means it.
 - The strict reading is what removes API rather than adding it. `assets: false` and a per-alias `false` both disappear, since leaving the key or the alias out already says none.
 
-Three cases throw, all for one reason: each would otherwise produce exactly what success produces, so the developer would go looking for a broken loader.
+These cases throw, all for one reason: each would otherwise produce exactly what success produces, so the developer would go looking for a broken loader.
 
 - **A name matching no Collection of the Project it is listed under.** Matched against the plural slug and the id, the same two a loader's `collectionIdOrSlug` accepts.
 - **A selection deriving nothing at all**, which `elekCollections(config, {})` does.
 - **A derived Collection that can reference Assets while that Project's Assets are left out.** Following such a reference is `getEntry('<alias>Assets', ref.id)`, which without the collection fails while a page renders, far from the config that caused it.
   - The check reads field definitions only, never Entries, so it needs no ordering between loaders. A reference field, or a markdown field with `assetReferences` enabled, is enough to know.
+- **A Project named under `assets` whose Collections are none.** Its Assets collection copies what those Collections reference, so it would copy nothing. `elekAssetsLoader` throws that one where it is declared.
+  - A loader declared by hand with an empty list meets it too, and so does the bare `elekCollections(config)` on a Project that holds no Collection.
+  - Its message names a way out for each of the three, the last one being to add the Collection the site reads to the Project.
 
-That last check is the tractable half of "derive only the Assets that are actually referenced". The full version is not available to us: loaders are independent and Astro decides their order, so the Assets loader cannot wait on every Entries loader, and it would silently drop Assets a template uses without any Entry referencing them.
+The third check is the one that used to stand in for "copy only the Assets that are referenced", which the loader now does itself. It stays, because a reference the site cannot follow is a different failure from an Asset nobody copied.
 
 The keys a consumer autocompletes against come from the types Astro generates after a sync, not from what `elekCollections` returns. Its return type is honestly string-keyed, and making it more precise would not help, Astro reads the collection object at sync time either way.
 
@@ -295,16 +298,39 @@ Without the split, a Project holding both photos and PDFs would have to choose w
 Both paths resolve against `context.config.root` (a `URL`, so it goes through `fileURLToPath`), not against `process.cwd()`:
 
 - In a normal `astro build` the two are the same, but they diverge when the build is started from elsewhere, and the root is the only one the consumer wrote down.
-- A path that lands outside the root, or outside the public directory, is warned about and its Asset loses `src` or `href` accordingly, rather than silently producing a URL that 404s.
+- A setting that lands outside the root, or outside the public directory, refuses the build before anything is copied, naming each one. Both outcomes are worse than a failure: an `imageDir` outside the root is not processed, and one inside Astro's `publicDir` publishes the original of every image beside the processed copy, because Astro copies its `publicDir` into the output as it is.
 
 Writing into `src/` during `astro dev` was checked for a watcher loop, since a write under `src/` is exactly what vite watches. It settles:
 
 - The loader skips an Asset whose digest matches and whose file is still on disk, so a resync writes nothing and no further sync is triggered. Measured as one content sync across 20 seconds of idle dev.
-- Keep that skip intact. Dropping it would turn dev into a rebuild loop.
+- The record of what a sync wrote is written only where it differs from what was read, for the same reason, and it sits under `src/` as well.
+- Keep both. Dropping either would turn dev into a rebuild loop.
 
 The skip is also what sets the astro peer floor at 6.1.3. An Asset the loader skips registers no image import of its own, so it stays in the build only because astro rebuilds that list from the store it restored, which it does from 6.1.3 on. See [`peer-dependencies.md`](./peer-dependencies.md).
 
 The binaries are derived artifacts and the docs tell consumers to gitignore `src/elek/` and `public/elek/`. Neither sits under `src/content/`, which carries no meaning for Astro outside the `legacy.collectionsBackwardsCompat` flag and by convention holds authored entries rather than generated binaries.
+
+## Which Assets a build copies
+
+The loader copies the Assets the content the site reads references, and removes what an earlier build recorded and this one does not. Three things follow from that:
+
+- **It reads the Entries itself**, through Core's own calls, rather than waiting on the other loaders, because Astro decides their order.
+  - Both loaders read through [`siteContent.ts`](../src/astro/siteContent.ts), so they cannot disagree about which Entries a site holds or which Values its Contract fills.
+- **A reference is counted by Core's own value walker**, `collectReferencesInValue` from [`valueReferences.ts`](../src/util/valueReferences.ts), the one the delete and sync gates read through.
+  - So a reference inside a Component item and an `assetReference` node in markdown count exactly as a reference field does, see [`reference-integrity.md`](./reference-integrity.md).
+  - A reference to an Asset the Project does not hold refuses the build. An edit outside Core leaves one in an Entry's own Value, because a write and a sync both refuse it there, and a Mapping filling a markdown field from a fixed Value is read by no gate at all.
+- **A theme that wants every Asset needs a Collection referencing them.** That reverses this doc's earlier reading, which treated the full version as unavailable because a template can use an Asset no Entry references. It is explicit instead: a gallery reads a Collection, and nothing becomes public that no content names.
+
+## The record of what a build copied
+
+`src/elek/<alias>/copied-assets.json` holds, per kind, the folder relative to the Astro project root and the plain names written in it. Removing what an earlier build wrote needs it, because the folders are shared: `./src/media` may hold the site's own images, and emptying them would take those along.
+
+- It cannot live in Astro's content store. Astro clears the store, `context.meta` included, when the Astro version, the Astro config or the content config changes, measured on 7.4.14 in `content-layer.js`. The store is also not the record of a checkout, and `.astro` in dev is not `node_modules/.astro` in a build.
+- Its zod schema sits beside the loader, as `elekConfigSchema` does, and accepts no `..` segment, no absolute folder and no separator inside a name. So a recorded path can only name a file inside a folder a build wrote into, and a record that is there and does not parse refuses the build rather than removing a file nobody wrote.
+- A recorded folder this build no longer writes into is cleaned whole, which is what takes a changed `publicDir`'s files with it.
+- A folder that cannot be expressed below the root is recorded as nothing and cleaned as nothing, with one warning. Only Astro's own `publicDir` lying outside the root reaches it, and the alternative, refusing the config, is one line but an outcome no criterion of this change asks for.
+- No record while either folder already holds files warns once per sync, naming both folders. Removing those files instead would remove files no record says a build wrote, which is what the record exists to prevent. The warning stops by itself, because the first sync writes a record.
+- That state is the checkout an earlier version built, and it is a shared folder holding the site's own files just as much. Nothing on disk tells the two apart, so the warning says what it found and asks only for the files an earlier version copied there. A fresh checkout of a site with a shared folder warns again, because the record is gitignored.
 
 ## Handing images to astro:assets
 

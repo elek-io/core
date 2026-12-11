@@ -72,7 +72,7 @@ A Project has two branches, `projectBranchSchema`, and provisioning follows thre
 Why these names:
 
 - Every git host points a new repository's default branch at `main`, and a plain `git clone` checks out the default branch, so released content is what the host and such a clone show. `core.projects.clone()` lands on `draft` instead, see [`releases.md`](./releases.md#where-a-clone-lands).
-- `draft` is the branch and the channel that reads it, so nobody translates between the two. The Astro build log and the provisioning fallback warning print the branch name as is.
+- `draft` is the branch and the channel that reads it, so nobody translates between the two. The Astro build log and every provisioning refusal print the branch name as is.
 - `release` matches the word Desktop uses, Release, and the `Type: release` trailer of the tag it resolves to. `preview` likewise matches its tag type.
 - `released` was the first pick and was rejected. `draft` and `preview` are nouns, so a participle is the odd one out, and making the set consistent would take `drafted` and `previewed`.
 

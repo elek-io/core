@@ -134,7 +134,7 @@ export const collections = {
 
   it('should save Assets where a per Project imageDir points instead', async function () {
     const root = await writeAstroProject(
-      ", { assets: { website: { imageDir: 'content/binaries' } } }"
+      ", { collections: { website: ['products'] }, assets: { website: { imageDir: 'content/binaries' } } }"
     );
 
     await sync({ root, configFile: false, logLevel: 'info' });
@@ -145,6 +145,15 @@ export const collections = {
         Path.join(root, 'content', 'binaries', `${asset.id}.${asset.extension}`)
       )
     ).toBe(true);
-    expect(await Fs.pathExists(Path.join(root, 'src', 'elek'))).toBe(false);
+    // Nothing landed in the default directory. The record of what the build
+    // copied sits beside it, which is why the alias directory is there
+    expect(
+      await Fs.pathExists(Path.join(root, 'src', 'elek', 'website', 'images'))
+    ).toBe(false);
+    expect(
+      await Fs.readJson(
+        Path.join(root, 'src', 'elek', 'website', 'copied-assets.json')
+      )
+    ).toMatchObject({ images: { folder: 'content/binaries' } });
   });
 });

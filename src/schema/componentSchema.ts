@@ -58,7 +58,7 @@ export function makeComponentsContext(
   };
 }
 
-export const componentHistorySchema = z.object({
+export const componentHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
 });
@@ -77,17 +77,18 @@ export const createComponentSchema = componentFileSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
-  });
+  })
+  .strict();
 export type CreateComponentProps = z.infer<typeof createComponentSchema>;
 
-export const readComponentSchema = z.object({
+export const readComponentSchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
 });
 export type ReadComponentProps = z.infer<typeof readComponentSchema>;
 
-export const readBySlugComponentSchema = z.object({
+export const readBySlugComponentSchema = z.strictObject({
   slug: slugSchema,
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
@@ -124,13 +125,14 @@ export const updateComponentSchema = componentFileSchema
       )
       .optional(),
     acceptedContentLoss: z.array(uuidSchema).optional(),
-  });
+  })
+  .strict();
 export type UpdateComponentProps = z.infer<typeof updateComponentSchema>;
 
 export const deleteComponentSchema = readComponentSchema.extend({});
 export type DeleteComponentProps = z.infer<typeof deleteComponentSchema>;
 
-export const countComponentsSchema = z.object({
+export const countComponentsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountComponentsProps = z.infer<typeof countComponentsSchema>;
@@ -140,7 +142,7 @@ export const migrateComponentSchema = z.looseObject(
 );
 export type MigrateComponentProps = z.infer<typeof migrateComponentSchema>;
 
-export const resolveComponentIdSchema = z.object({
+export const resolveComponentIdSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   idOrSlug: z.string(),
 });

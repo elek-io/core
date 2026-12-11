@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import Semver from 'semver';
 import {
   isVersionedTag,
+  objectTypeSchema,
+  uuidSchema,
   projectBranchSchema,
   projectFileSchema,
   serviceTypeSchema,
@@ -38,6 +40,9 @@ import {
   type SemverBump,
   type FieldChange,
   type CollectionChange,
+  type ObjectType,
+  type UnreadableObject,
+  type UnreadableProjectObject,
   type VersionedGitTag,
 } from '../schema/index.js';
 import {
@@ -51,7 +56,7 @@ import { issueCountsOf } from '../util/destinationCheck.js';
 import { notOnDraftError } from '../util/git.js';
 import type { ReleasePreparation } from '../util/releasePreparation.js';
 import { CoreError, datetime } from '../util/shared.js';
-import { refuseUnreadable } from '../util/unreadable.js';
+import { refuseUnreadable, unreadableOf } from '../util/unreadable.js';
 import { AbstractService } from './AbstractService.js';
 import {
   migrateAssetFile,
@@ -146,10 +151,10 @@ export class ReleaseService extends AbstractService {
    * reports, worked out for that Release alone. A Release compares against
    * the full Release it built on, a preview against the last full Release
    * before it, and one with neither against the Project's creation.
+   * `unreadable` names every object it could not compare, on either side.
    *
    * Throws `NotFound` for a tag that is no Release of this Project, and
-   * `PreconditionFailed` when the side it compares against is not in this
-   * copy, as on a provisioned copy whose history is truncated.
+   * `PreconditionFailed` when the side it compares against is not here.
    *
    * @see ../../docs/releases.md
    */
@@ -200,7 +205,7 @@ export class ReleaseService extends AbstractService {
         id: props.projectId,
         commitHash: toRef,
       });
-      const { bump, changes } = await this.changesBetween(
+      const { bump, changes, unreadable } = await this.changesBetween(
         props.projectId,
         projectPath,
         fromRef,
@@ -217,19 +222,20 @@ export class ReleaseService extends AbstractService {
         currentVersion,
         nextVersion: tag.message.version,
         ...changes,
+        unreadable,
       };
     });
   }
 
   /**
    * Diffs `draft` against the released `main`, the remote's as last fetched,
-   * since this call never fetches. Returns the changes, the next version and
-   * what stops the Release, `bump` and `nextVersion` null when nothing changed
-   * and `patch` when `draft` is merely ahead in commits. Writes nothing.
+   * since it never fetches, and writes nothing. Returns the changes, the next
+   * version, what stops the Release, and in `unreadable` every object it could
+   * not compare with the last Release, which makes the bump `major`.
    *
    * Throws `PreconditionFailed` off `draft`, with no `main` anywhere, where a
-   * branch lacks another's commits or a Destination is unreadable, as
-   * `create()` would.
+   * branch lacks another's commits and where an object to release or a
+   * Destination cannot be read, as `create()` would.
    *
    * @see ../../docs/releases.md
    */
@@ -571,7 +577,8 @@ export class ReleaseService extends AbstractService {
    * commit it was taken against, so create() builds on exactly that commit.
    *
    * Refuses a Project off `draft` with the `not_on_draft` cause every
-   * refused write carries, so all three refuse it before they read further.
+   * refused write carries, and one whose content to release holds an object
+   * this Core cannot read, so all three refuse both before they go on.
    * `context` is the calling method, for the message.
    */
   private async diff(
@@ -598,15 +605,24 @@ export class ReleaseService extends AbstractService {
     const project = await this.projectService.read({ id: projectId });
     const currentVersion = project.version;
 
-    const { bump, changes } = await this.changesBetween(
-      projectId,
-      projectPath,
-      releasedRef,
-      currentRef,
-      project
+    const { bump, changes, unreadable, unreadableToRelease } =
+      await this.changesBetween(
+        projectId,
+        projectPath,
+        releasedRef,
+        currentRef,
+        project
+      );
+
+    refuseUnreadable(
+      unreadableToRelease,
+      `objects of Project "${projectId}" to release`
     );
 
-    let finalBump = bump;
+    // A change inside an object the last Release holds and this Core cannot
+    // read cannot be read either, so such a Release carries a change nobody
+    // saw and goes out as a major
+    let finalBump = unreadable.length > 0 ? 'major' : bump;
     if (!finalBump) {
       const hasContentChanges = await this.hasCommitsBetween(
         projectPath,
@@ -629,6 +645,7 @@ export class ReleaseService extends AbstractService {
         currentVersion,
         nextVersion,
         ...changes,
+        unreadable,
       },
       destinationIssues: await this.destinationIssues(projectId),
       released,
@@ -709,7 +726,12 @@ export class ReleaseService extends AbstractService {
     fromRef: string,
     toRef: string,
     toProject: ProjectFile
-  ): Promise<{ bump: SemverBump | null; changes: ReleaseChanges }> {
+  ): Promise<{
+    bump: SemverBump | null;
+    changes: ReleaseChanges;
+    unreadable: UnreadableProjectObject[];
+    unreadableToRelease: UnreadableProjectObject[];
+  }> {
     const fromProject = await this.getProjectAtRef(
       projectId,
       projectPath,
@@ -729,25 +751,52 @@ export class ReleaseService extends AbstractService {
     );
     const collectionDiff = this.diffCollections(toCollections, fromCollections);
 
-    const assetDiff = this.diffAssets(
-      await this.getAssetsAtRef(projectId, projectPath, toRef),
-      await this.getAssetsAtRef(projectId, projectPath, fromRef)
+    const toAssets = await this.getAssetsAtRef(projectId, projectPath, toRef);
+    const fromAssets = await this.getAssetsAtRef(
+      projectId,
+      projectPath,
+      fromRef
     );
+    const assetDiff = this.diffAssets(toAssets, fromAssets);
 
-    const componentDiff = this.diffComponents(
-      await this.getComponentsAtRef(projectId, projectPath, toRef),
-      await this.getComponentsAtRef(projectId, projectPath, fromRef)
+    const toComponents = await this.getComponentsAtRef(
+      projectId,
+      projectPath,
+      toRef
     );
+    const fromComponents = await this.getComponentsAtRef(
+      projectId,
+      projectPath,
+      fromRef
+    );
+    const componentDiff = this.diffComponents(toComponents, fromComponents);
 
+    const toDestinations = await this.getDestinationsAtRef(
+      projectId,
+      projectPath,
+      toRef
+    );
+    const fromDestinations = await this.getDestinationsAtRef(
+      projectId,
+      projectPath,
+      fromRef
+    );
     const destinationDiff = this.diffDestinations(
-      await this.getDestinationsAtRef(projectId, projectPath, toRef),
-      await this.getDestinationsAtRef(projectId, projectPath, fromRef)
+      toDestinations,
+      fromDestinations
     );
 
-    const contractDiff = this.diffContracts(
-      await this.getContractsAtRef(projectId, projectPath, toRef),
-      await this.getContractsAtRef(projectId, projectPath, fromRef)
+    const toContracts = await this.getContractsAtRef(
+      projectId,
+      projectPath,
+      toRef
     );
+    const fromContracts = await this.getContractsAtRef(
+      projectId,
+      projectPath,
+      fromRef
+    );
+    const contractDiff = this.diffContracts(toContracts, fromContracts);
 
     const allCollectionIds = new Set([
       ...toCollections.map((c) => c.id),
@@ -761,6 +810,39 @@ export class ReleaseService extends AbstractService {
       fromRef,
       toRef
     );
+
+    const unreadable: UnreadableProjectObject[] = [];
+    const unreadableToRelease: UnreadableProjectObject[] = [];
+    for (const side of [
+      unreadableBetween(
+        objectTypeSchema.enum.collection,
+        toCollections,
+        fromCollections
+      ),
+      unreadableBetween(
+        objectTypeSchema.enum.component,
+        toComponents,
+        fromComponents
+      ),
+      unreadableBetween(objectTypeSchema.enum.asset, toAssets, fromAssets),
+      unreadableBetween(
+        objectTypeSchema.enum.destination,
+        toDestinations,
+        fromDestinations
+      ),
+      unreadableBetween(
+        objectTypeSchema.enum.contract,
+        toContracts,
+        fromContracts
+      ),
+    ]) {
+      unreadable.push(...side.unreadable);
+      unreadableToRelease.push(...side.toRelease);
+    }
+    // An Entry's whole file answers what moved inside it, so no Entry is one
+    // the diff could not compare. One the newer side cannot read still
+    // refuses a Release, the way every other object does
+    unreadableToRelease.push(...entryDiff.unreadableToRelease);
 
     let bump: SemverBump | null = null;
     for (const candidate of [
@@ -790,6 +872,8 @@ export class ReleaseService extends AbstractService {
         destinationChanges: destinationDiff.destinationChanges,
         contractChanges: contractDiff.contractChanges,
       },
+      unreadable,
+      unreadableToRelease,
     };
   }
 
@@ -912,9 +996,9 @@ export class ReleaseService extends AbstractService {
    * any read from history, because a ref keeps the shape the Core that wrote
    * it used.
    *
-   * A file that still fails its schema keeps its content alone, so the diff
-   * reports what the object did rather than counting it as absent. Null only
-   * when the content cannot be read at all.
+   * A file that still fails its schema keeps its content alone, and one git
+   * cannot hand over keeps neither, so a diff never counts either as absent.
+   * Both carry on `unreadable` why the read failed.
    */
   private async fileAtRef<T>(
     projectPath: string,
@@ -923,7 +1007,7 @@ export class ReleaseService extends AbstractService {
     id: string,
     objectType: string,
     migrate: (potentiallyOutdatedFile: unknown) => T
-  ): Promise<FileAtRef<T> | null> {
+  ): Promise<FileAtRef<T>> {
     let content: string;
     try {
       content = await this.gitService.getFileContentAtCommit(
@@ -931,24 +1015,29 @@ export class ReleaseService extends AbstractService {
         filePath,
         ref
       );
-    } catch {
+    } catch (error) {
       this.logService.debug({
         source: 'core',
-        message: `Skipping ${objectType} "${id}" at ref "${ref}" during release diff, its file cannot be read there`,
+        message: `Naming ${objectType} "${id}" at ref "${ref}" during release diff as one that cannot be compared, git cannot hand its file over there`,
         meta: { 'file.path': filePath, 'elek.git.ref': ref },
       });
-      return null;
+      return {
+        id,
+        content: null,
+        file: null,
+        unreadable: unreadableOf(id, error),
+      };
     }
 
     try {
       return { id, content, file: migrate(JSON.parse(content)) };
-    } catch {
+    } catch (error) {
       this.logService.debug({
         source: 'core',
         message: `Comparing ${objectType} "${id}" at ref "${ref}" by its content alone, its file does not match what this Core expects`,
         meta: { 'file.path': filePath, 'elek.git.ref': ref },
       });
-      return { id, content, file: null };
+      return { id, content, file: null, unreadable: unreadableOf(id, error) };
     }
   }
 
@@ -968,21 +1057,23 @@ export class ReleaseService extends AbstractService {
       ref
     );
     const assets: FileAtRef<AssetFile>[] = [];
-    const jsonFiles = fileNames.filter((f) => f.endsWith('.json'));
+    const assetIds = objectIdsOf(
+      fileNames
+        .filter((name) => name.endsWith('.json'))
+        .map((name) => name.slice(0, -'.json'.length))
+    );
 
-    for (const fileName of jsonFiles) {
-      const assetId = fileName.replace('.json', '');
-      const asset = await this.fileAtRef(
-        projectPath,
-        this.pathTo.assetFile(projectId, assetId),
-        ref,
-        assetId,
-        'asset',
-        (file) => migrateAssetFile(this.coreVersion, file)
+    for (const assetId of assetIds) {
+      assets.push(
+        await this.fileAtRef(
+          projectPath,
+          this.pathTo.assetFile(projectId, assetId),
+          ref,
+          assetId,
+          'asset',
+          (file) => migrateAssetFile(this.coreVersion, file)
+        )
       );
-      if (asset) {
-        assets.push(asset);
-      }
     }
 
     return assets;
@@ -990,8 +1081,8 @@ export class ReleaseService extends AbstractService {
 
   /**
    * Reads entry files for a single Collection as they exist at a given git
-   * ref, filtering `collection.json` out of the list. Reads through
-   * `fileAtRef` the way `getAssetsAtRef` does.
+   * ref, which are the files named by an id, so `collection.json` is no
+   * Entry. Reads through `fileAtRef` the way `getAssetsAtRef` does.
    */
   private async getEntriesAtRef(
     projectId: string,
@@ -1006,23 +1097,23 @@ export class ReleaseService extends AbstractService {
       ref
     );
     const entries: FileAtRef<EntryFile>[] = [];
-    const entryFiles = fileNames.filter(
-      (f) => f.endsWith('.json') && f !== 'collection.json'
+    const entryIds = objectIdsOf(
+      fileNames
+        .filter((name) => name.endsWith('.json'))
+        .map((name) => name.slice(0, -'.json'.length))
     );
 
-    for (const fileName of entryFiles) {
-      const entryId = fileName.replace('.json', '');
-      const entry = await this.fileAtRef(
-        projectPath,
-        this.pathTo.entryFile(projectId, collectionId, entryId),
-        ref,
-        entryId,
-        'entry',
-        (file) => migrateEntryFile(this.coreVersion, file)
+    for (const entryId of entryIds) {
+      entries.push(
+        await this.fileAtRef(
+          projectPath,
+          this.pathTo.entryFile(projectId, collectionId, entryId),
+          ref,
+          entryId,
+          'entry',
+          (file) => migrateEntryFile(this.coreVersion, file)
+        )
       );
-      if (entry) {
-        entries.push(entry);
-      }
     }
 
     return entries;
@@ -1045,18 +1136,17 @@ export class ReleaseService extends AbstractService {
     );
     const collections: FileAtRef<CollectionFile>[] = [];
 
-    for (const folderName of folderNames) {
-      const collection = await this.fileAtRef(
-        projectPath,
-        this.pathTo.collectionFile(projectId, folderName),
-        ref,
-        folderName,
-        'collection',
-        (file) => migrateCollectionFile(this.coreVersion, file)
+    for (const folderName of objectIdsOf(folderNames)) {
+      collections.push(
+        await this.fileAtRef(
+          projectPath,
+          this.pathTo.collectionFile(projectId, folderName),
+          ref,
+          folderName,
+          'collection',
+          (file) => migrateCollectionFile(this.coreVersion, file)
+        )
       );
-      if (collection) {
-        collections.push(collection);
-      }
     }
 
     return collections;
@@ -1079,18 +1169,17 @@ export class ReleaseService extends AbstractService {
     );
     const components: FileAtRef<ComponentFile>[] = [];
 
-    for (const folderName of folderNames) {
-      const component = await this.fileAtRef(
-        projectPath,
-        this.pathTo.componentFile(projectId, folderName),
-        ref,
-        folderName,
-        'component',
-        (file) => migrateComponentFile(this.coreVersion, file)
+    for (const folderName of objectIdsOf(folderNames)) {
+      components.push(
+        await this.fileAtRef(
+          projectPath,
+          this.pathTo.componentFile(projectId, folderName),
+          ref,
+          folderName,
+          'component',
+          (file) => migrateComponentFile(this.coreVersion, file)
+        )
       );
-      if (component) {
-        components.push(component);
-      }
     }
 
     return components;
@@ -1113,18 +1202,17 @@ export class ReleaseService extends AbstractService {
     );
     const destinations: FileAtRef<DestinationFile>[] = [];
 
-    for (const folderName of folderNames) {
-      const destination = await this.fileAtRef(
-        projectPath,
-        this.pathTo.destinationFile(projectId, folderName),
-        ref,
-        folderName,
-        'destination',
-        (file) => migrateDestinationFile(this.coreVersion, file)
+    for (const folderName of objectIdsOf(folderNames)) {
+      destinations.push(
+        await this.fileAtRef(
+          projectPath,
+          this.pathTo.destinationFile(projectId, folderName),
+          ref,
+          folderName,
+          'destination',
+          (file) => migrateDestinationFile(this.coreVersion, file)
+        )
       );
-      if (destination) {
-        destinations.push(destination);
-      }
     }
 
     return destinations;
@@ -1135,8 +1223,9 @@ export class ReleaseService extends AbstractService {
    * and with the versions it holds a copy of there, which are the files
    * beside `contract.json`.
    *
-   * A folder whose `contract.json` cannot be read there is left out, the way
-   * every other read at a ref leaves out what the ref does not hold.
+   * A folder the ref holds is a Contract the Project keeps there, whatever
+   * its `contract.json` reads like, so one this Core cannot read keeps its
+   * versions beside it.
    */
   private async getContractsAtRef(
     projectId: string,
@@ -1150,7 +1239,7 @@ export class ReleaseService extends AbstractService {
     );
     const contracts: KeptContractAtRef[] = [];
 
-    for (const folderName of folderNames) {
+    for (const folderName of objectIdsOf(folderNames)) {
       const contract = await this.fileAtRef(
         projectPath,
         this.pathTo.contractFile(projectId, folderName),
@@ -1159,9 +1248,6 @@ export class ReleaseService extends AbstractService {
         'contract',
         (file) => migrateContractFile(this.coreVersion, file)
       );
-      if (contract === null) {
-        continue;
-      }
       const fileNames = await this.gitService.listTreeAtCommit(
         projectPath,
         this.pathTo.contract(projectId, folderName),
@@ -1768,8 +1854,10 @@ export class ReleaseService extends AbstractService {
   ): Promise<{
     bump: SemverBump | null;
     entryChanges: EntryChange[];
+    unreadableToRelease: UnreadableProjectObject[];
   }> {
     const entryChanges: EntryChange[] = [];
+    const unreadableToRelease: UnreadableProjectObject[] = [];
     let highestBump: SemverBump | null = null;
 
     for (const collectionId of allCollectionIds) {
@@ -1788,6 +1876,15 @@ export class ReleaseService extends AbstractService {
 
       const currentById = new Map(currentEntries.map((e) => [e.id, e]));
       const releasedById = new Map(releasedEntries.map((e) => [e.id, e]));
+
+      unreadableToRelease.push(
+        ...unreadableBetween(
+          objectTypeSchema.enum.entry,
+          currentEntries,
+          releasedEntries,
+          { collectionId }
+        ).toRelease
+      );
 
       // Deleted entries - MAJOR
       for (const [id] of releasedById) {
@@ -1823,10 +1920,12 @@ export class ReleaseService extends AbstractService {
         // An Entry's only change inside itself is that its Values moved.
         // Where either side's file fails this Core's schema its Values
         // cannot be read, so the whole file answers instead, which counts a
-        // file whose shape alone was rewritten as modified
+        // file whose shape alone was rewritten as modified. Where git hands
+        // a side over no content either, nothing says whether the Values
+        // moved, which counts as modified as well
         const hasChanged =
           current.file === null || released.file === null
-            ? current.content !== released.content
+            ? holdsSameContent(current, released) === false
             : isDeepStrictEqual(current.file.values, released.file.values) ===
               false;
 
@@ -1842,7 +1941,7 @@ export class ReleaseService extends AbstractService {
       }
     }
 
-    return { bump: highestBump, entryChanges };
+    return { bump: highestBump, entryChanges, unreadableToRelease };
   }
 
   /**
@@ -2295,6 +2394,85 @@ function whatIsLeftOf(issues: DestinationIssue[]): string {
 }
 
 /**
+ * The ids among a ref's tree entries that address an object of the Project,
+ * which is every entry that is a UUID.
+ *
+ * Core writes a `.gitkeep` into each folder of a Project, so a tree lists
+ * more than the Project's objects, and a read at a ref leaves out what is
+ * none, the way a read of the working copy does.
+ */
+function objectIdsOf(treeEntries: readonly string[]): string[] {
+  return treeEntries.filter((entry) => uuidSchema.safeParse(entry).success);
+}
+
+/**
+ * Whether the two sides hold the same bytes of an object's file, which is
+ * what a diff compares where it cannot read what moved inside the object.
+ *
+ * False where git cannot hand a side over, because nothing can be compared
+ * then.
+ */
+function holdsSameContent(
+  current: FileAtRef<unknown>,
+  released: FileAtRef<unknown>
+): boolean {
+  return (
+    current.content !== null &&
+    released.content !== null &&
+    current.content === released.content
+  );
+}
+
+/**
+ * Every object of one kind that one of the two sides cannot read, which the
+ * diffs skip, as `changesBetween` collects them.
+ *
+ * `unreadable` names each once, with the newer side's error where both sides
+ * raised one, and leaves out an object the two sides hold the same bytes of,
+ * which moved in nothing. `toRelease` names those of the newer side, which a
+ * Release refuses whatever the released side holds.
+ */
+function unreadableBetween<T>(
+  objectType: ObjectType,
+  current: readonly FileAtRef<T>[],
+  released: readonly FileAtRef<T>[],
+  beside: Pick<UnreadableProjectObject, 'collectionId'> = {}
+): {
+  unreadable: UnreadableProjectObject[];
+  toRelease: UnreadableProjectObject[];
+} {
+  const currentById = new Map(current.map((file) => [file.id, file]));
+  const releasedById = new Map(released.map((file) => [file.id, file]));
+  const unreadable: UnreadableProjectObject[] = [];
+  const toRelease: UnreadableProjectObject[] = [];
+
+  for (const id of new Set([...currentById.keys(), ...releasedById.keys()])) {
+    const currentFile = currentById.get(id);
+    const releasedFile = releasedById.get(id);
+    const read = currentFile?.unreadable ?? releasedFile?.unreadable;
+    if (read === undefined) {
+      continue;
+    }
+    const item = { objectType, ...beside, ...read };
+    if (currentFile?.unreadable !== undefined) {
+      toRelease.push(item);
+    }
+    // The two sides hold the same bytes, so the diff read that nothing
+    // moved inside the object. It makes no major, because no later Release
+    // can repair the file the last one carries
+    if (
+      currentFile === undefined ||
+      releasedFile === undefined ||
+      holdsSameContent(currentFile, releasedFile) === false
+    ) {
+      unreadable.push(item);
+    }
+  }
+
+  return { unreadable, toRelease };
+}
+
+/**
  * A versioned git tag as `baselineVersions` orders it. A preview tags a
  * snapshot of `draft` rather than released content, so a Release is built on
  * the full Release before it and never on a preview.
@@ -2321,12 +2499,15 @@ interface ReleasedSide {
  *
  * The tree lists the file, so the object is there whatever its shape. `file`
  * is null where this Core cannot read it even migrated, and `content` is
- * what git holds, which is what a diff compares where `file` is null.
+ * what git holds, which is what a diff compares where `file` is null, and
+ * null itself where git cannot hand the file over. `unreadable` says why the
+ * read failed and is absent exactly where `file` is there.
  */
 interface FileAtRef<T> {
   id: string;
-  content: string;
+  content: string | null;
   file: T | null;
+  unreadable?: UnreadableObject;
 }
 
 /**

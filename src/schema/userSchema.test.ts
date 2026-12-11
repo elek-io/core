@@ -3,6 +3,7 @@ import { gitSignatureSchema } from './gitSchema.js';
 import {
   cloudUserSchema,
   localUserSchema,
+  setUserSchema,
   userFileSchema,
   userSettingsSchema,
 } from './userSchema.js';
@@ -106,6 +107,34 @@ describe('a User and the machine they use it on', function () {
   it('names the settings on their own, so both kinds carry the same ones', function () {
     expect(Object.keys(userSettingsSchema.shape)).toEqual(['localApi']);
     expect(userSettingsSchema.safeParse(settings).success).toBe(true);
+  });
+});
+
+describe('setting a User against reading the file', function () {
+  const file = { ...identity, userType: 'local', id: null, ...settings };
+
+  it('refuses a key the call does not name, and names it', function () {
+    const parsed = setUserSchema.safeParse({ ...file, langauge: 'de' });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['langauge'],
+      }),
+    ]);
+  });
+
+  it('takes the same User the file holds', function () {
+    expect(setUserSchema.safeParse(file).success).toBe(true);
+  });
+
+  it('reads a file that carries a key this Core does not know', function () {
+    // A file an older or a newer Core wrote still reads, which is what
+    // keeps a data directory usable after a downgrade
+    expect(userFileSchema.safeParse({ ...file, langauge: 'de' }).success).toBe(
+      true
+    );
   });
 });
 

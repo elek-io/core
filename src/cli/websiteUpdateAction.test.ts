@@ -12,6 +12,7 @@ import core, {
 } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createEntry,
@@ -442,8 +443,7 @@ describe('websiteUpdateAction', function () {
     // alone does is add the field definition the refusal named, with the id
     // the Contract carries, which the version in use does not hold
     await cli.collections.update({
-      ...collection,
-      projectId,
+      ...collectionUpdateProps(projectId, collection),
       fieldDefinitions: [...collection.fieldDefinitions, added],
       resolutions: {
         [entry.id]: {

@@ -1,6 +1,5 @@
 import { defineCollection } from 'astro/content/config';
 import { CoreError } from '../util/shared.js';
-import { refuseUnreadable } from '../util/unreadable.js';
 import { toPascalCase } from '../cli/util.js';
 import {
   flattenFieldDefinitions,
@@ -10,6 +9,7 @@ import type { CollectionFile } from '../schema/collectionSchema.js';
 import { mappingIssuesOf } from '../util/destinationCheck.js';
 import { assertElekConfig, type ElekConfig } from './elekConfig.js';
 import { elekAssetsLoader, elekEntriesLoader } from './loaders.js';
+import { readCollectionsOf, selectCollections } from './siteContent.js';
 import { getCore, ensureProjectAvailable } from './core.js';
 import { readSiteContract, type SiteContract } from './siteContract.js';
 
@@ -20,10 +20,9 @@ type ElekCollection = ReturnType<typeof defineCollection>;
  * images, `publicDir` every other file, and `true` takes both defaults.
  *
  * A relative path resolves against the Astro project root. `imageDir` has to
- * stay inside the project for `astro:assets` to process an image, and
- * `publicDir` inside Astro's own `publicDir` for the file to be served. An
- * Asset landing outside either is still saved and stored, with `src` or `href`
- * null and a warning, rather than failing the build.
+ * stay inside the project and outside Astro's own `publicDir`, and
+ * `publicDir` inside Astro's own `publicDir`. A folder Astro cannot use
+ * refuses the build before an Asset is copied, naming the setting.
  */
 export type ElekAssetsOption = true | { imageDir?: string; publicDir?: string };
 
@@ -32,9 +31,9 @@ export interface ElekCollectionsOptions<T extends ElekConfig> {
    * Which Projects contribute their Assets collection, `true` for the
    * default directories or an object to say where the binaries go.
    *
-   * Left out, no Project does. An Assets collection copies every
-   * binary of its Project into the site on each sync, so it is the
-   * expensive one to derive without needing it.
+   * Left out, no Project does. An Assets collection copies the binary of
+   * every Asset the Collections of `collections` reference into the site, so
+   * an alias named here whose Collections are not refuses the build.
    */
   assets?: { [Alias in keyof T['projects'] & string]?: ElekAssetsOption };
   /**
@@ -61,44 +60,6 @@ function optionFor<V>(
     return undefined;
   }
   return Object.entries(option).find(([key]) => key === alias)?.[1];
-}
-
-/**
- * Narrows the Collections to the selection, matching each name against the
- * plural slug and the id, the same two a loader's `collectionIdOrSlug`
- * accepts.
- *
- * A name that matches nothing throws rather than being skipped. The
- * selection exists to leave Collections out, so a silently dropped one
- * is indistinguishable from the feature working.
- */
-function selectCollections(
-  list: readonly CollectionFile[],
-  selection: string[],
-  holder: string
-): CollectionFile[] {
-  const unknown = selection.filter(
-    (name) =>
-      !list.some(
-        (collection) =>
-          collection.slug.plural === name || collection.id === name
-      )
-  );
-  if (unknown.length > 0) {
-    throw CoreError.notFound(
-      `${holder} has no Collection ${unknown
-        .map((name) => `"${name}"`)
-        .join(', ')}. It has ${list
-        .map((collection) => `"${collection.slug.plural}"`)
-        .join(', ')}. Name a Collection by its plural slug or its id.`
-    );
-  }
-
-  return list.filter(
-    (collection) =>
-      selection.includes(collection.slug.plural) ||
-      selection.includes(collection.id)
-  );
 }
 
 /**
@@ -220,8 +181,8 @@ async function assertMappingFills(props: {
  * derives everything and warns. Keys are the alias plus the plural slug in
  * PascalCase (`websitePosts`), Assets `${alias}Assets`. Throws `Conflict` on
  * a key two sources derive, `BadRequest` on a selection or a Mapping that
- * leaves a derived collection unreadable, and `PreconditionFailed` while it
- * cannot read a Destination, or a Collection it derives from a Project.
+ * leaves a derived collection unreadable or names Assets without Collections,
+ * and `PreconditionFailed` while it cannot read a Destination or a Collection.
  *
  * @see ../../docs/usage.md
  */
@@ -313,6 +274,9 @@ export async function elekCollections<const T extends ElekConfig>(
           loader: elekAssetsLoader({
             config: declared,
             project: alias,
+            // The Collections this site reads, so only the Assets their
+            // Entries reference are copied into it
+            collections: selected.map((collection) => collection.id),
             ...(dirs.imageDir ? { imageDir: dirs.imageDir } : {}),
             ...(dirs.publicDir ? { publicDir: dirs.publicDir } : {}),
           }),
@@ -335,27 +299,9 @@ export async function elekCollections<const T extends ElekConfig>(
         'elek.collection.count': keys.length,
         'elek.project.count': Object.keys(declared.projects).length,
       },
-      message: `elekCollections() derived all ${String(keys.length)} collections of ${String(Object.keys(declared.projects).length)} Project(s), because it was called without a selection. That is meant for finding your way around a Project: it reads content this site may never use, and an Assets collection copies every binary of its Project into the site on each sync. Name what the site reads before shipping, for example elekCollections(config, { collections: { ${Object.keys(declared.projects)[0] ?? 'website'}: ['posts'] }, assets: { ${Object.keys(declared.projects)[0] ?? 'website'}: true } }).`,
+      message: `elekCollections() derived all ${String(keys.length)} collections of ${String(Object.keys(declared.projects).length)} Project(s), because it was called without a selection. That is meant for finding your way around a Project: it reads content this site may never use, and an Assets collection copies the binary of every Asset that content references into the site. Name what the site reads before shipping, for example elekCollections(config, { collections: { ${Object.keys(declared.projects)[0] ?? 'website'}: ['posts'] }, assets: { ${Object.keys(declared.projects)[0] ?? 'website'}: true } }).`,
     });
   }
 
   return collections;
-}
-
-/**
- * Every Collection of a Project declared without a Destination, refusing
- * while one cannot be read, because a derived collection would go missing
- * from the site without a word.
- */
-async function readCollectionsOf(
-  core: ReturnType<typeof getCore>,
-  projectId: string,
-  alias: string
-): Promise<CollectionFile[]> {
-  const { list, unreadable } = await core.collections.list({
-    projectId,
-    limit: 0,
-  });
-  refuseUnreadable(unreadable, `Collections of Project "${alias}"`);
-  return list;
 }

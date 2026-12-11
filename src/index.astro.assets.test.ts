@@ -4,8 +4,8 @@ import Os from 'node:os';
 import Path from 'node:path';
 import Fs from 'fs-extra';
 import core, { uuid } from './test/setup.js';
-import { createProject } from './test/util.js';
-import type { Asset, Project } from './index.node.js';
+import { createProject, createRefCollection, titleValue } from './test/util.js';
+import type { Asset, Collection, Entry, Project } from './index.node.js';
 
 /**
  * Own test file on purpose, every sync() spins up a full Astro pipeline in the
@@ -23,8 +23,49 @@ describe('Assets through astro:assets', function () {
   let image: Asset;
   let animation: Asset;
   let document: Asset;
+  let unreferenced: Asset;
+  let collection: Collection;
+  let entry: Entry;
   let root: string;
   let cacheDir: string;
+
+  /** An Asset of a kind the test data holds no file for */
+  async function createFileAsset(name: string, description: string) {
+    const dir = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
+    const path = Path.join(dir, 'handbook.pdf');
+    await Fs.outputFile(path, '%PDF-1.4 not a real pdf\n');
+    const asset = await core.assets.create({
+      projectId: project.id,
+      filePath: path,
+      name,
+      description,
+    });
+    await Fs.remove(dir);
+    return asset;
+  }
+
+  /** What the one Entry references, which is what a build copies */
+  function referencing(assets: Asset[]) {
+    return {
+      ...titleValue(),
+      image: {
+        objectType: 'value' as const,
+        valueType: 'reference' as const,
+        content: {
+          en: assets.map((asset) => ({
+            objectType: 'asset' as const,
+            id: asset.id,
+          })),
+          de: [],
+        },
+      },
+      related: {
+        objectType: 'value' as const,
+        valueType: 'reference' as const,
+        content: { en: [], de: [] },
+      },
+    };
+  }
 
   beforeAll(async function () {
     project = await createProject('Astro Assets Test');
@@ -44,17 +85,24 @@ describe('Assets through astro:assets', function () {
       description: 'An image Asset in a format Astro cannot process',
     });
 
-    // A non-image Asset, which Astro's image pipeline cannot touch
-    const documentDir = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
-    const documentPath = Path.join(documentDir, 'handbook.pdf');
-    await Fs.outputFile(documentPath, '%PDF-1.4 not a real pdf\n');
-    document = await core.assets.create({
+    // A non-image Asset, which is served as it is
+    document = await createFileAsset(
+      'A document',
+      'A non-image Asset, which is served as it is'
+    );
+    // Kept in the Project for another reason, referenced by nothing, which
+    // is what a build may never publish
+    unreferenced = await createFileAsset(
+      'An internal document',
+      'A non-image Asset nothing references'
+    );
+
+    collection = await createRefCollection(project.id);
+    entry = await core.entries.create({
       projectId: project.id,
-      filePath: documentPath,
-      name: 'A document',
-      description: 'A non-image Asset, which is served as it is',
+      collectionId: collection.id,
+      values: referencing([image, animation, document]),
     });
-    await Fs.remove(documentDir);
 
     root = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
     const srcDir = Path.join(root, 'src');
@@ -76,7 +124,12 @@ const config = defineElekConfig({
   },
 });
 
-export const collections = { ...(await elekCollections(config)) };
+export const collections = {
+  ...(await elekCollections(config, {
+    collections: { website: ['${collection.id}'] },
+    assets: { website: true },
+  })),
+};
 `
     );
 
@@ -111,6 +164,18 @@ export const collections = { ...(await elekCollections(config)) };
     return Fs.readFile(
       Path.join(root, '.astro', 'content-assets.mjs'),
       'utf-8'
+    );
+  }
+
+  /** Where a build saves every Asset that is no image */
+  function publicPathOf(asset: Asset): string {
+    return Path.join(
+      root,
+      'public',
+      'elek',
+      'website',
+      'assets',
+      `${asset.id}.${asset.extension}`
     );
   }
 
@@ -170,18 +235,14 @@ export const collections = { ...(await elekCollections(config)) };
       )
     ).toBe(true);
     // Everything else below public/, which is what serves it
-    expect(
-      await Fs.pathExists(
-        Path.join(
-          root,
-          'public',
-          'elek',
-          'website',
-          'assets',
-          `${document.id}.${document.extension}`
-        )
-      )
-    ).toBe(true);
+    expect(await Fs.pathExists(publicPathOf(document))).toBe(true);
+  });
+
+  it('should leave out the Asset the content it reads does not reference', async function () {
+    // A file an editor keeps in the Project for another reason. Everybody
+    // can read what lands below public/, whether a page links it or not
+    expect(await Fs.pathExists(publicPathOf(unreferenced))).toBe(false);
+    expect(await storeContents()).not.toContain(unreferenced.id);
   });
 
   /**
@@ -204,7 +265,7 @@ export const collections = { ...(await elekCollections(config)) };
   /**
    * Runs last as well, and is the only test that changes the Project.
    */
-  it('should save a binary again after its directory was cleaned and forget a deleted Asset', async function () {
+  it('should save a binary again after its directory was cleaned and let go of an Asset the content stopped referencing', async function () {
     // Two things a repeated build has to survive, in one sync because
     // each one costs a full Astro pipeline.
     //
@@ -226,18 +287,19 @@ export const collections = { ...(await elekCollections(config)) };
     await Fs.remove(imagePath);
     expect(await Fs.pathExists(imagePath)).toBe(false);
 
-    // And an Asset deleted in the Desktop app has to leave the store,
-    // otherwise the built site keeps serving it until the cache is
-    // cleared by hand
-    await core.assets.delete({
+    // And an Asset whose last reference an editor removed has to leave the
+    // site, otherwise the built site keeps serving a file nothing links
+    await core.entries.update({
       projectId: project.id,
-      id: document.id,
-      extension: document.extension,
+      collectionId: collection.id,
+      id: entry.id,
+      values: referencing([image, animation]),
     });
 
     await sync({ root, configFile: false, logLevel: 'info', cacheDir });
 
     expect(await Fs.pathExists(imagePath)).toBe(true);
+    expect(await Fs.pathExists(publicPathOf(document))).toBe(false);
     expect(await storeContents()).not.toContain(document.id);
   });
 });

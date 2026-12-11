@@ -107,24 +107,23 @@ async function generateApiClient(
   writer.writeLine(` * Typed client for the elek.io local API.`);
   writer.writeLine(` * `);
   writer.writeLine(
-    ` * Validates baseUrl and apiKey, throwing a ZodError on a bad one, and`
+    ` * Validates its props, throwing a ZodError on a bad baseUrl or apiKey and`
   );
   writer.writeLine(
-    ` * needs the local API already running at baseUrl. Each list() validates`
+    ` * on a key it does not know, and needs the local API already running at`
   );
   writer.writeLine(
-    ` * the response against the Collection's field definitions, so an API`
+    ` * baseUrl. Each list() validates the response against the Collection's`
   );
   writer.writeLine(
-    ` * error response surfaces as a ZodError rather than as its own envelope.`
+    ` * field definitions, so an API error response surfaces as a ZodError`
   );
+  writer.writeLine(` * rather than as its own envelope.`);
   writer.writeLine(` */`);
-  writer.writeLine(
-    `export function apiClient({ baseUrl, apiKey }: ApiClientProps) {`
-  );
+  writer.writeLine(`export function apiClient(props: ApiClientProps) {`);
   writer
     .indent(1)
-    .write(`apiClientSchema.parse({ baseUrl, apiKey });`)
+    .write(`const { baseUrl, apiKey } = apiClientSchema.parse(props);`)
     .newLine();
   writer.blankLine();
   writer.indent(1).write(`return {`).newLine();

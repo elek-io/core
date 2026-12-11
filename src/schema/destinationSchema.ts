@@ -181,7 +181,7 @@ export type Destination = z.infer<typeof destinationSchema>;
  * given. A kind added later only adds a member here.
  */
 export const createDestinationSchema = z.discriminatedUnion('kind', [
-  z.object({
+  z.strictObject({
     projectId: uuidSchema.readonly(),
     kind: z.literal(destinationKindSchema.enum.website),
     name: z.string().trim().min(1).max(128),
@@ -191,7 +191,7 @@ export const createDestinationSchema = z.discriminatedUnion('kind', [
 ]);
 export type CreateDestinationProps = z.infer<typeof createDestinationSchema>;
 
-export const readDestinationSchema = z.object({
+export const readDestinationSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   id: uuidSchema.readonly(),
   /** Reads the Destination as it was at that commit */
@@ -221,14 +221,14 @@ export type UpdateDestinationProps = z.infer<typeof updateDestinationSchema>;
 export const deleteDestinationSchema = destinationScopeSchema.extend({});
 export type DeleteDestinationProps = z.infer<typeof deleteDestinationSchema>;
 
-export const listDestinationsSchema = z.object({
+export const listDestinationsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   limit: z.number().optional(),
   offset: z.number().optional(),
 });
 export type ListDestinationsProps = z.infer<typeof listDestinationsSchema>;
 
-export const countDestinationsSchema = z.object({
+export const countDestinationsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountDestinationsProps = z.infer<typeof countDestinationsSchema>;

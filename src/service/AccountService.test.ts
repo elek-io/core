@@ -945,7 +945,11 @@ describe('what stays on the machine', function () {
     const { core } = createTmpCore({ cloud: { url: cloud.url } });
     await core.user.set(localUser);
 
-    await core.cloud.account.signUp({ ...typed, password: secret });
+    await core.cloud.account.signUp({
+      name: typed.name,
+      email: typed.email,
+      password: secret,
+    });
     await core.cloud.account.signIn({ email: typed.email, password: secret });
     await core.cloud.account.read();
     isRefused = true;

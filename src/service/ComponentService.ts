@@ -4,13 +4,17 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   componentFileSchema,
   countComponentsSchema,
+  createComponentSchema,
   deleteComponentSchema,
   getCreateComponentSchemaFromLanguages,
   getUpdateComponentSchemaFromLanguages,
   listComponentsSchema,
   objectTypeSchema,
   type ReadBySlugComponentProps,
+  readBySlugComponentSchema,
   readComponentSchema,
+  resolveComponentIdSchema,
+  updateComponentSchema,
   serviceTypeSchema,
   type Component,
   type ComponentFile,
@@ -132,7 +136,12 @@ export class ComponentService
   public async resolveComponentId(
     props: ResolveComponentIdProps
   ): Promise<string> {
-    return this.resolveId(props.projectId, props.idOrSlug);
+    const parsed = this.parseOrThrow(
+      'resolveComponentId',
+      resolveComponentIdSchema,
+      props
+    );
+    return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
   /**
@@ -154,7 +163,8 @@ export class ComponentService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createComponentSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -264,14 +274,19 @@ export class ComponentService
   public async readBySlug<T extends Component = Component>(
     props: ReadBySlugComponentProps
   ): Promise<T> {
+    const parsed = this.parseOrThrow(
+      'readBySlug',
+      readBySlugComponentSchema,
+      props
+    );
     const id = await this.resolveComponentId({
-      projectId: props.projectId,
-      idOrSlug: props.slug,
+      projectId: parsed.projectId,
+      idOrSlug: parsed.slug,
     });
     return this.read<T>({
-      projectId: props.projectId,
+      projectId: parsed.projectId,
       id,
-      commitHash: props.commitHash,
+      commitHash: parsed.commitHash,
     });
   }
 
@@ -321,7 +336,8 @@ export class ComponentService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateComponentSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
@@ -344,7 +360,10 @@ export class ComponentService
           validatedProps.id
         );
 
-        const prevComponentFile = await this.read(validatedProps);
+        const prevComponentFile = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
 
         const {
           projectId: _,

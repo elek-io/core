@@ -85,6 +85,7 @@ export const collections = {
     loader: elekAssetsLoader({
       config,
       project: 'website',
+      collections: ['${seed.collectionId}'],
       imageDir: '${assetOutDir}',
     }),
   }),

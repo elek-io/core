@@ -126,9 +126,6 @@ export function elek(props: ElekIntegrationProps): AstroIntegration {
               url: project.remoteUrl,
               ref,
             });
-            if (result.warning) {
-              logger.warn(result.warning);
-            }
             const source =
               result.source === 'remote' ? '' : ` (${result.source})`;
             logger.info(

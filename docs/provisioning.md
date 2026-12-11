@@ -65,7 +65,11 @@ export default defineConfig({
 
 Your `content.config.ts` imports the same config and references each Project by its alias, see [`usage.md`](./usage.md#astro-integration).
 
-On your own machine, where the Project is managed by the Desktop app, the integration detects that and leaves the copy untouched, so `astro dev` keeps reading your live drafts. Without the integration, a build on an empty runner fails with an error pointing here.
+On your own machine, where the Project is managed by the Desktop app, the integration reads that copy as it is for the drafts. The config above asks for the default `release`, which such a copy does not hold, so that build refuses, see [How provisioning behaves](#how-provisioning-behaves).
+
+- `ELEK_IO_CHANNEL=draft` keeps `astro dev` on your live edits, and so does `ref: 'draft'` in the declaration while that variable names no other channel.
+- `preview` refuses such a copy just like `release`.
+- Without the integration, a build on an empty runner fails with an error pointing here.
 
 ## Authentication for private remotes
 
@@ -155,33 +159,40 @@ A Release pushes the published content to the remote, but your pipeline only run
 
 The first run clones the Project into the data directory and writes a marker file. Later runs fetch and hard-reset that copy to the requested ref, so a reachable remote always decides what the copy holds, including a cached copy on a reused runner.
 
-A copy without the marker belongs to another application, for example the Desktop app, and is never touched. Details in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).
+A copy without the marker belongs to another application, for example the Desktop app, which keeps its drafts there. Provisioning reads it as it is for `ref: 'draft'` and refuses every other ref with a `PreconditionFailed` naming both ways out:
+
+- `ELEK_IO_CHANNEL=draft` builds those drafts, and so does `ref: 'draft'` in the config while that variable names no other channel. It overrides every configured ref, so setting the ref alone does not get past the refusal.
+- Another `ELEK_IO_DATA_DIR` gives the build a directory of its own, which provisioning then fills with the ref it was asked for.
+
+The Astro loaders refuse the same copy whenever `ELEK_IO_CHANNEL` names `release` or `preview`, for a Project declared without a `remoteUrl` as well, so one deployment-wide variable cannot quietly publish somebody's drafts. Details in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).
 
 ### Building offline
 
-A pipeline that already has a provisioned copy keeps building when the remote cannot be reached. Two cases:
+These refs build without the network:
 
-- **An exact version pin the copy already holds** skips the remote entirely. Release tags never move, so the pin is satisfied by what is on disk. Nothing is fetched and nothing is logged as a problem.
-- **A failed fetch on any other ref** falls back to the copy in the data directory and logs a loud warning naming the Project, the requested ref, the failure and the version the copy actually holds. The build continues on content that may be outdated.
+- An exact version pin a provisioned copy already holds: tags never move, so the remote is skipped entirely. Nothing is fetched and nothing is logged as a problem.
+- `draft` of a copy another application manages, such as the Desktop app's, which is read as it is and never fetched at all.
 
-Three failures deliberately stay hard, because building anyway would hide something you need to act on:
+Every other ref is fetched, and a fetch that fails refuses the build with a `PreconditionFailed` naming the Project, the requested ref and the git failure as its `cause`. The copy in the data directory holds what the last reachable remote decided, which is not what the ref names any more. What the refusal names as the way out depends on the ref:
 
-- **No copy yet.** There is nothing to fall back to, so a first provision needs the network.
-- **An authentication failure.** A rejected or expired token is a configuration error. Silently building stale content behind a warning would mask it until the token is long dead.
-- **An exact version pin the copy does not hold.** A pin promises reproducibility, and a warned-but-wrong version breaks that promise.
+- `release`, `preview` or a version: re-run the build once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network at all.
+- `draft` of a provisioned copy: re-run the build once the remote answers. Provisioning fetches the drafts on every run, so there is no offline way to build them and the refusal names none.
+
+The other failures of a provision run stay hard for the same reason:
+
+- **No copy yet.** A first provision needs the network.
+- **An authentication failure.** A rejected or expired token is a configuration error, which naming the network would mask.
+- **A failure after the fetch.** The copy may be half updated, so a failed checkout or LFS step stops with its own error.
 
 Everything the remote answers stays a hard failure too. "No Release has been published yet", an unknown version, a remote holding a different Project and `VersionSkew` are answers from a reachable remote, not outages.
 
-Programmatically, `provision()` returns `{ project, source, warning }`. The `source` states where the content came from:
+Programmatically, `provision()` returns `{ project, source }`. The `source` states where the content came from:
 
-| `source` | Meaning |
-| --- | --- |
-| `remote` | Fetched from the remote |
-| `local-pin` | An exact version pin the copy already held |
-| `local-fallback` | The remote could not be reached, the copy on disk was used |
-| `local-managed` | A copy another application owns, left untouched |
-
-`warning` carries the fallback text, and is non-null exactly when the source is `local-fallback`.
+| `source`        | Meaning                                                    |
+| --------------- | ---------------------------------------------------------- |
+| `remote`        | Fetched from the remote                                    |
+| `local-pin`     | An exact version pin the copy already held                 |
+| `local-managed` | A copy another application owns, read as it is for `draft` |
 
 Because every provision run overwrites the copy, a provisioned copy is read-only for everyone. Any attempt to edit it, also through the Desktop app, throws a `CoreError` of type `PreconditionFailed` instead of losing the edits to the next build.
 
@@ -194,7 +205,9 @@ Applications can recognize a provisioned copy through the `isProvisioned` field 
 - **`Unauthorized`**: the remote requires authentication or rejected the token. Check `ELEK_IO_REMOTE_ACCESS_TOKEN`, and whether your git host expects a specific `ELEK_IO_REMOTE_ACCESS_TOKEN_USER`. For an SSH remote, check the SSH key setup instead, the error message says which of the two applies.
 - **"No Release with version ..."**: the pinned version does not exist on the remote. The error lists the available versions.
 - **`VersionSkew`**: the content was written by a newer Core than the pipeline uses. Update the `@elek-io/core` dependency to at least the version named in the error.
-- **"Could not reach the remote ... building with the copy already in the data directory"**: the fetch failed and the build continued on the cached copy, see [Building offline](#building-offline). The warning names the git failure. The published content did not reach that build, so re-run it once the remote is reachable again.
+- **"Could not reach the remote ... so nothing was built"**: the fetch failed, see [Building offline](#building-offline). The `cause` names the git failure. Re-run the build once the remote is reachable again, or, for a ref other than `draft`, pin the exact version the copy already holds.
+- **"managed by another application"**: the data directory holds a working copy, which keeps drafts rather than the ref that was asked for, see [How provisioning behaves](#how-provisioning-behaves). Build the drafts, or give the build a data directory of its own.
+- **"ELEK_IO_CHANNEL asks for ..."**: the same copy reached an Astro loader while the variable named `release` or `preview`. Unset it for local development, or give that build a data directory of its own, which `elek provision` or `elek()` fills with the channel. A `remoteUrl` on its own does not help here, because provisioning refuses the same copy before any loader runs.
 - **Project not found, pointing at `elek()`**: the Astro loaders ran without the Project being present. Add the integration, or make sure `ELEK_IO_DATA_DIR` points at the directory that holds it.
 
 ## See also

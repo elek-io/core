@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { uuidSchema } from './baseSchema.js';
+import { objectTypeSchema, uuidSchema, versionSchema } from './baseSchema.js';
 
 export const serviceTypeSchema = z.enum([
   'Git',
@@ -87,6 +87,23 @@ export const unreadableObjectSchema = z.object({
 export type UnreadableObject = z.infer<typeof unreadableObjectSchema>;
 
 /**
+ * An object of a Project a call could not read, with the kind of object it
+ * is. A synchronization names every file it would integrate this way, and a
+ * Release every object it could not compare with the last Release.
+ *
+ * `collectionId` is there for an Entry and `version` for the copy of a
+ * Contract version, because neither is addressed by its id alone.
+ */
+export const unreadableProjectObjectSchema = unreadableObjectSchema.extend({
+  objectType: objectTypeSchema,
+  collectionId: uuidSchema.optional(),
+  version: versionSchema.optional(),
+});
+export type UnreadableProjectObject = z.infer<
+  typeof unreadableProjectObjectSchema
+>;
+
+/**
  * One page of a list, with what it could not read beside it. `unreadable`
  * is empty when every object read.
  */
@@ -159,7 +176,7 @@ export interface CrudServiceWithListCount<T> extends CrudService<T> {
   count: (...props: never[]) => Promise<number>;
 }
 
-const listSchema = z.object({
+const listSchema = z.strictObject({
   projectId: uuidSchema,
   limit: z.number().optional(),
   offset: z.number().optional(),
@@ -184,7 +201,7 @@ export const listProjectsSchema = listSchema.omit({
 });
 export type ListProjectsProps = z.infer<typeof listProjectsSchema>;
 
-export const listGitTagsSchema = z.object({
+export const listGitTagsSchema = z.strictObject({
   path: z.string(),
 });
 export type ListGitTagsProps = z.infer<typeof listGitTagsSchema>;
