@@ -88,11 +88,11 @@ Each map lives in memory, per Core instance, and is built by listing the Project
 
 How a write that claims a slug is answered, for a Collection, a Component and an Asset alike:
 
-- While an object of that kind does not read, the write throws `PreconditionFailed` with the reason `unreadable_objects`, naming each one by id, because Core cannot keep free a slug it cannot read. Repair or remove the file and call again, no restart needed.
+- While an object of that kind does not read, the write throws `PreconditionFailed` with the reason `unreadable_objects`, naming each one by id, because Core cannot keep free a slug it cannot read. Repair that object, or delete it through Core, and call again. Core needs no restart for either.
 - An object of one kind never refuses a write of another, because a slug is unique per kind and each kind has its own map.
 - A write that keeps an object under its own slug claims none, so it goes through while the repair waits. So does every read, list and delete.
 - A slug another object of that kind holds throws `Conflict` naming every holder by id, with those ids on the `cause`. Neither message carries the slug, which is made from a name a User typed.
-- A claim reads the map it has, so a running Core sees an object another writer added at its next rebuild of that map rather than at the next claim. `core.projects.synchronize()` refuses a merged tree holding two objects under one slug.
+- A claim reads the map it has rather than listing the Project again, so a running Core sees an object another writer added at the next rebuild of that map. `core.projects.synchronize()` refuses a merged tree holding two objects under one slug.
 
 Nothing on disk backs a map:
 

@@ -496,6 +496,43 @@ describe('CollectionService - a Collection that does not read', function () {
     }
   });
 
+  it('frees the slug of a Collection that does not read when it is deleted', async function () {
+    const unreadable = await collectionNamed(core, {
+      singular: 'gone',
+      plural: 'gones',
+    });
+    const filePath = core.util.pathTo.collectionFile(project.id, unreadable.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      await expectCoreError(
+        collectionNamed(reader, { singular: 'gone', plural: 'gones' }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      // Deleting it is the way through besides the repair, and it takes the
+      // slug nobody could read with it
+      await reader.collections.delete({
+        projectId: project.id,
+        id: unreadable.id,
+      });
+
+      await expect(
+        collectionNamed(reader, { singular: 'gone', plural: 'gones' })
+      ).resolves.toMatchObject({ slug: { plural: 'gones' } });
+    } finally {
+      await reader.dispose();
+    }
+  });
+
   it('names every Collection that holds a slug two of them share', async function () {
     const first = await collectionNamed(core, {
       singular: 'shared',
