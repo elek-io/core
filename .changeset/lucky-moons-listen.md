@@ -16,7 +16,7 @@ const refused = await core.collections
 - An object of one kind never refuses a write of the other kind, because a slug is unique per kind and each kind has a map of its own.
 - Once the file reads again the next claim goes through, without restarting Core. Deleting the object through Core frees its slug the same way.
 
-**A taken slug names every object that holds it.** `Conflict` names every Collection, Component or Asset that holds the slug, by id, with those ids on the `cause`. For a Collection and a Component it named the first holder only and carried no `cause`. More than one holder comes from a writer outside Core, such as a merge. No message carries the slug, which is made from a name a User typed.
+**A taken slug names every object that holds it.** A slug claim through `create()`, or through an `update()` that changes the slug, throws `Conflict` naming every Collection, Component or Asset that holds the slug, by id, with those ids on the `cause`. For a Collection and a Component it named the first holder only and carried no `cause`. More than one holder comes from a writer outside Core, such as a merge. Neither refusal carries the slug, which is made from a name a User typed.
 
 **A create from a theme refuses the same way, before it writes anything.** `core.destinations.createCollection()` claims a Collection slug, and the slug of every Component the theme's fields need it to write, so one refusal names the Collections of the Project that do not read and, where it writes a Component, the Components too. `core.destinations.createFieldDefinition()` claims only the slug of a Component it writes, so it names the Components.
 
