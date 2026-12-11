@@ -37,7 +37,7 @@ Nothing mechanical ties the two versions, because the renderer asks jsDelivr for
 
 ## The renderer decides which hono Core carries
 
-`@scalar/hono-api-reference` declares a `hono` peer range, and Core's `hono` pin has to stay inside it. Above the range `pnpm install` reports an unmet peer, and an `npm install` of the published tarball resolves two physical hono copies: the newest one the range allows, hoisted for the renderer, and Core's own, nested under `@elek-io/core`.
+`@scalar/hono-api-reference` declares a `hono` peer range, and Core's `hono` pin has to stay inside it. A pin above the range makes `pnpm install` report an unmet peer, and it makes `npm install` of Core's own tarball resolve two physical hono copies: the newest one the range allows, hoisted for the renderer, and Core's own, nested under `@elek-io/core`.
 
 The pinned renderer takes `^4.12.5`, so `hono` stays on the newest 4.x. A hono major waits for the renderer release that widens that range, and a dependency round takes the two together.
 
