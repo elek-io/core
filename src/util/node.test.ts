@@ -22,6 +22,7 @@ import {
   resolveContentRef,
   resolveDataDir,
   resolveLogLevel,
+  resolveReadOnly,
   resolveRemoteAccessToken,
 } from './node.js';
 import { CoreError, uuid } from './shared.js';
@@ -207,6 +208,69 @@ describe('resolveDataDir', () => {
     );
 
     expect(resolveDataDir(dataDir + Path.sep)).toBe(dataDir);
+  });
+});
+
+describe('resolveReadOnly', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('leaves read-only mode off when nothing is configured', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', undefined);
+
+    expect(resolveReadOnly()).toBe(false);
+  });
+
+  it('turns read-only mode on for true and leaves it off for false', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'true');
+    expect(resolveReadOnly()).toBe(true);
+
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'false');
+    expect(resolveReadOnly()).toBe(false);
+  });
+
+  it('prefers the given value over the environment variable', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'true');
+    expect(resolveReadOnly(false)).toBe(false);
+
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'false');
+    expect(resolveReadOnly(true)).toBe(true);
+  });
+
+  it('treats an empty or whitespace-only environment variable as unset', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', '');
+    expect(resolveReadOnly()).toBe(false);
+
+    vi.stubEnv('ELEK_IO_READ_ONLY', '   ');
+    expect(resolveReadOnly()).toBe(false);
+  });
+
+  it('throws a CoreError naming both values for one it does not know', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', 'yes');
+
+    expect(() => resolveReadOnly()).toThrow(CoreError);
+    expect(() => resolveReadOnly()).toThrow(
+      'ELEK_IO_READ_ONLY must be "true" or "false", got "yes"'
+    );
+  });
+
+  it('refuses the spellings zod would otherwise read as a boolean', () => {
+    // zod's own stringbool takes all of these, which is what made a typo
+    // leave Core writable
+    for (const value of ['TRUE', 'True', 'FALSE', '1', '0', 'yes', 'no']) {
+      vi.stubEnv('ELEK_IO_READ_ONLY', value);
+
+      expect(() => resolveReadOnly()).toThrow(
+        `ELEK_IO_READ_ONLY must be "true" or "false", got "${value}"`
+      );
+    }
+  });
+
+  it('reads the value with its surrounding whitespace removed', () => {
+    vi.stubEnv('ELEK_IO_READ_ONLY', '  true  ');
+
+    expect(resolveReadOnly()).toBe(true);
   });
 });
 
@@ -529,6 +593,26 @@ describe('resolveCloudGitUrl', () => {
       'https://*.git.elek.io'
     );
     expect(resolveCloudGitUrl(undefined, 'http://127.0.0.1:1')).toBeNull();
+  });
+
+  it('answers null for a Cloud URL that is empty or whitespace-only', () => {
+    // What the constructor passes for a Cloud URL it refused, which leaves
+    // no zone to derive a pattern from
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', undefined);
+
+    expect(resolveCloudGitUrl(undefined, '')).toBeNull();
+    expect(resolveCloudGitUrl(undefined, '  ')).toBeNull();
+  });
+
+  it('reads a set pattern even when the Cloud URL is empty', () => {
+    vi.stubEnv('ELEK_IO_CLOUD_GIT_URL', 'git.elek.io');
+
+    expect(() => resolveCloudGitUrl(undefined, '')).toThrowError(
+      'ELEK_IO_CLOUD_GIT_URL must be an http or https URL, got "git.elek.io"'
+    );
+    expect(resolveCloudGitUrl('http://localhost:3300', '')).toBe(
+      'http://localhost:3300'
+    );
   });
 
   it('takes ELEK_IO_CLOUD_GIT_URL as written over the derived pattern', () => {

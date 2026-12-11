@@ -62,18 +62,21 @@ The resolved options are exposed on `core.options`, and the running Core version
   - It must be a semantic version. A value that is not one throws a `CoreError` rather than writing something the log file's own read contract would reject. See [log files](#log-files) for what a record carries.
 - **`cache`** decides whether Core keeps what it reads from a Project's files in memory between calls: parsed JSON files and the index that resolves Collection and Component slugs. It defaults to `true`, and everything kept is dropped whenever git changes a Project's working tree.
   - Set it to `false` when another application writes the same files while this Core runs. The Astro loaders do that for you during `astro dev`.
-- **`isReadOnly`** puts Core into read-only mode, meant for environments that only consume content, such as CI builds. It takes precedence over the `ELEK_IO_READ_ONLY` environment variable, which counts as true only when set to `true`.
+- **`isReadOnly`** puts Core into read-only mode, meant for environments that only consume content, such as CI builds. It takes precedence over the `ELEK_IO_READ_ONLY` environment variable, which takes `true` and `false`.
   - Every operation that would mutate a Project or its remote (create, update, delete, synchronize, setting a remote, releasing, upgrading) throws a `CoreError` of type `PreconditionFailed`.
+  - A value that is neither of the two throws a `CoreError`, so a typo says so instead of leaving Core writing where it was meant to only read.
 
 ### Environment variables
 
-Core reads its environment variables once at construction, never at import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
+Core reads an environment variable when it needs it, never at module import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
+
+The constructor reads every variable once, except `ELEK_IO_CHANNEL`, which Core reads each time it resolves the ref of a Project. An unusable value throws a `CoreError` of type `BadRequest` where Core reads it, and the constructor names every unusable value it read in one message.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `ELEK_IO_DATA_DIR` | The directory Core reads and writes data in | `~/elek.io` |
 | `ELEK_IO_LOG_LEVEL` | The lowest level Core logs | `info` |
-| `ELEK_IO_READ_ONLY` | Set to `true` to put Core into read-only mode | unset |
+| `ELEK_IO_READ_ONLY` | `true` puts Core into read-only mode, `false` leaves it off | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN` | Token git presents to a private remote | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN_USER` | The username presented alongside `ELEK_IO_REMOTE_ACCESS_TOKEN` | `x-access-token` |
 | `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs. While it names `release` or `preview`, a loader refuses a copy another application manages | unset |

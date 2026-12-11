@@ -33,7 +33,7 @@ Three fields say what happened, and each is read differently:
 
 | Field | Holds | What to do with it |
 | --- | --- | --- |
-| `message` | one sentence for a person, never text Core did not author | show it, and write it into a log file |
+| `message` | what happened, for a person. It can run over several lines, such as a first line with one line per problem below it. Never text Core did not author | show it, and write it into a log file |
 | `reason` | one value of `CoreErrorReason` where Core has one for what it refused, absent otherwise | branch on it, and pass it anywhere |
 | `cause` | whatever was originally thrown, which is where the text the message leaves out lives | read it while debugging, and keep it out of what you pass on |
 
