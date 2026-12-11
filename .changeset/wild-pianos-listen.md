@@ -36,6 +36,6 @@ Until the key is there the Asset is one Core cannot read: `assets.list()` answer
 
 **A write that claims a slug is refused meanwhile**, with `PreconditionFailed` and the reason `unreadable_objects`, naming each Asset that does not read. That is `assets.create()` and an `assets.update()` that changes the slug, because Core cannot keep a slug free that it cannot read. An `update()` that keeps the Asset under its own slug still goes through, so the Project stays editable while the repair waits.
 
-Make the edit while no app has the Project open, because a running Core keeps what it read, and commit it. A read at a `commitHash` an older Core wrote keeps failing afterward, because the Project's history still holds the file without the key.
+A running Core sees the repaired file at once, because it keeps no content of a file that did not read. Commit the edit, through `core.git` for one, because a sync refuses uncommitted changes. A read at a `commitHash` an older Core wrote keeps failing afterward, because the Project's history still holds the file without the key.
 
 See `docs/asset-management.md`.

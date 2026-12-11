@@ -145,6 +145,7 @@ export class CollectionService
    * read, and `Conflict` naming every Collection holding the plural slug.
    *
    * @see ../../contributing/error-handling-internals.md
+   * @see ../../docs/usage.md
    */
   public async create<T extends Collection = Collection>(
     props: CreateCollectionProps
