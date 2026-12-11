@@ -52,7 +52,7 @@ A build that will not say which Project it read is worse at its job, and none of
 The same surface is why the Assets loader may name each file it made public by its address on the site:
 
 - An address below the public directory is public by construction, so naming it in the developer's own build output tells them nothing the site does not already tell the world.
-- It never reaches a log file, and nothing in it is a name a User typed. An Asset's file is named by its id.
+- It never reaches a log file. An Asset's file is named by its slug, which a User typed, and the site already shows that slug to the world in the address.
 
 `ELEK_IO_LOG_LEVEL` configures `core.logger`, so it reaches none of those lines. [`usage.md`](../docs/usage.md#astro-integration) states that to a consumer and [`astro-entry.md`](./astro-entry.md) holds why they stay on Astro's logger, so moving one of them is a documentation change as much as a code change.
 

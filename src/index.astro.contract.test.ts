@@ -92,7 +92,10 @@ describe('a site built on its Contract through astro sync', function () {
   const destroy: Array<() => Promise<void>> = [];
 
   /** A non-image Asset, the kind a build publishes as it is */
-  async function createDocument(description: string): Promise<Asset> {
+  async function createDocument(
+    slug: string,
+    description: string
+  ): Promise<Asset> {
     const dir = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
     const path = Path.join(dir, 'brochure.pdf');
     await Fs.outputFile(path, '%PDF-1.4 not a real pdf\n');
@@ -100,6 +103,7 @@ describe('a site built on its Contract through astro sync', function () {
       projectId: siteProjectId,
       filePath: path,
       name: 'A document',
+      slug,
       description,
     });
     await Fs.remove(dir);
@@ -141,9 +145,15 @@ describe('a site built on its Contract through astro sync', function () {
       'articles',
       [siteHeadline, siteStandfirst, siteStatus, sitePhoto, siteInternal]
     );
-    taken = await createDocument('A brochure the website shows');
-    dropped = await createDocument('A price list the website does not show');
-    unmapped = await createDocument('A file only an unmapped field points at');
+    taken = await createDocument('a-brochure', 'A brochure the website shows');
+    dropped = await createDocument(
+      'a-price-list',
+      'A price list the website does not show'
+    );
+    unmapped = await createDocument(
+      'an-unmapped-file',
+      'A file only an unmapped field points at'
+    );
     await core.entries.create({
       projectId: siteProjectId,
       collectionId: siteArticles.id,
@@ -328,7 +338,7 @@ export const collections = {
         'elek',
         'website',
         'assets',
-        `${asset.id}.${asset.extension}`
+        `${asset.slug}.${asset.extension}`
       );
     expect(await Fs.pathExists(publicPathOf(taken))).toBe(true);
     // The Entry pointing at it is one the website's conditions leave out,

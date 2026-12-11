@@ -138,6 +138,7 @@ const { list, unreadable } = await this.collectResults(ids, (id) =>
 - **Nothing unreadable is dropped.** Dropping one with a warning let a site's build, an export and the Release check go on without an object the Project holds, so the person never learned it was missing.
 - **Answering is the default, refusing is the caller's.** Desktop and the local API show a broken object beside the ones that read, so the list itself never throws.
 - **A caller that would ship or check content without it refuses.** A site's build, `elek export`, both generators, `elek website:update`, keeping a Contract, the Release check and the content a Release would carry call `refuseUnreadable()` from `src/util/unreadable.ts`, which throws `PreconditionFailed` with the reason `unreadable_objects`.
+- **A write that claims a slug refuses the same way.** A write that claims a Collection, Component or Asset slug and a create from a theme call `refuseUnreadable()` as well.
 - **The log carries ids and error types only.** An item's `message` is the error's own, and a validation message can hold the Value it rejected, see [`logging.md`](./logging.md).
 
 ### API error handling
@@ -156,6 +157,8 @@ return c.json(data, 200);
 ### The slug index has no failure path
 
 `AbstractSlugIndexedEntityService` keeps its UUID-to-slug map in memory and writes nothing, so a mutation cannot fail on it. It used to mirror the map into `slug.index.json` and swallow a failed write, which was correct handling of a write that bought nothing, because nothing ever read the file back.
+
+The rebuild still answers rather than fails, through `collectResults`, so a file it cannot read holds up no lookup and no list. What `assertSlugIsFree` throws is the check's own decision on that answer, not a failure of the index: the map cannot carry the slug of a file nobody can read, so a write that would claim one is refused instead.
 
 See [`../docs/storage-layout.md`](../docs/storage-layout.md) for why reading it back is not a free optimisation.
 

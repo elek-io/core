@@ -137,6 +137,7 @@ describe('Provisioned copy', function () {
         projectId: seed.projectId,
         filePath: Path.resolve('src/test/data/150x150.png'),
         name: 'Provisioned',
+        slug: 'provisioned',
         description: 'Should never be created',
       })
     );

@@ -398,6 +398,7 @@ export async function seedRemoteWithRelease() {
     collectionId: collection.id,
     entryId: entry.id,
     assetId: asset.id,
+    assetSlug: asset.slug,
     assetExtension: asset.extension,
     previewVersion: preview.version,
     releaseVersion: release.version,
@@ -460,6 +461,7 @@ export function assetUpdateProps(
     projectId,
     id: asset.id,
     name: asset.name,
+    slug: asset.slug,
     description: asset.description,
   };
 }
@@ -528,11 +530,18 @@ export async function createComponent(projectId: string) {
   return component;
 }
 
-export async function createAsset(projectId: string) {
+/**
+ * Creates a new Asset for testing
+ *
+ * Without a `slug` it takes a unique one, so two calls in one Project do not
+ * meet the refusal of a slug another Asset holds. Pass one to drive it.
+ */
+export async function createAsset(projectId: string, slug?: string) {
   const asset = await core.assets.create({
     projectId,
     filePath: Path.resolve('src/test/data/150x150.png'),
     name: 'elek.io',
+    slug: slug ?? `asset-${uuid()}`,
     description: 'A 150x150 image of the text "elek.ioo"',
   });
 

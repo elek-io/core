@@ -204,13 +204,13 @@ interface WatchedSources {
 
 /**
  * Astro content loader for elek.io Assets, which copies the binary of every
- * Asset the content this site reads references into the Astro project: an
- * image below `imageDir` so `astro:assets` processes it, every other file
- * below `publicDir` so Astro serves it. An Asset nothing it reads references
- * is neither copied nor stored, and a file an earlier build copied and this
- * one does not is removed. Refuses an `imageDir` or `publicDir` Astro cannot
- * use before copying anything, and a reference to an Asset the Project does
- * not hold.
+ * Asset the content this site reads references into the Astro project as
+ * `<slug>.<extension>`: an image below `imageDir` so `astro:assets` processes
+ * it, every other file below `publicDir` so Astro serves it. An Asset nothing
+ * it reads references is neither copied nor stored, and a file an earlier
+ * build copied and this one does not is removed. Refuses an `imageDir` or
+ * `publicDir` Astro cannot use before copying anything, and a reference to an
+ * Asset the Project does not hold.
  *
  * @see ../../docs/usage.md
  */
@@ -375,7 +375,9 @@ export function elekAssetsLoader<const T extends ElekConfig>(
     const addresses: string[] = [];
     for (const asset of copied) {
       const isImage = hasImageExtension(asset.extension);
-      const fileName = `${asset.id}.${asset.extension}`;
+      // Named by its slug, which is what the editor chose to see in the
+      // site's URL, rather than by the id the Project stores it under
+      const fileName = `${asset.slug}.${asset.extension}`;
       names[isImage ? 'images' : 'files'].push(fileName);
       const absoluteAssetFilePath = Path.join(
         isImage ? imageDir : publicDir,

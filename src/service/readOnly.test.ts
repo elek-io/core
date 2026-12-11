@@ -155,6 +155,7 @@ describe('Read-only mode', function () {
         projectId: project.id,
         filePath: Path.resolve('src/test/data/150x150.png'),
         name: 'Read-only',
+        slug: 'read-only',
         description: 'Should never be created',
       })
     );

@@ -1011,14 +1011,14 @@ export class DestinationService
   }
 
   /**
-   * Creates the Collection one Collection of the Contract needs from the
-   * theme, with the Components it needs, fills the Mapping with it and
-   * commits. Every id is the Project's own.
+   * Creates and commits the Collection one Collection of the Contract needs
+   * from the theme, the Components it needs and the Mapping filled with it.
    *
    * Throws `Conflict` for a Collection of the Project under that slug, a
    * Component under one of the theme's and a Collection of the Contract
    * something already fills, and `PreconditionFailed` for a Collection its
-   * fields point at that nothing fills. Nothing is written then.
+   * fields point at that nothing fills, or a Collection or Component of the
+   * Project that does not read. Nothing is written then.
    *
    * @see ../../docs/destinations.md
    */
@@ -1074,6 +1074,34 @@ export class DestinationService
           contract,
           fieldDefinitions: contractCollection.fieldDefinitions,
         });
+        // The create claims a Collection slug, and a Component slug for
+        // every Component of the plan, so a Collection or Component of the
+        // Project that does not read holds one it cannot be kept off. One
+        // refusal names them all, before the first write
+        const unreadable = [
+          ...(
+            await this.collectionService.list({
+              projectId: validatedProps.projectId,
+              limit: 0,
+            })
+          ).unreadable,
+        ];
+        const kinds = ['Collections'];
+        if (plan.toCreate.length > 0) {
+          unreadable.push(
+            ...(
+              await this.componentService.list({
+                projectId: validatedProps.projectId,
+                limit: 0,
+              })
+            ).unreadable
+          );
+          kinds.push('Components');
+        }
+        refuseUnreadable(
+          unreadable,
+          `${kinds.join(' and ')} of Project "${validatedProps.projectId}"`
+        );
         // A field pointing at the Collection being created is filled by it
         // the moment it exists, which is the one reference nothing fills
         // beforehand. Everything else is refused here, before a Component
@@ -1187,14 +1215,14 @@ export class DestinationService
   }
 
   /**
-   * Adds the field definition one field of the Contract needs to the
-   * Collection of the Project filling it, fills the Mapping with it and
-   * commits. Its id is the Project's own and its slug the theme's.
+   * Adds and commits the field definition one field of the Contract needs
+   * to the Collection of the Project filling it, and fills the Mapping.
    *
    * Throws `PreconditionFailed` while nothing fills that Collection of the
-   * Contract, `Conflict` for a field something already fills or a field
-   * definition under that slug, and whatever a field definition change
-   * throws until `resolutions` carries the Value of a required field.
+   * Contract, or while a Component it creates does not read, `Conflict` for
+   * a field something already fills or a field definition under that slug,
+   * and whatever a field definition change throws until `resolutions`
+   * carries the Value of a required field.
    *
    * @see ../../docs/destinations.md
    */

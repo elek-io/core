@@ -255,6 +255,7 @@ const asset = await core.assets.create({
   projectId: project.id,
   filePath: Path.resolve('./logo.png'),
   name: 'Logo',
+  slug: 'logo',
   description: 'The company logo',
 });
 ```
@@ -898,6 +899,8 @@ So a build copies no Asset an editor keeps in the Project for another reason, an
 - **Every file below the public directory can be downloaded and indexed by a search engine**, whether a page links it or not. So a build lists each file it made public by its address on the site, as `[elek-assets]` lines of the build output. An image is not among them: it reaches the output only where a page imports it.
 
 #### Where the binaries are saved
+
+Each file is saved as `<slug>.<extension>`, so an Asset's slug is what the URL of a served file carries, and a changed slug moves that URL at the next build.
 
 The two kinds are saved in different places, because that is what makes each work. Images go to `src/elek/<alias>/images`, below `src/` where Astro can process them. Everything else goes to `public/elek/<alias>/assets`, because only the public directory is served. Override either per Project:
 

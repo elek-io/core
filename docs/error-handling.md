@@ -112,7 +112,7 @@ await core.collections.update({
 
 `core.logger` refuses an unknown key too, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know. Its `meta` stays free, so an attribute name is no key of the call.
 
-Reading a file is not a call, so a Project an older Core wrote still reads and still upgrades. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
+Reading a file is not a call, so the refusal of an unknown key never stops a Project an older Core wrote from reading or upgrading. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
 
 ## Consumer patterns
 

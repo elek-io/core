@@ -350,7 +350,7 @@ describe('CLI', function () {
 
   it('should copy asset binary files in the separate export', async function () {
     expect(
-      await fs.exists(out(`project-${project1.id}/assets/${asset.id}.png`))
+      await fs.exists(out(`project-${project1.id}/assets/${asset.slug}.png`))
     ).toBe(true);
   });
 

@@ -9,6 +9,7 @@ import core, {
 } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
+  createAsset,
   createCollection,
   createComponent,
   createLocalRemoteRepository,
@@ -143,6 +144,28 @@ describe('A sync keeps every rule one write keeps', function () {
       type: 'Conflict',
       cause: [{ objectType: 'component', ids: [ours, theirs].toSorted() }],
     });
+  });
+
+  it('refuses a sync that would leave two Assets under one slug, naming both', async function () {
+    const project = await setupClient();
+    let theirs = '';
+    await pushFromOtherClient(project.id, async (copyId) => {
+      theirs = (await createAsset(copyId, 'one-slug-only')).id;
+    });
+    const ours = (await createAsset(project.id, 'one-slug-only')).id;
+
+    const error = await errorOf(core.projects.synchronize({ id: project.id }));
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [{ objectType: 'asset', ids: [ours, theirs].toSorted() }],
+    });
+    expect(error instanceof CoreError && error.message).toContain(ours);
+    expect(error instanceof CoreError && error.message).toContain(theirs);
+    // The slug is made from what a User typed, so only the ids are named
+    expect(error instanceof CoreError && error.message).not.toContain(
+      'one-slug-only'
+    );
   });
 
   it('refuses a sync that would leave two websites under one name, naming both', async function () {

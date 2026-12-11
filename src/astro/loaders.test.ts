@@ -566,6 +566,7 @@ describe('the Assets loader', function () {
       projectId,
       filePath: path,
       name: 'A document',
+      slug: 'a-document',
       description: 'A non-image Asset, which is served as it is',
     });
   }
@@ -610,21 +611,24 @@ describe('the Assets loader', function () {
   }
 
   /** Where a build saves an image Asset by default */
-  function imagePathOf(root: string, asset: { id: string; extension: string }) {
+  function imagePathOf(
+    root: string,
+    asset: { slug: string; extension: string }
+  ) {
     return Path.join(
       root,
       'src',
       'elek',
       'website',
       'images',
-      `${asset.id}.${asset.extension}`
+      `${asset.slug}.${asset.extension}`
     );
   }
 
   /** Where a build saves every other Asset by default */
   function publicPathOf(
     root: string,
-    asset: { id: string; extension: string }
+    asset: { slug: string; extension: string }
   ) {
     return Path.join(
       root,
@@ -632,7 +636,7 @@ describe('the Assets loader', function () {
       'elek',
       'website',
       'assets',
-      `${asset.id}.${asset.extension}`
+      `${asset.slug}.${asset.extension}`
     );
   }
 
@@ -867,7 +871,7 @@ describe('the Assets loader', function () {
     const listed = lines.filter((line) => line.message.includes('are public'));
     expect(listed.map((line) => line.level)).toEqual(['info']);
     expect(listed[0]?.message).toContain(
-      `/elek/website/assets/${document.id}.${document.extension}`
+      `/elek/website/assets/${document.slug}.${document.extension}`
     );
     // An image reaches the output only where a page imports it, so it is
     // not among the files anybody can download
@@ -976,7 +980,7 @@ describe('the Assets loader', function () {
           root,
           'public',
           'downloads',
-          `${document.id}.${document.extension}`
+          `${document.slug}.${document.extension}`
         )
       )
     ).toBe(true);
@@ -1117,7 +1121,7 @@ describe('the Assets loader', function () {
     expect(await Fs.pathExists(pressKit)).toBe(true);
     expect(
       await Fs.pathExists(
-        Path.join(root, 'src', 'media', `${asset.id}.${asset.extension}`)
+        Path.join(root, 'src', 'media', `${asset.slug}.${asset.extension}`)
       )
     ).toBe(true);
 
@@ -1344,7 +1348,7 @@ describe('the Assets loader', function () {
     const message = error instanceof CoreError ? error.message : '';
     expect(message).toContain('imageDir');
     expect(message).toContain(outside);
-    expect(await Fs.pathExists(Path.join(outside, `${asset.id}.png`))).toBe(
+    expect(await Fs.pathExists(Path.join(outside, `${asset.slug}.png`))).toBe(
       false
     );
   });
@@ -1434,7 +1438,7 @@ describe('the Assets loader', function () {
     expect(lines.filter((line) => line.level === 'warn')).toEqual([]);
     expect(
       await Fs.pathExists(
-        Path.join(publicDir, `${document.id}.${document.extension}`)
+        Path.join(publicDir, `${document.slug}.${document.extension}`)
       )
     ).toBe(true);
     // Below the root like any other directory, so what a build wrote there
@@ -1446,7 +1450,7 @@ describe('the Assets loader', function () {
     ).toMatchObject({
       files: {
         folder: 'public/..downloads',
-        names: [`${document.id}.${document.extension}`],
+        names: [`${document.slug}.${document.extension}`],
       },
     });
   });
@@ -1546,7 +1550,7 @@ describe('the Assets loader', function () {
     // nothing there can be told from a file of the site's own
     expect(
       await Fs.pathExists(
-        Path.join(astroPublicDir, `${document.id}.${document.extension}`)
+        Path.join(astroPublicDir, `${document.slug}.${document.extension}`)
       )
     ).toBe(true);
     expect([...store.keys()].toSorted()).toEqual(
@@ -1566,7 +1570,7 @@ describe('the Assets loader', function () {
     ).toEqual({
       images: {
         folder: 'src/elek/website/images',
-        names: [`${asset.id}.${asset.extension}`],
+        names: [`${asset.slug}.${asset.extension}`],
       },
     });
   });

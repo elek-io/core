@@ -1,6 +1,7 @@
 import Fs from 'fs-extra';
 import {
   afterAll,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -2730,5 +2731,305 @@ describe('a Mapping with an editor’s options', function () {
         })
       ).toEqual([]);
     });
+  });
+});
+
+/**
+ * A create from a theme claims a Collection slug, and a Component slug for
+ * every Component it writes, so it refuses while a Collection or Component
+ * of the Project does not read, before its first write.
+ */
+describe('a create from the theme beside an object that does not read', function () {
+  const destroy: Array<() => Promise<void>> = [];
+  let siteProjectId = '';
+  let websiteId = '';
+  let themeContract: Contract;
+  let own: Collection;
+  let ownComponentId = '';
+
+  beforeAll(async function () {
+    const themeProject = await createProject('Theme beside a broken object');
+    destroy.push(themeProject.destroy);
+    const card = await core.components.create({
+      projectId: themeProject.id,
+      name: { en: 'Card', de: 'Card' },
+      slug: 'card',
+      description: null,
+      fieldDefinitions: [textField('caption')],
+    });
+    await createCollectionOf({
+      projectId: themeProject.id,
+      slug: { singular: 'shelf', plural: 'shelves' },
+      fieldDefinitions: [textField('label'), dynamicField('parts', [card.id])],
+    });
+    await createCollectionOf({
+      projectId: themeProject.id,
+      slug: { singular: 'crate', plural: 'crates' },
+      fieldDefinitions: [textField('label')],
+    });
+    await createCollectionOf({
+      projectId: themeProject.id,
+      slug: { singular: 'bin', plural: 'bins' },
+      fieldDefinitions: [textField('label')],
+    });
+    themeContract = await core.contracts.export({
+      projectId: themeProject.id,
+      name: '@acme/beside-a-broken-object',
+      version: '1.0.0',
+    });
+
+    const siteProject = await createProject('A Project with a broken object');
+    destroy.push(siteProject.destroy);
+    siteProjectId = siteProject.id;
+    own = await createCollectionOf({
+      projectId: siteProjectId,
+      slug: { singular: 'note', plural: 'notes' },
+      fieldDefinitions: [textField('body')],
+    });
+    ownComponentId = (
+      await core.components.create({
+        projectId: siteProjectId,
+        name: { en: 'Stamp', de: 'Stamp' },
+        slug: 'stamp',
+        description: null,
+        fieldDefinitions: [textField('caption')],
+      })
+    ).id;
+    websiteId = (
+      await createWebsite({
+        projectId: siteProjectId,
+        name: 'broken.test',
+        contract: themeContract,
+      })
+    ).website.id;
+  });
+
+  afterAll(async function () {
+    for (const one of destroy) {
+      await one();
+    }
+  });
+
+  /** The Collection of the Contract under the plural slug given */
+  function contractCollection(plural: string) {
+    const found = themeContract.collections.find((one) => {
+      return one.slug.plural === plural;
+    });
+    if (found === undefined) {
+      throw new Error('No Collection in the Contract');
+    }
+    return found;
+  }
+
+  /** The field of the Contract's Collection under the slug given */
+  function contractField(plural: string, slug: string) {
+    const found = flattenFieldDefinitions(
+      contractCollection(plural).fieldDefinitions
+    ).find((one) => one.slug === slug);
+    if (found === undefined) {
+      throw new Error('No field in the Collection of the Contract');
+    }
+    return found;
+  }
+
+  /**
+   * Commits the content given and resets to it, which is how the running
+   * Core drops what it cached of the file
+   */
+  async function writeAndCommit(path: string, content: string) {
+    const projectPath = core.util.pathTo.project(siteProjectId);
+    await Fs.writeFile(path, content);
+    await core.git.add(projectPath, [path]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'project', id: siteProjectId },
+    });
+    await core.git.reset(projectPath, 'hard', 'HEAD');
+  }
+
+  /** Commits the file without its slug and answers what it held before */
+  async function breakFile(path: string): Promise<string> {
+    const asWritten = await Fs.readFile(path, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await writeAndCommit(path, JSON.stringify(withoutTheSlug, null, 2));
+    return asWritten;
+  }
+
+  /** The commit the Project stands on and what its working tree carries */
+  async function treeOf() {
+    const projectPath = core.util.pathTo.project(siteProjectId);
+    return {
+      head: await core.git.revParse(projectPath, 'HEAD'),
+      files: (await core.git.status(projectPath)).files,
+    };
+  }
+
+  it('refuses a Collection while a Collection of the Project does not read', async function () {
+    const path = core.util.pathTo.collectionFile(siteProjectId, own.id);
+    const asWritten = await breakFile(path);
+    const before = await treeOf();
+
+    try {
+      await expectCoreError(
+        core.destinations.createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('crates').id,
+        }),
+        'PreconditionFailed',
+        `"${own.id}"`,
+        'unreadable_objects'
+      );
+
+      // Nothing is written then: no commit of its own, no change left
+      // behind and no Collection recorded as created from the theme
+      expect(await treeOf()).toEqual(before);
+      expect(
+        (
+          await core.destinations.read({
+            projectId: siteProjectId,
+            id: websiteId,
+          })
+        ).createdFromTheme.collectionIds
+      ).toEqual([]);
+    } finally {
+      await writeAndCommit(path, asWritten);
+    }
+
+    // Once the file reads again the same call goes through
+    const website = await core.destinations.createCollection({
+      projectId: siteProjectId,
+      id: websiteId,
+      contractCollectionId: contractCollection('crates').id,
+    });
+
+    expect(website.createdFromTheme.collectionIds).toHaveLength(1);
+  });
+
+  it('refuses a Collection whose Component it writes while a Component does not read', async function () {
+    const path = core.util.pathTo.componentFile(siteProjectId, ownComponentId);
+    const asWritten = await breakFile(path);
+    const before = await treeOf();
+
+    try {
+      // The Collection of the theme needs the theme's own Component, so
+      // the create claims a Component slug as well as a Collection one
+      await expectCoreError(
+        core.destinations.createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('shelves').id,
+        }),
+        'PreconditionFailed',
+        `"${ownComponentId}"`,
+        'unreadable_objects'
+      );
+
+      expect(await treeOf()).toEqual(before);
+      await expectCoreError(
+        core.components.readBySlug({ projectId: siteProjectId, slug: 'card' }),
+        'NotFound',
+        'card'
+      );
+      // A Collection of the theme needing no Component claims no Component
+      // slug, so the Component that does not read stops nothing
+      await expect(
+        core.destinations.createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('bins').id,
+        })
+      ).resolves.toMatchObject({ id: websiteId });
+    } finally {
+      await writeAndCommit(path, asWritten);
+    }
+  });
+
+  it('names both kinds in one refusal when a Collection and a Component do not read', async function () {
+    const collectionPath = core.util.pathTo.collectionFile(
+      siteProjectId,
+      own.id
+    );
+    const componentPath = core.util.pathTo.componentFile(
+      siteProjectId,
+      ownComponentId
+    );
+    const collectionAsWritten = await breakFile(collectionPath);
+    const componentAsWritten = await breakFile(componentPath);
+    const before = await treeOf();
+
+    try {
+      // One refusal rather than the Collection's alone, because the create
+      // claims a slug of each kind before it writes either
+      const refused = await core.destinations
+        .createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('shelves').id,
+        })
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(CoreError);
+      assert(refused instanceof CoreError);
+      expect(refused.type).toEqual('PreconditionFailed');
+      expect(refused.reason).toEqual('unreadable_objects');
+      expect(refused.message).toContain(own.id);
+      expect(refused.message).toContain(ownComponentId);
+      expect(await treeOf()).toEqual(before);
+    } finally {
+      await writeAndCommit(collectionPath, collectionAsWritten);
+      await writeAndCommit(componentPath, componentAsWritten);
+    }
+  });
+
+  it('refuses a field whose Component it writes while a Component does not read', async function () {
+    const shelves = contractCollection('shelves');
+    await core.destinations.update({
+      projectId: siteProjectId,
+      id: websiteId,
+      mapping: {
+        collections: {
+          [shelves.id]: {
+            from: { collectionId: own.id, where: [] },
+            fields: {},
+          },
+        },
+      },
+    });
+    const path = core.util.pathTo.componentFile(siteProjectId, ownComponentId);
+    const asWritten = await breakFile(path);
+    const before = await treeOf();
+
+    try {
+      await expectCoreError(
+        core.destinations.createFieldDefinition({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: shelves.id,
+          contractFieldDefinitionId: contractField('shelves', 'parts').id,
+        }),
+        'PreconditionFailed',
+        `"${ownComponentId}"`,
+        'unreadable_objects'
+      );
+
+      // Its first write is that Component, so nothing is written then
+      expect(await treeOf()).toEqual(before);
+      expect(
+        flattenFieldDefinitions(
+          (
+            await core.collections.read({
+              projectId: siteProjectId,
+              id: own.id,
+            })
+          ).fieldDefinitions
+        ).map(({ slug }) => slug)
+      ).not.toContain('parts');
+    } finally {
+      await writeAndCommit(path, asWritten);
+    }
   });
 });

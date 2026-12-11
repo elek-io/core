@@ -20,15 +20,17 @@ import { exportAction } from './exportAction.js';
 describe('exportAction', () => {
   let project: Project & { destroy: () => Promise<void> };
   let collectionSlugPlural: string;
+  let assetFileName: string;
   const outDirs: string[] = [];
 
   beforeAll(async () => {
     project = await createProject('exportAction Test');
-    const asset = await createAsset(project.id);
+    const asset = await createAsset(project.id, 'exported-asset');
     await createComponent(project.id);
     const collection = await createCollection(project.id);
     await createEntry(project.id, collection.id, asset.id);
     collectionSlugPlural = collection.slug.plural;
+    assetFileName = `${asset.slug}.${asset.extension}`;
   });
 
   afterAll(async () => {
@@ -92,6 +94,11 @@ describe('exportAction', () => {
     expect(
       await Fs.pathExists(Path.join(projectDir, 'assets', 'assets.json'))
     ).toBe(true);
+    expect(
+      await Fs.pathExists(Path.join(projectDir, 'assets', assetFileName)),
+      'the copied binary to be named by the slug the editor chose'
+    ).toBe(true);
+    expect(assetFileName).toEqual('exported-asset.png');
     expect(
       await Fs.pathExists(
         Path.join(projectDir, 'components', 'components.json')

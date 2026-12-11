@@ -358,6 +358,7 @@ export default class ElekIoCore {
     this.cacheService.register(() => this.jsonFileService.clearCache());
     this.cacheService.register(() => this.collectionService.clearSlugIndex());
     this.cacheService.register(() => this.componentService.clearSlugIndex());
+    this.cacheService.register(() => this.assetService.clearSlugIndex());
 
     this.localApi = new LocalApi(
       this.logService,

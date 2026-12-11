@@ -30,7 +30,11 @@ describe('Assets through astro:assets', function () {
   let cacheDir: string;
 
   /** An Asset of a kind the test data holds no file for */
-  async function createFileAsset(name: string, description: string) {
+  async function createFileAsset(
+    name: string,
+    slug: string,
+    description: string
+  ) {
     const dir = Path.join(Os.tmpdir(), `elek-io-core-test-${uuid()}`);
     const path = Path.join(dir, 'handbook.pdf');
     await Fs.outputFile(path, '%PDF-1.4 not a real pdf\n');
@@ -38,6 +42,7 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: path,
       name,
+      slug,
       description,
     });
     await Fs.remove(dir);
@@ -73,6 +78,7 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: Path.resolve('src/test/data/150x150.png'),
       name: 'A picture',
+      slug: 'a-picture',
       description: 'An image Asset, which Astro can process',
     });
 
@@ -82,18 +88,21 @@ describe('Assets through astro:assets', function () {
       projectId: project.id,
       filePath: Path.resolve('src/test/data/150x150.apng'),
       name: 'An animation',
+      slug: 'an-animation',
       description: 'An image Asset in a format Astro cannot process',
     });
 
     // A non-image Asset, which is served as it is
     document = await createFileAsset(
       'A document',
+      'a-document',
       'A non-image Asset, which is served as it is'
     );
     // Kept in the Project for another reason, referenced by nothing, which
     // is what a build may never publish
     unreferenced = await createFileAsset(
       'An internal document',
+      'an-internal-document',
       'A non-image Asset nothing references'
     );
 
@@ -175,13 +184,13 @@ export const collections = {
       'elek',
       'website',
       'assets',
-      `${asset.id}.${asset.extension}`
+      `${asset.slug}.${asset.extension}`
     );
   }
 
   it('should hand an image Asset to Astro as an image to resolve', async function () {
     const store = await storeContents();
-    const fileName = `${image.id}.${image.extension}`;
+    const fileName = `${image.slug}.${image.extension}`;
 
     // Resolved relative to the entry's own file, which is what anchors
     // the import Astro records
@@ -202,7 +211,7 @@ export const collections = {
     // the pipeline fails the build with UnsupportedImageFormat. It takes the
     // public route a non-image takes instead, on every astro in the range.
     // See ../contributing/astro-entry.md
-    const fileName = `${animation.id}.${animation.extension}`;
+    const fileName = `${animation.slug}.${animation.extension}`;
     const store = await storeContents();
 
     expect(animation.extension).toBe('apng');
@@ -212,7 +221,7 @@ export const collections = {
 
   it('should hand a non-image Asset over as a public URL', async function () {
     const store = await storeContents();
-    const fileName = `${document.id}.${document.extension}`;
+    const fileName = `${document.slug}.${document.extension}`;
 
     expect(store).toContain(JSON.stringify(`/elek/website/assets/${fileName}`));
     // Nothing for Astro's image pipeline to pick up here
@@ -230,7 +239,7 @@ export const collections = {
           'elek',
           'website',
           'images',
-          `${image.id}.${image.extension}`
+          `${image.slug}.${image.extension}`
         )
       )
     ).toBe(true);
@@ -258,7 +267,7 @@ export const collections = {
     await sync({ root, configFile: false, logLevel: 'info', cacheDir });
 
     expect(await imageImportContents()).toContain(
-      `./${image.id}.${image.extension}`
+      `./${image.slug}.${image.extension}`
     );
   });
 
@@ -282,7 +291,7 @@ export const collections = {
       'elek',
       'website',
       'images',
-      `${image.id}.${image.extension}`
+      `${image.slug}.${image.extension}`
     );
     await Fs.remove(imagePath);
     expect(await Fs.pathExists(imagePath)).toBe(false);

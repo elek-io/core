@@ -1,10 +1,16 @@
 import { z } from '@hono/zod-openapi';
-import { objectTypeSchema, uuidSchema } from './baseSchema.js';
+import { objectTypeSchema, slugSchema, uuidSchema } from './baseSchema.js';
 import { baseFileSchema } from './fileSchema.js';
 
 export const assetFileSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.asset).readonly(),
   name: z.string().trim().min(1),
+  /**
+   * Unique within the Project, and the name of the Asset's file where it
+   * leaves the Project, in a site and an export. Core never derives it from
+   * the name, the caller gives it.
+   */
+  slug: slugSchema,
   description: z.string().trim().min(1),
   extension: z.string().readonly(),
   mimeType: z.string().readonly(),
@@ -37,6 +43,7 @@ export type AssetExport = z.infer<typeof assetExportSchema>;
 export const createAssetSchema = assetFileSchema
   .pick({
     name: true,
+    slug: true,
     description: true,
   })
   .extend({
@@ -78,6 +85,7 @@ export const updateAssetSchema = assetFileSchema
   .pick({
     id: true,
     name: true,
+    slug: true,
     description: true,
   })
   .extend({

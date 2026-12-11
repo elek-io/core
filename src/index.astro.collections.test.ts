@@ -91,7 +91,7 @@ export const collections = {
           'elek',
           'website',
           'images',
-          `${asset.id}.${asset.extension}`
+          `${asset.slug}.${asset.extension}`
         )
       )
     ).toBe(true);
@@ -142,7 +142,12 @@ export const collections = {
     // Relative imageDir resolves against the Astro project root
     expect(
       await Fs.pathExists(
-        Path.join(root, 'content', 'binaries', `${asset.id}.${asset.extension}`)
+        Path.join(
+          root,
+          'content',
+          'binaries',
+          `${asset.slug}.${asset.extension}`
+        )
       )
     ).toBe(true);
     // Nothing landed in the default directory. The record of what the build

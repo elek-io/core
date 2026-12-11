@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import ElekIoCore from '../index.node.js';
 import core, { type Collection } from '../test/setup.js';
 import {
+  createAsset,
   createCollection,
   createComponent,
   createProject,
@@ -60,6 +61,33 @@ describe('caches after git rewrites the working tree', function () {
     return { project, component };
   }
 
+  async function projectWithRenamedAsset() {
+    const project = await createProject();
+    onTestFinished(() => project.destroy());
+    const asset = await createAsset(project.id, 'first-slug');
+    await core.assets.update({
+      projectId: project.id,
+      id: asset.id,
+      name: asset.name,
+      slug: 'second-slug',
+      description: asset.description,
+    });
+    // A refused create leaves the index cached under the renamed slug,
+    // because it writes nothing and so drops nothing. Without it the reset
+    // would be followed by a rebuild either way, and the drop would prove
+    // nothing
+    await expect(createAsset(project.id, 'second-slug')).rejects.toMatchObject({
+      type: 'Conflict',
+    });
+    // Back to the commit before the rename, so "first-slug" is on disk again
+    await core.git.reset(
+      core.util.pathTo.project(project.id),
+      'hard',
+      'HEAD~1'
+    );
+    return { project, asset };
+  }
+
   it('resolves a Collection slug against the tree the reset left behind', async function () {
     const { project, collection } = await projectWithRenamedCollection();
 
@@ -100,6 +128,24 @@ describe('caches after git rewrites the working tree', function () {
     await expect(createComponent(project.id)).rejects.toMatchObject({
       type: 'Conflict',
     });
+  });
+
+  it('keeps an Asset slug unique against the tree the reset left behind', async function () {
+    const { project, asset } = await projectWithRenamedAsset();
+
+    const error = await createAsset(project.id, 'first-slug').then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(
+      error,
+      'the slug the reset brought back to be refused'
+    ).toMatchObject({ type: 'Conflict', cause: [asset.id] });
+    // And the renamed slug the cached index held is free again
+    await expect(createAsset(project.id, 'second-slug')).resolves.toMatchObject(
+      { slug: 'second-slug' }
+    );
   });
 });
 

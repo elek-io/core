@@ -9,7 +9,7 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 - **Git-backed JSON storage** - every Project is a git repository of plain, human-readable JSON files. Content is diffable, greppable and reviewable like code.
 - **No lock-in** - there is no proprietary database. The files on disk are the source of truth. You can read, back up or migrate them without Core.
 - **Offline-first** - Core runs fully locally and needs no server to create, edit or read content.
-- **Asset storage** - binary Assets are stored via Git LFS (a pointer in history, the bytes in the local LFS store) plus a JSON sidecar holding metadata (size, MIME type, dimensions, etc.). See [`git-and-sync.md`](./git-and-sync.md#git-lfs).
+- **Asset storage** - binary Assets are stored via Git LFS (a pointer in history, the bytes in the local LFS store) plus a JSON sidecar holding metadata (name, slug, size, MIME type). See [`git-and-sync.md`](./git-and-sync.md#git-lfs).
 
 ## Content modeling
 

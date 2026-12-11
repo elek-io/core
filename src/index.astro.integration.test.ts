@@ -169,7 +169,7 @@ export const collections = {
     // The loaders read the provisioned content
     expect(
       await Fs.pathExists(
-        Path.join(assetOutDir, `${seed.assetId}.${seed.assetExtension}`)
+        Path.join(assetOutDir, `${seed.assetSlug}.${seed.assetExtension}`)
       )
     ).toBe(true);
     expect(
