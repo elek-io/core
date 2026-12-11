@@ -398,6 +398,9 @@ describe('resolveContentRef', () => {
 
     expect(resolveContentRef('release')).toBe('preview');
     expect(resolveContentRef('1.2.3')).toBe('preview');
+    // Also over a configured 'draft', which is why the refusals name
+    // the variable before the configured ref
+    expect(resolveContentRef('draft')).toBe('preview');
   });
 
   it('treats an empty or whitespace-only environment variable as unset', () => {

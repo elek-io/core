@@ -76,7 +76,7 @@ Core reads its environment variables once at construction, never at import. All 
 | `ELEK_IO_READ_ONLY` | Set to `true` to put Core into read-only mode | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN` | Token git presents to a private remote | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN_USER` | The username presented alongside `ELEK_IO_REMOTE_ACCESS_TOKEN` | `x-access-token` |
-| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs | unset |
+| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs. While it names `release` or `preview`, a loader refuses a copy another application manages | unset |
 
 Core also reads `ELEK_IO_CLOUD_URL`, `ELEK_IO_CLOUD_TOKEN` and `ELEK_IO_CLOUD_GIT_URL`. They configure calls to elek.io Cloud:
 
@@ -957,7 +957,9 @@ See [Environment variables](#environment-variables) for the full list, and note 
 
 ### Local development
 
-While `astro dev` runs, the loaders watch the Projects they read. Editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
+While `astro dev` runs, the loaders watch the Projects they read. Where they read the copy the Desktop app keeps, editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
+
+- They read that copy while `ELEK_IO_CHANNEL` is unset or names `draft`. A Project declared with a `remoteUrl` also needs `ref: 'draft'` while that variable is unset, see [Provisioning in CI with elek()](#provisioning-in-ci-with-elek).
 
 Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes. An Assets collection follows the Project's Assets and the Entries of the Collections it was named, so an Asset comes in as soon as an Entry the site reads references it. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
 
@@ -988,8 +990,13 @@ The loaders read from the local data directory, which is empty on a CI runner. T
 
 Each declaration takes an optional `ref`, a channel (`release`, `preview` or `draft`, default `release`) or an exact Release version. The `ELEK_IO_CHANNEL` environment variable overrides it and accepts channels only. Private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.
 
+A `ref` beside no `remoteUrl` fails the config where you declared it, naming the alias. Only `elek()` reads the ref, and it provisions from the remote, so such a Project would be read from the data directory whatever its ref says.
+
 - The integration runs on its own short-lived read-only Core, so no User is required and nothing is mutated.
-- A locally existing Project managed by the Desktop app is left untouched, so `astro dev` keeps reading the live working copy while CI builds Released content.
+- A locally existing Project managed by the Desktop app is read as it is for the drafts, so `astro dev` keeps reading the live working copy with `ELEK_IO_CHANNEL=draft` or `ref: 'draft'`, while CI builds Released content.
+- Asking that copy for anything but `draft`, the default `release` included, fails the build instead, naming the ways out, and so does `ELEK_IO_CHANNEL` naming `release` or `preview` while a loader reads such a copy.
+- A remote the integration cannot reach fails the build as well, rather than building the copy a run before left in the data directory. What builds without the network is an exact Release version the copy already holds, or `draft` of a copy another application manages, which is never fetched.
+- The drafts of a provisioned copy are fetched on every run, so they have no offline way at all.
 - Without the integration, a missing Project fails the build with an error pointing here. The underlying behavior is documented in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).
 
 `elek()` provisions every declared Project that has a `remoteUrl`. A Project that only ever comes from the local data directory, for example one the Desktop app manages, is declared without one. The integration skips it, says so in the build log and leaves it to the loaders.

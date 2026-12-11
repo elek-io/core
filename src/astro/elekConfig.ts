@@ -23,12 +23,13 @@ export interface ElekProjectDeclaration {
   remoteUrl?: string;
   /**
    * What `elek()` provisions: a channel (`release`, `preview` or `draft`)
-   * or an exact Release version. Nothing else reads it, so on a Project
-   * declared without a `remoteUrl` it has no effect and the loaders read
-   * whatever the data directory already holds.
+   * or an exact Release version. Nothing else reads it, so a Project
+   * declared with a `ref` and no `remoteUrl` fails the config.
    *
    * The ELEK_IO_CHANNEL environment variable overrides it with a channel
-   * only, so an exact Release version there throws `BadRequest`.
+   * only, so an exact Release version there throws `BadRequest`. Without a
+   * `remoteUrl`, that variable naming `release` or `preview` makes every
+   * loader refuse the copy in the data directory, which holds drafts.
    *
    * @default 'release'
    */
@@ -71,12 +72,26 @@ export interface ElekConfig {
  */
 const aliasPattern = /^[a-z][a-zA-Z0-9]*$/;
 
-const elekProjectDeclarationSchema = z.strictObject({
-  id: uuidSchema,
-  remoteUrl: z.string().trim().min(1).optional(),
-  ref: contentRefSchema.optional(),
-  destination: z.string().trim().min(1).optional(),
-});
+const elekProjectDeclarationSchema = z
+  .strictObject({
+    id: uuidSchema,
+    remoteUrl: z.string().trim().min(1).optional(),
+    ref: contentRefSchema.optional(),
+    destination: z.string().trim().min(1).optional(),
+  })
+  // Only elek() reads the ref, and it provisions from the remoteUrl, so
+  // a ref beside no remoteUrl is read by nothing while the site builds
+  // whatever the data directory happens to hold
+  .superRefine((declaration, context) => {
+    if (declaration.ref !== undefined && declaration.remoteUrl === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ref'],
+        message:
+          'A ref is what elek() provisions from the remote, so add a remoteUrl to this Project, or drop the ref and let the loaders read the copy in the data directory',
+      });
+    }
+  });
 
 const elekConfigSchema = z
   .strictObject({

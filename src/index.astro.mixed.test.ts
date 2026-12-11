@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sync } from 'astro';
 import Os from 'node:os';
 import Path from 'node:path';
@@ -107,5 +107,31 @@ export const collections = { ...(await elekCollections(config)) };
     );
     expect(types).toContain('websiteProducts');
     expect(types).toContain('localAssets');
+  });
+
+  it('should fail the sync when the channel asks for a Release of the local one', async function () {
+    // A deployment-wide channel reaches the local Project too, and its
+    // working copy holds the drafts of whoever edits it rather than a
+    // Release, so the build stops instead of publishing those drafts
+    const config = defineElekConfig({
+      projects: {
+        website: { id: seed.projectId, remoteUrl: remotePath },
+        local: { id: local.id },
+      },
+    });
+    vi.stubEnv('ELEK_IO_CHANNEL', 'release');
+
+    try {
+      await expect(
+        sync({
+          root: astroRoot,
+          configFile: false,
+          logLevel: 'error',
+          integrations: [elek({ config })],
+        })
+      ).rejects.toThrow(/ELEK_IO_CHANNEL asks for "release"/);
+    } finally {
+      vi.stubEnv('ELEK_IO_CHANNEL', undefined);
+    }
   });
 });
