@@ -216,7 +216,7 @@ Because Core is not the one using it, Core's range must mirror what tsdown suppo
 
 When tsdown widens again, widen here in the same change.
 
-The tsdown range is `^0.23.0`, a 0.x line, so it stays inside the verified minor. `devDependencies` pins 0.23.8, the 0.23.x the suite proves. That is not always the newest in the line, because a release still inside the install cooldown waits for the next routine bump.
+The tsdown range is `^0.23.0`, a 0.x line, so it stays inside the verified minor. `devDependencies` pins 0.23.9, the 0.23.x the suite proves. That is not always the newest in the line, because a release still inside the install cooldown waits for the next routine bump.
 
 Two consequences of following a 0.x line:
 
@@ -250,7 +250,7 @@ The typescript is pinned to 6 in that step on purpose. A plain `npm install -D t
 
 typescript 7 is the Go port, and it no longer exports the classic compiler API tsdown's dts generator calls. tsdown drives it through `tsgo` instead, which needs a tsconfig and only emits for the files that tsconfig includes. typescript 6 asks for none of it.
 
-Measured against a packed Core with tsdown 0.23.8 and typescript 7.0.2, with one Project and one Collection in the data directory:
+Measured against a packed Core with tsdown 0.23.9 and typescript 7.0.2, with one Project and one Collection in the data directory:
 
 | The consumer's project | `generate:types <dir> js` | `generate:client <dir> js` |
 | --- | --- | --- |
@@ -262,7 +262,7 @@ Measured against a packed Core with tsdown 0.23.8 and typescript 7.0.2, with one
 - `isolatedDeclarations` routes declaration generation through Oxc instead of `tsgo`, which is why it lifts the `include` requirement for `generate:types js` and is the one setting that takes `generate:client js` away. Leave it off and both commands compile with a tsconfig whose `include` covers the output directory.
 - Core's own default output directory is `./.elek.io`. A bare `".elek.io"` in `include` does not cover it, because typescript's directory globs skip names beginning with a dot, so it takes an explicit `".elek.io/**/*"`.
 - The last row needs a Collection. A Project without one, and no Project at all, give `generate:client js` exit 0 under `isolatedDeclarations` too.
-- Which row a consumer meets is decided by the tsdown they install inside the `^0.23.0` peer range, not by the tsdown pinned here. So the table is measured on the pin and on the newest 0.23.x in range, which are the same release today.
+- Which row a consumer meets is decided by the tsdown they install inside the `^0.23.0` peer range, not by the tsdown pinned here. So the table is measured on the pin and on the newest 0.23.x in range, 0.23.10 today, which give the same rows.
 - **Every row on the `tsgo` path also prints a deprecation warning from tsdown 0.23.5 on**, "The `tsgo` generator on TypeScript 7.0 is deprecated and will be removed in the next minor. Upgrade to TypeScript 7.1 or later."
   - tsdown's declaration plugin drives typescript-go through the `typescript` package from 7.1 on, and the separate 7.0 backend it still carries is the one it means to drop.
   - The `isolatedDeclarations` row prints none, because Oxc generates there.
