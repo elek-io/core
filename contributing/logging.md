@@ -88,7 +88,7 @@ The rule at a throw site is that **the message may not repeat the caller's own s
 Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message, and two strings reach one that way:
 
 - the message a refinement authored, which can hold the Value it rejected
-- the name of a key a props schema refuses, which the caller just sent, where the file holds `Validation failed at <root> (unrecognized_keys)` alone
+- the name of a key a props schema refuses, which the caller just sent, where the file holds only the path of the object it sat in and the code, such as `Validation failed at <root> (unrecognized_keys)`
 
 ### Text Core did not author goes on the cause
 
