@@ -107,7 +107,7 @@ Core tries to keep a relatively small, predictable surface. Some of the items be
   - A data directory beyond roughly 120 characters runs out of room, and file operations fail with `ENAMETOOLONG`.
   - Core does not validate this. The limit depends on the platform and on whether long paths are enabled, so a fixed cap would reject setups that work. Keep `ELEK_IO_DATA_DIR` short instead, see [`usage.md`](./usage.md#environment-variables).
   - macOS and Linux allow 1024 and 4096 characters and are not affected.
-- **Astro dev picks up content changes but not model changes** - the loaders reload Entries and Assets while `astro dev` runs, so editing content in the Desktop app updates the open page.
+- **Astro dev picks up content changes but not model changes** - the loaders reload Entries and Assets while `astro dev` runs, so editing content in the Desktop app updates the open page where the site reads the copy the Desktop app keeps, see [`usage.md`](./usage.md#local-development).
   - Editing the content model itself needs a dev server restart: a Collection's field definitions, a Component, a Project's languages, or the Mapping a site reads its Entries through. Astro builds a collection's schema and TypeScript types once when it loads the content config and offers no way to rebuild them in place.
   - The loaders detect it and log what to do rather than reloading against a stale schema. See [`usage.md`](./usage.md#local-development).
 - **Astro's `render()` does not apply to Entries** - a `markdown` field arrives on `entry.data` as an mdast tree, not as the rendered HTML `render(entry)` and `<Content />` read, so the loaders leave Astro's rendered slot empty.

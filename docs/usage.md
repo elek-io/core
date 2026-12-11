@@ -76,7 +76,7 @@ Core reads its environment variables once at construction, never at import. All 
 | `ELEK_IO_READ_ONLY` | Set to `true` to put Core into read-only mode | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN` | Token git presents to a private remote | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN_USER` | The username presented alongside `ELEK_IO_REMOTE_ACCESS_TOKEN` | `x-access-token` |
-| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs | unset |
+| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs. While it names `release` or `preview`, a loader refuses a copy another application manages | unset |
 
 Core also reads `ELEK_IO_CLOUD_URL`, `ELEK_IO_CLOUD_TOKEN` and `ELEK_IO_CLOUD_GIT_URL`. They configure calls to elek.io Cloud:
 
@@ -913,7 +913,9 @@ See [Environment variables](#environment-variables) for the full list, and note 
 
 ### Local development
 
-While `astro dev` runs, the loaders watch the Projects they read. Editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
+While `astro dev` runs, the loaders watch the Projects they read. Where they read the copy the Desktop app keeps, editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
+
+- They read that copy while `ELEK_IO_CHANNEL` is unset or names `draft`. A Project declared with a `remoteUrl` also needs `ref: 'draft'` while that variable is unset, see [Provisioning in CI with elek()](#provisioning-in-ci-with-elek).
 
 Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes and Assets reload on their own. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
 
