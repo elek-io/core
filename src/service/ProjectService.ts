@@ -11,6 +11,7 @@ import type {
   FileReference,
   ObjectType,
   UnreadableObject,
+  UnreadableProjectObject,
   Uuid,
   Version,
 } from '../schema/index.js';
@@ -84,6 +85,7 @@ import { INITIAL_PROJECT_VERSION } from '../util/release.js';
 import { componentRingOf } from '../util/componentRing.js';
 import { rowsNotOfContract } from '../util/destinationCheck.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
+import { unreadableOf } from '../util/unreadable.js';
 import {
   detectUniqueValueCollisions,
   type UniqueValueCollision,
@@ -1401,7 +1403,7 @@ export class ProjectService
     const components = await this.componentService.list(all);
     const assets = await this.assetService.list(all);
     const entries = new Map<string, Entry[]>();
-    const unreadable: MergedUnreadable[] = [];
+    const unreadable: UnreadableProjectObject[] = [];
     for (const collection of collections.list) {
       const page = await this.entryService.list({
         ...all,
@@ -1451,14 +1453,10 @@ export class ProjectService
           );
           copies.set(key, copy.contract);
         } catch (error) {
-          const read =
-            error instanceof CoreError ? error : CoreError.fromUnknown(error);
           unreadable.push({
             objectType: objectTypeSchema.enum.contract,
-            id: destination.contract.id,
             version,
-            type: read.type,
-            message: read.message,
+            ...unreadableOf(destination.contract.id, error),
           });
         }
       }
@@ -2309,12 +2307,3 @@ interface MergedProject {
   /** The Contract copies the websites read, keyed `<contractId>@<version>` */
   copies: Map<string, Contract>;
 }
-
-/** A file a sync could not read, with the kind of object it holds */
-type MergedUnreadable = UnreadableObject & {
-  objectType: ObjectType;
-  /** The Collection an Entry sits in */
-  collectionId?: string;
-  /** The version of a Contract copy */
-  version?: string;
-};

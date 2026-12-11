@@ -45,9 +45,18 @@ A Project's first Release compares against the commit `core.projects.create()` m
 
 ## The check before a Release
 
-Before a Release is tagged, every Destination of the Project is checked against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what its websites can take.
+Before a Release is tagged, Core refuses what it cannot read in the content to release and checks every Destination of the Project against what `draft` holds, the way [`checkAll()`](./destinations.md#asking-what-a-website-cannot-take) answers it, so a Project releases only what its websites can take.
 
-- A Destination whose `destination.json` this Core cannot read refuses the Release. `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`, each such Destination on the `cause` by its id and why, and the message names each id.
+An object the Release would carry that this Core cannot read refuses the Release, because a Release may carry no object the Core that cuts it could not read:
+
+- `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`. Every such object is on the `cause` with its `objectType`, its id and why, and the message names each id. Repair or remove each broken one, then call again.
+- An object whose file names a newer `coreVersion` than this Core is one of them, with `VersionSkew` as its `type`. Nothing in it is broken, so the message names the dependency update instead of a repair. Update the `@elek-io/core` dependency to at least the version the item's `message` names, see [`provisioning.md`](./provisioning.md#troubleshooting). Until then that Project releases nothing.
+- The check reads the Collections, Components, Assets, Entries, websites and Contracts of the two commits. The copies of a Contract's versions are compared by their file names alone, so one of those this Core cannot read refuses no Release.
+- An object the last Release holds with the same bytes is one of them too, because this Release carries it again. Only `unreadable`, the list behind the major, leaves it out, since no later Release can repair a file that one carries, see [A Release an older Core made](#a-release-an-older-core-made).
+
+Then every Destination of the Project is checked, and this is what it answers:
+
+- A Destination whose `destination.json` this Core cannot read on `draft` refuses the Release in the check above, as an object to release with `objectType: 'destination'`. One that this Core cannot read only in the working copy refuses here, with the same type and reason, each such Destination on the `cause` by its id and why, and the message names each id.
 
 - `prepare()` returns what the check found as `destinationIssues`, so an app names each Entry and each unmapped field before the editor starts the Release.
 - `create()` and `createPreview()` run the same check and throw `Conflict` while anything is left. Every item is on the error's `cause`, in the shape `checkAll()` answers, and the message names each website by its id, with the counts.
@@ -74,6 +83,7 @@ const diff = await core.releases.prepare({ projectId: project.id });
 //   projectChanges, collectionChanges, fieldChanges,
 //   componentChanges, componentFieldChanges, assetChanges, entryChanges,
 //   destinationChanges, contractChanges,
+//   unreadable,          // every object it could not compare, empty when none
 //   destinationIssues,  // what stops the Release, empty when nothing does
 // }
 ```
@@ -89,6 +99,12 @@ Each change is classified as `major`, `minor` or `patch`, and the highest classi
 | **patch** | Cosmetic or content-only | A field's `label`, `description` or `defaultValue` changed. An Entry's values modified. The Project's name changed. |
 
 If `draft` has commits ahead of `main` but the diff finds no classified change, the bump defaults to `patch`. If there are no changes at all, `bump` and `nextVersion` are `null`. [Every change a diff can carry](#every-change-a-diff-can-carry) lists the rest.
+
+While `unreadable` has items, the bump is `major` whatever the changes say:
+
+- Core could not read an object the last Release holds, so it cannot say what changed inside it, and a change nobody saw never goes out as a patch.
+- Each item names the object by its `objectType` and its id, with the `type` and `message` of the error reading it raised, and its `reason` where that error carries one.
+- No Entry is ever among them, and neither is an object the released state holds with the same bytes, see [A Release an older Core made](#a-release-an-older-core-made).
 
 ### Every change a diff can carry
 
@@ -166,6 +182,7 @@ A major Release says something your build depends on changed, either a name or a
 - `elekCollections()` names each Astro collection after the alias you chose for the Project in `defineElekConfig()` and the Collection's plural slug, so a renamed Collection renames the name `getCollection()` takes. The alias is not the Project's name, so renaming the Project changes no collection name, see [`usage.md`](./usage.md#astro-integration).
 - A deleted Entry or Asset and a changed default language are major as well, and none of the three changes a generated type or a generated client, so nothing stops compiling. A page built from a deleted Entry is no longer generated at all, so compare the pages the build emitted rather than only what it compiled.
 - A website that is gone, a Contract the Project keeps no longer, and either of them renamed, are major too. A site that names a website the Project no longer holds stops with `NotFound` rather than failing to compile, and one whose Contract the Project keeps under another name stops with `BadRequest`, see [`destinations.md`](./destinations.md#what-a-sites-build-reads).
+- A Release whose `unreadable` has items is a major as well, and nothing in it may have moved. Core could not read an object the last Release holds, so nothing says whether it changed. The list names each one.
 
 `prepare()` reports every change behind the bump before the Release is published. It runs on the `draft` branch, so whoever cuts the Release reads it rather than you. A Collection or Component change carries the id of what changed, so the name is yours to look up, see [`usage.md`](./usage.md#reading-from-history). A field change carries its `fieldSlug` as well.
 
@@ -330,9 +347,11 @@ The call reads local tags and local commits, so it holds on a clone and on a wor
 
 A Release keeps the file shapes the Core that made it wrote. They are migrated in memory before they are read, as in any read from history, and an object whose file this Core cannot read even then is still reported from the Release's own tree:
 
-- An object the tree holds is present, so none is reported as added or deleted because its file's shape moved since.
-- An Entry carries one change inside itself, that its Values moved. Where both sides are readable, its Values are compared. Where either side is not, its whole file is, so a Release that only rewrote such a file's shape is reported as `modified` too.
-- For a Collection, a Component or an Asset, which part changed cannot be read, so such a Release reports that the object is there and no change inside it.
+- An object the tree holds is present, so none is reported as added or deleted because its file's shape moved since. Nor is one whose file git cannot hand over there at all, which a damaged object store leaves behind.
+- `unreadable` names every object the diff could not compare, each by its `objectType` and its id. `prepare()` names those the last Release holds, and `changes()` those of either side it compared.
+- An object both sides hold with the same bytes is none of them. Its file says itself that nothing moved inside it, so such a Release is no major either. A Release of a Project that still holds that object is refused all the same, see [The check before a Release](#the-check-before-a-release).
+- An Entry carries one change inside itself, that its Values moved. Where both sides are readable, its Values are compared. Where either side is not, its whole file is, so a Release that only rewrote such a file's shape is reported as `modified` too. No Entry is ever in `unreadable`.
+- For a Collection, a Component, an Asset, a website or a Contract, which part changed cannot be read, so such a Release reports that the object is there and no change inside it.
 
 ## Versioning
 

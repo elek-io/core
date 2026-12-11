@@ -361,11 +361,15 @@ function resolvedSchemaOf(schema: unknown): { type: string; schema: unknown } {
  * `docs/releases.md` restates these as a table whoever releases reads, and a
  * table maintained by hand drifts from the enums it copies. Walked from
  * `releaseDiffSchema` so an array added there cannot stay undocumented: a
- * field that is no array is skipped, an array that cannot be read throws.
+ * field that is no array is skipped, `unreadable` is skipped by name, and an
+ * array that cannot be read throws.
  */
 function changeTypesOf(): Map<string, string[]> {
   const byArray = new Map<string, string[]>();
   for (const [array, field] of Object.entries(releaseDiffSchema.shape)) {
+    // The one array of the diff that carries no change: the objects it could
+    // not compare, which the prose of that section states instead
+    if (array === 'unreadable') continue;
     const resolved = resolvedSchemaOf(field);
     if (resolved.type !== 'array') continue;
     const change = changeArraySchema.safeParse(resolved.schema);

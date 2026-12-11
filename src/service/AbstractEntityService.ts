@@ -26,6 +26,7 @@ import {
   type Uuid,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
+import { unreadableOf } from '../util/unreadable.js';
 import {
   files,
   folders,
@@ -342,16 +343,7 @@ export abstract class AbstractEntityService extends AbstractService {
         list.push(result.value);
         continue;
       }
-      const error =
-        result.error instanceof CoreError
-          ? result.error
-          : CoreError.fromUnknown(result.error);
-      unreadable.push({
-        id: result.id,
-        type: error.type,
-        ...(error.reason === undefined ? {} : { reason: error.reason }),
-        message: error.message,
-      });
+      unreadable.push(unreadableOf(result.id, result.error));
     }
     if (unreadable.length > 0) {
       this.logService.warn({

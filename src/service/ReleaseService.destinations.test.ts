@@ -1481,7 +1481,7 @@ describe('Releasing a Project that has a website', function () {
       ]);
     });
 
-    it('reads a Contract a newer Core wrote by its content alone', async function () {
+    it('refuses a Release while a Contract a newer Core wrote is to be released, naming the skew', async function () {
       const projectPath = core.util.pathTo.project(project.id);
       const contractFilePath = core.util.pathTo.contractFile(
         project.id,
@@ -1498,14 +1498,28 @@ describe('Releasing a Project that has a website', function () {
         reference: { objectType: 'project', id: project.id },
       });
 
-      const prepared = await core.releases.prepare({ projectId: project.id });
+      const error = await core.releases.prepare({ projectId: project.id }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
 
-      expect(prepared.contractChanges).toEqual([]);
+      expect(error).toMatchObject({
+        type: 'PreconditionFailed',
+        reason: 'unreadable_objects',
+        cause: expect.arrayContaining([
+          {
+            objectType: 'contract',
+            id: website.contract.id,
+            type: 'VersionSkew',
+            message: expect.stringContaining('99.0.0') as string,
+          },
+        ]) as unknown,
+      });
     });
 
-    it('reads a website a newer Core wrote by its content alone', async function () {
+    it('refuses a Release while a website a newer Core wrote is to be released', async function () {
       // A version this Core is older than, which every other object file at
-      // a ref is read by too, so neither side's fields are compared
+      // a ref is read by too
       const projectPath = core.util.pathTo.project(project.id);
       const destinationFilePath = core.util.pathTo.destinationFile(
         project.id,
@@ -1522,9 +1536,28 @@ describe('Releasing a Project that has a website', function () {
         reference: { objectType: 'project', id: project.id },
       });
 
-      const prepared = await core.releases.prepare({ projectId: project.id });
+      const error = await core.releases.prepare({ projectId: project.id }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
 
-      expect(prepared.destinationChanges).toEqual([]);
+      expect(error).toMatchObject({
+        type: 'PreconditionFailed',
+        reason: 'unreadable_objects',
+        cause: expect.arrayContaining([
+          {
+            objectType: 'destination',
+            id: website.id,
+            type: 'VersionSkew',
+            message: expect.stringContaining('99.0.0') as string,
+          },
+        ]) as unknown,
+      });
+      // Nothing in such a file is broken, so the refusal asks for the
+      // dependency update rather than for a repair or a removal
+      expect(error instanceof CoreError && error.message).toContain(
+        'A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names'
+      );
     });
   });
 
@@ -1609,13 +1642,22 @@ describe('Releasing a Project that has a website', function () {
           (caught: unknown) => caught
         );
         expect(error).toBeInstanceOf(CoreError);
+        // Both files are to be released, so both are named, each with the
+        // kind of object it holds
         expect(error).toMatchObject({
           type: 'PreconditionFailed',
           reason: 'unreadable_objects',
-          cause: [{ id: website.id, type: 'Internal' }],
+          cause: [
+            { objectType: 'destination', id: website.id, type: 'BadRequest' },
+            {
+              objectType: 'contract',
+              id: website.contract.id,
+              type: 'BadRequest',
+            },
+          ],
         });
         expect(error instanceof CoreError && error.message).toContain(
-          `"${website.id}" (Internal)`
+          `"${website.id}" (BadRequest)`
         );
       }
       expect(await core.git.tags.list({ path: projectPath })).toEqual(
@@ -1645,6 +1687,14 @@ describe('Releasing a Project that has a website', function () {
 
       expect(changed.destinationChanges).toEqual([]);
       expect(changed.contractChanges).toEqual([]);
+      // What it could not compare it names instead, so the bump of a
+      // Release says where it comes from
+      expect(
+        changed.unreadable.map(({ objectType, id }) => ({ objectType, id }))
+      ).toEqual([
+        { objectType: 'destination', id: website.id },
+        { objectType: 'contract', id: website.contract.id },
+      ]);
     });
   });
 });
