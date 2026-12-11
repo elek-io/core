@@ -50,13 +50,13 @@ Before a Release is tagged, Core refuses what it cannot read in the content to r
 An object the Release would carry that this Core cannot read refuses the Release, because a Release may carry no object the Core that cuts it could not read:
 
 - `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`. Every such object is on the `cause` with its `objectType`, its id and why, and the message names each id. Repair or remove each broken one, then call again.
-- An object a newer Core wrote is one of them, with `VersionSkew` as its `type`. Nothing in it is broken, so the message names the dependency update instead of a repair. Update the `@elek-io/core` dependency to at least the version the item's `message` names, see [`provisioning.md`](./provisioning.md#troubleshooting). Until then that Project releases nothing.
+- An object whose file names a newer `coreVersion` than this Core is one of them, with `VersionSkew` as its `type`. Nothing in it is broken, so the message names the dependency update instead of a repair. Update the `@elek-io/core` dependency to at least the version the item's `message` names, see [`provisioning.md`](./provisioning.md#troubleshooting). Until then that Project releases nothing.
 - The check reads the Collections, Components, Assets, Entries, websites and Contracts of the two commits. The copies of a Contract's versions are compared by their file names alone, so one of those this Core cannot read refuses no Release.
-- An object the last Release holds in the same shape is one of them too, because this Release carries it again. Only `unreadable`, the list behind the major, leaves it out, since no later Release can repair a file that one carries, see [A Release an older Core made](#a-release-an-older-core-made).
+- An object the last Release holds with the same bytes is one of them too, because this Release carries it again. Only `unreadable`, the list behind the major, leaves it out, since no later Release can repair a file that one carries, see [A Release an older Core made](#a-release-an-older-core-made).
 
 Then every Destination of the Project is checked, and this is what it answers:
 
-- A Destination whose `destination.json` this Core cannot read refuses the Release. `prepare()`, `create()` and `createPreview()` throw `PreconditionFailed` with the reason `unreadable_objects`, each such Destination on the `cause` by its id and why, and the message names each id.
+- A Destination whose `destination.json` this Core cannot read on `draft` refuses the Release in the check above, as an object to release with `objectType: 'destination'`. One that this Core cannot read only in the working copy refuses here, with the same type and reason, each such Destination on the `cause` by its id and why, and the message names each id.
 
 - `prepare()` returns what the check found as `destinationIssues`, so an app names each Entry and each unmapped field before the editor starts the Release.
 - `create()` and `createPreview()` run the same check and throw `Conflict` while anything is left. Every item is on the error's `cause`, in the shape `checkAll()` answers, and the message names each website by its id, with the counts.
@@ -103,8 +103,8 @@ If `draft` has commits ahead of `main` but the diff finds no classified change, 
 While `unreadable` has items, the bump is `major` whatever the changes say:
 
 - Core could not read an object the last Release holds, so it cannot say what changed inside it, and a change nobody saw never goes out as a patch.
-- Each item names the object by its `objectType` and its id, with the `type`, `reason` and `message` of the error reading it raised.
-- No Entry is ever among them, and neither is an object the released state holds in the same shape, see [A Release an older Core made](#a-release-an-older-core-made).
+- Each item names the object by its `objectType` and its id, with the `type` and `message` of the error reading it raised, and its `reason` where that error carries one.
+- No Entry is ever among them, and neither is an object the released state holds with the same bytes, see [A Release an older Core made](#a-release-an-older-core-made).
 
 ### Every change a diff can carry
 
@@ -349,7 +349,7 @@ A Release keeps the file shapes the Core that made it wrote. They are migrated i
 
 - An object the tree holds is present, so none is reported as added or deleted because its file's shape moved since. Nor is one whose file git cannot hand over there at all, which a damaged object store leaves behind.
 - `unreadable` names every object the diff could not compare, each by its `objectType` and its id. `prepare()` names those the last Release holds, and `changes()` those of either side it compared.
-- An object both sides hold in the same shape is none of them. Its file says itself that nothing moved inside it, so such a Release is no major either. A Release of a Project that still holds that object is refused all the same, see [The check before a Release](#the-check-before-a-release).
+- An object both sides hold with the same bytes is none of them. Its file says itself that nothing moved inside it, so such a Release is no major either. A Release of a Project that still holds that object is refused all the same, see [The check before a Release](#the-check-before-a-release).
 - An Entry carries one change inside itself, that its Values moved. Where both sides are readable, its Values are compared. Where either side is not, its whole file is, so a Release that only rewrote such a file's shape is reported as `modified` too. No Entry is ever in `unreadable`.
 - For a Collection, a Component, an Asset, a website or a Contract, which part changed cannot be read, so such a Release reports that the object is there and no change inside it.
 
