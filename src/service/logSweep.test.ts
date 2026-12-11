@@ -301,8 +301,8 @@ beforeAll(async function () {
   ).rejects.toThrow();
 
   // The failure paths. `boundaryMessage` guards the service boundary, and
-  // eleven `warn` and `error` calls interpolate a raw `error.message`
-  // without it, so a failure has to be driven rather than reasoned about
+  // the `warn` and `error` calls that interpolate a raw `error.message`
+  // without it mean a failure has to be driven rather than reasoned about
   await sweepFailures(projectId, collection);
 
   await core.entries.delete({
