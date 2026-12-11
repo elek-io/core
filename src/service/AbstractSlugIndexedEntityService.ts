@@ -6,8 +6,10 @@ import {
   type ElekIoCoreOptions,
   type ObjectType,
   type ServiceType,
+  type UnreadableObject,
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import type { CacheService } from './CacheService.js';
 import type { GitService } from './GitService.js';
@@ -15,21 +17,21 @@ import type { JsonFileService } from './JsonFileService.js';
 import type { LogService } from './LogService.js';
 
 /**
- * The base for entities addressable by slug as well as by UUID.
+ * The base for entities addressable by slug as well as by UUID. It holds a
+ * per-Project UUID to slug map, so an entity can be resolved and its slug
+ * checked without reading every entity on every write. The map is derived
+ * rather than authoritative: it lives in memory per Core instance, a miss
+ * rebuilds it, a mutation drops its Project's index, and `CacheService`
+ * drops all of them whenever git rewrites a working tree.
  *
- * It holds a per-Project UUID to slug map, so an entity can be resolved and
- * slug uniqueness checked without reading every entity on every write. The
- * map is derived rather than authoritative: it lives in memory per Core
- * instance, a miss rebuilds it from the Project's entities of that type, a
- * mutation drops its Project's index, and `CacheService` drops all of them
- * whenever git rewrites a working tree.
+ * A write that claims a slug refuses while an entity of that type does not
+ * read, because the map cannot carry the slug of a file nobody can read.
  */
 export abstract class AbstractSlugIndexedEntityService<
   TFile = unknown,
 > extends AbstractEntityService {
-  private cachedSlugIndex: Map<string, Record<string, string>> = new Map();
-  private rebuildPromise: Map<string, Promise<Record<string, string>>> =
-    new Map();
+  private cachedSlugIndex: Map<string, SlugIndexState> = new Map();
+  private rebuildPromise: Map<string, Promise<SlugIndexState>> = new Map();
   /** Counts the clears, so a rebuild that spans one is not kept */
   private generation = 0;
 
@@ -86,9 +88,7 @@ export abstract class AbstractSlugIndexedEntityService<
    * on a miss, and on every call when caching is off. Concurrent rebuilds of
    * the same Project share one promise.
    */
-  protected async getSlugIndex(
-    projectId: string
-  ): Promise<Record<string, string>> {
+  protected async getSlugIndex(projectId: string): Promise<SlugIndexState> {
     if (this.cacheService.isEnabled) {
       const cached = this.cachedSlugIndex.get(projectId);
       if (cached) return cached;
@@ -116,8 +116,9 @@ export abstract class AbstractSlugIndexedEntityService<
   }
 
   /**
-   * Drops one Project's index after a create, update or delete, so the next
-   * lookup rebuilds it from disk, which already holds the change.
+   * Drops one Project's index after a create, update or delete, and before a
+   * refusal, so the next lookup rebuilds it from disk, which already holds
+   * the change or the repair.
    *
    * Never write an index back instead. One read before a git step can be
    * outdated by a clear that lands during it, and writing it back would
@@ -166,17 +167,17 @@ export abstract class AbstractSlugIndexedEntityService<
   }
 
   private async lookupBySlug(projectId: string, slug: string): Promise<string> {
-    const [only, ...more] = idsWithSlug(
-      await this.getSlugIndex(projectId),
-      slug
-    );
+    const { index } = await this.getSlugIndex(projectId);
+    const [only, ...more] = idsWithSlug(index, slug);
     if (only !== undefined && more.length === 0) {
       return only;
     }
 
-    // Rebuild and look again, because a cached index can be stale either way
-    this.cachedSlugIndex.delete(projectId);
-    const ids = idsWithSlug(await this.getSlugIndex(projectId), slug);
+    // Rebuild and look again, because a cached index can be stale either way,
+    // and only a rebuild started here may refuse
+    this.dropSlugIndex(projectId);
+    const fetched = await this.getSlugIndex(projectId);
+    const ids = idsWithSlug(fetched.index, slug);
     const [fresh] = ids;
     if (fresh !== undefined && ids.length === 1) {
       return fresh;
@@ -195,29 +196,71 @@ export abstract class AbstractSlugIndexedEntityService<
   }
 
   /**
-   * Rebuilds the slug index from every entity of this type the Project holds,
-   * listed the way a list lists them.
+   * Throws `Conflict` naming every other entity of this type that holds the
+   * slug, with their ids on the `cause`. `exclude` is the entity being
+   * updated, so saving it again under its own slug is allowed.
    *
-   * An entity whose file will not read or parse is warned about and left out,
-   * so it cannot be resolved by slug until it parses.
+   * It refuses first, with `PreconditionFailed`, while one of them does not
+   * read, because such an entity is out of the index and its slug can
+   * therefore not be kept free.
+   *
+   * @see ../../contributing/logging.md
+   */
+  protected async assertSlugIsFree(
+    projectId: string,
+    slug: string,
+    exclude?: string
+  ): Promise<void> {
+    let state = await this.getSlugIndex(projectId);
+    if (state.unreadable.length > 0) {
+      // Only a rebuild started here may refuse. A cached state, and one a
+      // rebuild for something else left, are both stale either way, and a
+      // file repaired since reads now
+      this.dropSlugIndex(projectId);
+      state = await this.getSlugIndex(projectId);
+      refuseUnreadable(
+        state.unreadable,
+        `${this.type}s of Project "${projectId}"`
+      );
+    }
+
+    // The ids alone, because the slug is made from a name a User typed
+    const holders = idsWithSlug(state.index, slug).filter(
+      (id) => id !== exclude
+    );
+    if (holders.length > 0) {
+      throw CoreError.conflict(
+        `${this.type} slug is already in use by ${this.type}${holders.length === 1 ? '' : 's'} ${holders.map((id) => `"${id}"`).join(' and ')}`,
+        holders
+      );
+    }
+  }
+
+  /**
+   * Rebuilds the slug index from every entity of this type the Project holds,
+   * listed the way a list lists them, and answers what did not read beside
+   * it.
+   *
+   * An entity whose file will not read or parse is left out of the index, so
+   * it cannot be resolved by slug, and named in `unreadable`, so a write
+   * cannot claim the slug it carries unseen.
    */
   private async rebuildSlugIndexInternal(
     projectId: string
-  ): Promise<Record<string, string>> {
+  ): Promise<SlugIndexState> {
     this.logService.info({
       source: 'core',
       message: `Rebuilding ${this.type} slug index for Project "${projectId}"`,
       meta: { 'elek.project.id': projectId, 'elek.object.type': this.type },
     });
 
-    const index: Record<string, string> = {};
     const references = await this.listReferences(
       this.entityObjectType,
       projectId
     );
-
-    for (const { id } of references) {
-      try {
+    const { list, unreadable } = await this.collectResults(
+      references.map(({ id }) => id),
+      async (id) => {
         const file = await this.jsonFileService.read(
           this.entityFilePath(projectId, id),
           this.entityFileSchema
@@ -225,24 +268,25 @@ export abstract class AbstractSlugIndexedEntityService<
         // read() infers from the schema field, which the subclass supplies
         // alongside TFile, so the two agree by construction but not by type
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        index[id] = this.extractSlug(file as TFile);
-      } catch (error) {
-        this.logService.warn({
-          source: 'core',
-          message: `Skipping ${this.type} "${id}" during slug index rebuild: ${error instanceof Error ? error.message : String(error)}`,
-          meta: {
-            'elek.project.id': projectId,
-            'elek.object.type': this.type,
-            'elek.object.id': id,
-            'exception.message':
-              error instanceof Error ? error.message : String(error),
-          },
-        });
+        return { id, slug: this.extractSlug(file as TFile) };
       }
-    }
+    );
 
-    return index;
+    return {
+      index: Object.fromEntries(list.map(({ id, slug }) => [id, slug])),
+      unreadable,
+    };
   }
+}
+
+/**
+ * A Project's UUID to slug map beside the entities of that type Core could
+ * not read, which the cache keeps and drops together, because a slug claim
+ * needs both to decide.
+ */
+interface SlugIndexState {
+  index: Record<string, string>;
+  unreadable: UnreadableObject[];
 }
 
 /** Every id the index holds under the slug, sorted */

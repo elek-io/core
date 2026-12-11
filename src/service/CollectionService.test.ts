@@ -27,6 +27,7 @@ import {
   createEntry,
   createProject,
   ensureCleanGitStatus,
+  expectCoreError,
   getFileHash,
   titleFieldDefinition,
 } from '../test/util.js';
@@ -285,7 +286,13 @@ describe('CollectionService - slug uniqueness', function () {
           },
         ],
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      type: 'Conflict',
+      // Every holder by id, never the slug the caller sent, which the
+      // service boundary would log. See contributing/logging.md
+      cause: [collection.id],
+      message: expect.not.stringContaining(collection.slug.plural) as string,
+    });
   });
 
   it('should reject updating a collection slug to conflict with an existing one', async function () {
@@ -333,13 +340,178 @@ describe('CollectionService - slug uniqueness', function () {
           plural: collection.slug.plural, // conflict
         },
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ type: 'Conflict', cause: [collection.id] });
 
     // Clean up
     await core.collections.delete({
       projectId: project.id,
       id: secondCollection.id,
     });
+  });
+});
+
+describe('CollectionService - a Collection that does not read', function () {
+  let project: Project & { destroy: () => Promise<void> };
+
+  beforeAll(async function () {
+    project = await createProject();
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  /** A Collection under the slugs given, with one text field */
+  async function collectionNamed(
+    on: ElekIoCore,
+    slug: { singular: string; plural: string }
+  ) {
+    const fieldDefinitionId = uuid();
+    return on.collections.create({
+      projectId: project.id,
+      icon: 'home',
+      name: {
+        singular: { en: slug.singular, de: slug.singular },
+        plural: { en: slug.plural, de: slug.plural },
+      },
+      slug,
+      description: { en: slug.plural, de: slug.plural },
+      entryTitleFieldDefinitionId: fieldDefinitionId,
+      fieldDefinitions: [titleFieldDefinition(fieldDefinitionId)],
+    });
+  }
+
+  it('refuses a write that claims a slug while a Collection of the Project does not read', async function () {
+    const unreadable = await collectionNamed(core, {
+      singular: 'older',
+      plural: 'olders',
+    });
+    const other = await collectionNamed(core, {
+      singular: 'other',
+      plural: 'others',
+    });
+    const filePath = core.util.pathTo.collectionFile(project.id, unreadable.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      // The slug the unreadable Collection carries is unknown, so no write
+      // can keep a slug free while it is there
+      await expectCoreError(
+        collectionNamed(reader, { singular: 'olde', plural: 'oldes' }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      await expectCoreError(
+        reader.collections.update({
+          ...other,
+          projectId: project.id,
+          slug: { singular: 'another', plural: 'anothers' },
+        }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      // An update that keeps its own slug claims none, so it still goes
+      // through and the Collection stays editable while the repair waits
+      await expect(
+        reader.collections.update({
+          ...other,
+          projectId: project.id,
+          description: { en: 'A new description', de: 'A new description' },
+        })
+      ).resolves.toMatchObject({
+        slug: { singular: 'other', plural: 'others' },
+      });
+      // A Component carries a slug of its own kind, which this file is none
+      // of, so a Component write goes through
+      await expect(
+        reader.components.create({
+          projectId: project.id,
+          name: { en: 'Beside', de: 'Beside' },
+          slug: 'beside-an-unreadable-collection',
+          description: null,
+          fieldDefinitions: [],
+        })
+      ).resolves.toMatchObject({ slug: 'beside-an-unreadable-collection' });
+      // Once the file reads again the next claim goes through, on the Core
+      // that just refused rather than a restarted one
+      await Fs.writeFile(filePath, asWritten);
+      await expect(
+        collectionNamed(reader, { singular: 'repaired', plural: 'repaireds' })
+      ).resolves.toMatchObject({ slug: { plural: 'repaireds' } });
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Fs.writeFile(filePath, asWritten);
+      await reader.dispose();
+    }
+  });
+
+  it('names every Collection that holds a slug two of them share', async function () {
+    const first = await collectionNamed(core, {
+      singular: 'shared',
+      plural: 'shareds',
+    });
+    const second = await collectionNamed(core, {
+      singular: 'own',
+      plural: 'owns',
+    });
+    // A second holder, as a merge or a hand edit can leave one, which no
+    // write of Core makes on its own
+    const secondPath = core.util.pathTo.collectionFile(project.id, second.id);
+    const asWritten = await Fs.readFile(secondPath, 'utf8');
+    await Fs.writeFile(
+      secondPath,
+      JSON.stringify(
+        {
+          ...(JSON.parse(asWritten) as object),
+          slug: { singular: 'own', plural: 'shareds' },
+        },
+        null,
+        2
+      )
+    );
+    const projectPath = core.util.pathTo.project(project.id);
+    await core.git.add(projectPath, [secondPath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'collection', id: second.id },
+    });
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const error = await collectionNamed(reader, {
+        singular: 'third',
+        plural: 'shareds',
+      }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      assert(error instanceof CoreError);
+      expect(error.type).toEqual('Conflict');
+      expect(error.message).toContain(first.id);
+      expect(error.message).toContain(second.id);
+      expect(error.cause).toEqual([first.id, second.id].toSorted());
+      // The slug is made from what a User typed, so it stays out of the
+      // message the service boundary logs
+      expect(error.message).not.toContain('shareds');
+    } finally {
+      await reader.dispose();
+    }
   });
 });
 

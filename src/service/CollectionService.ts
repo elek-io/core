@@ -136,15 +136,15 @@ export class CollectionService
   }
 
   /**
-   * Creates a new Collection
+   * Creates a new Collection. Core generates its `id`, while a
+   * field-definition `id` is the caller's own and becomes the identity
+   * later updates match on. `isSingleEntry` limits it to one Entry and is
+   * the one property `update` cannot change, so pass it here or never.
    *
-   * Core generates the Collection's `id`, but field-definition `id`s are
-   * caller-supplied (pass a UUID per field definition, for example via
-   * `uuid()`). They become the stable identity used to match field definitions
-   * on later updates, see `update`.
+   * Throws `PreconditionFailed` while a Collection of the Project does not
+   * read, and `Conflict` naming every Collection holding the plural slug.
    *
-   * `isSingleEntry` limits the Collection to one Entry and is the one
-   * property `update` cannot change, so pass it here or never.
+   * @see ../../contributing/error-handling-internals.md
    */
   public async create<T extends Collection = Collection>(
     props: CreateCollectionProps
@@ -165,21 +165,11 @@ export class CollectionService
       props,
       async (validatedProps) => {
         const id = uuid();
-        const slugPlural = slug(validatedProps.slug.plural);
 
-        const index = await this.getSlugIndex(validatedProps.projectId);
-
-        // Enforce collection slug uniqueness via index. The clashing
-        // Collection is named by id, never by the slug the caller sent,
-        // which the service boundary would log. See contributing/logging.md
-        const clashing = Object.entries(index).find(
-          ([, existing]) => existing === slugPlural
+        await this.assertSlugIsFree(
+          validatedProps.projectId,
+          validatedProps.slug.plural
         );
-        if (clashing) {
-          throw CoreError.conflict(
-            `Collection slug is already in use by Collection "${clashing[0]}"`
-          );
-        }
 
         const { projectId: _, ...validatedCollectionProps } = validatedProps;
         const collectionFile: CollectionFile = {
@@ -190,7 +180,7 @@ export class CollectionService
           isSingleEntry: validatedProps.isSingleEntry ?? false,
           slug: {
             singular: slug(validatedProps.slug.singular),
-            plural: slugPlural,
+            plural: validatedProps.slug.plural,
           },
           created: datetime(),
           updated: null,
@@ -298,14 +288,14 @@ export class CollectionService
   }
 
   /**
-   * Updates given Collection, enforcing Collection slug uniqueness.
+   * Updates given Collection. Field definitions are matched by `id`. Send
+   * back the `id` of every one you want to keep, a missing or changed `id`
+   * counts as a new field and removes the Entry data keyed to the old one.
    *
-   * Field definitions are matched by `id`. Send back the `id` of every field
-   * definition you want to keep, a missing or changed `id` counts as a new
-   * field and removes the Entry data keyed to the old one. Deterministic
-   * changes cascade automatically, a change that needs a decision throws
-   * `Conflict` with structured `EntryIssue[]` the caller can retry with
-   * `resolutions`. Changing `isSingleEntry` throws `Conflict`.
+   * A changed plural slug throws `PreconditionFailed` while a Collection of
+   * the Project does not read, and `Conflict` naming every Collection that
+   * holds it. A change needing a decision throws `Conflict` with structured
+   * `EntryIssue[]` to retry with `resolutions`, and so does `isSingleEntry`.
    *
    * @see ../../docs/schema-changes.md
    */
@@ -370,13 +360,12 @@ export class CollectionService
 
         assertResolutionSlugsAreKnown(resolutions, newFieldDefs);
 
-        const newSlugPlural = slug(validatedProps.slug.plural);
-
-        // If collection slug.plural changed, enforce uniqueness before mutating
-        if (prevCollectionFile.slug.plural !== newSlugPlural) {
-          await this.assertCollectionSlugIsAvailable(
+        const isSlugChanged =
+          prevCollectionFile.slug.plural !== validatedProps.slug.plural;
+        if (isSlugChanged) {
+          await this.assertSlugIsFree(
             validatedProps.projectId,
-            newSlugPlural,
+            validatedProps.slug.plural,
             validatedProps.id
           );
         }
@@ -475,7 +464,7 @@ export class CollectionService
           });
         });
 
-        if (prevCollectionFile.slug.plural !== newSlugPlural) {
+        if (isSlugChanged) {
           this.dropSlugIndex(validatedProps.projectId);
         }
 
@@ -507,28 +496,6 @@ export class CollectionService
         return componentFile.fieldDefinitions;
       }
     );
-  }
-
-  /**
-   * Throws when another Collection already uses the given plural slug.
-   *
-   * The current Collection is excluded so re-saving with an unchanged slug is
-   * allowed.
-   */
-  private async assertCollectionSlugIsAvailable(
-    projectId: Uuid,
-    newSlugPlural: string,
-    currentId: Uuid
-  ): Promise<void> {
-    const index = await this.getSlugIndex(projectId);
-    const existingUuid = Object.entries(index).find(
-      ([, slugPlural]) => slugPlural === newSlugPlural
-    );
-    if (existingUuid && existingUuid[0] !== currentId) {
-      throw CoreError.conflict(
-        `Collection slug is already in use by Collection "${existingUuid[0]}"`
-      );
-    }
   }
 
   /**

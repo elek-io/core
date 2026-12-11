@@ -60,7 +60,7 @@ import {
   withoutAcceptedContentLoss,
 } from '../util/contentLoss.js';
 import { migrateComponentFile } from './migrations/index.js';
-import { datetime, slug, uuid } from '../util/shared.js';
+import { datetime, uuid } from '../util/shared.js';
 import { componentRingOf } from '../util/componentRing.js';
 import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
 import type { GitService } from './GitService.js';
@@ -134,13 +134,13 @@ export class ComponentService
   }
 
   /**
-   * Writes the Component folder and its `component.json`, then commits, and
-   * puts the new slug into the in-memory index. Core generates the
-   * Component's `id`, but field-definition `id`s are caller-supplied and
-   * become the identity later updates match on.
+   * Writes the Component folder and its `component.json`, then commits.
+   * Core generates the Component's `id`, but field-definition `id`s are
+   * caller-supplied and become the identity later updates match on.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, `Conflict` on a slug already in use, and
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy,
+   * off the `draft` branch and while a Component of the Project does not
+   * read, `Conflict` naming every Component that holds the slug, and
    * `BadRequest` on a circular `ofComponents` reference.
    *
    * @see ../../contributing/error-handling-internals.md
@@ -170,20 +170,11 @@ export class ComponentService
         );
 
         const id = uuid();
-        const componentSlug = slug(validatedProps.slug);
 
-        const index = await this.getSlugIndex(validatedProps.projectId);
-
-        // Named by id, never by the slug the caller sent, which the
-        // service boundary would log. See contributing/logging.md
-        const clashing = Object.entries(index).find(
-          ([, existing]) => existing === componentSlug
+        await this.assertSlugIsFree(
+          validatedProps.projectId,
+          validatedProps.slug
         );
-        if (clashing) {
-          throw CoreError.conflict(
-            `Component slug is already in use by Component "${clashing[0]}"`
-          );
-        }
 
         const { projectId: _, ...validatedComponentProps } = validatedProps;
         const componentFile: ComponentFile = {
@@ -191,7 +182,7 @@ export class ComponentService
           objectType: 'component',
           id,
           coreVersion: this.coreVersion,
-          slug: componentSlug,
+          slug: validatedProps.slug,
           created: datetime(),
           updated: null,
         };
@@ -302,13 +293,13 @@ export class ComponentService
 
   /**
    * Field definitions are matched by `id`. Send back the `id` of every one
-   * you want to keep, a missing or changed `id` counts as a new field and
-   * removes the Entry data keyed to the old one. The Component file and every
-   * Entry the cascade rewrites land in one commit that rolls back as a unit.
+   * you keep, a missing or changed `id` is a new field and drops its Entry
+   * data. The file and the Entries it rewrites land in one commit.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, `Conflict` on a taken slug or an ambiguous change,
-   * carrying structured issues, and `BadRequest` on a circular reference.
+   * A changed slug throws `PreconditionFailed` while a Component of the
+   * Project does not read, and `Conflict` naming every Component that holds
+   * it. An ambiguous change throws `Conflict` carrying its issues, and a
+   * circular reference `BadRequest`.
    *
    * @see ../../docs/schema-changes.md
    */
@@ -356,13 +347,11 @@ export class ComponentService
           updated: datetime(),
         };
 
-        const newSlug = slug(validatedProps.slug);
-
-        // If component slug changed, enforce uniqueness before mutating
-        if (prevComponentFile.slug !== newSlug) {
-          await this.enforceComponentSlugIsUnique(
+        const isSlugChanged = prevComponentFile.slug !== validatedProps.slug;
+        if (isSlugChanged) {
+          await this.assertSlugIsFree(
             validatedProps.projectId,
-            newSlug,
+            validatedProps.slug,
             validatedProps.id
           );
         }
@@ -411,7 +400,7 @@ export class ComponentService
           });
         });
 
-        if (prevComponentFile.slug !== newSlug) {
+        if (isSlugChanged) {
           this.dropSlugIndex(validatedProps.projectId);
         }
 
@@ -419,28 +408,6 @@ export class ComponentService
         return this.toComponent(componentFile) as T;
       }
     );
-  }
-
-  /**
-   * Throws when another Component already uses the given slug.
-   *
-   * The current Component is excluded so re-saving with an unchanged slug is
-   * allowed.
-   */
-  private async enforceComponentSlugIsUnique(
-    projectId: Uuid,
-    newSlug: string,
-    componentId: Uuid
-  ): Promise<void> {
-    const index = await this.getSlugIndex(projectId);
-    const existingUuid = Object.entries(index).find(
-      ([, existingSlug]) => existingSlug === newSlug
-    );
-    if (existingUuid && existingUuid[0] !== componentId) {
-      throw CoreError.conflict(
-        `Component slug is already in use by Component "${existingUuid[0]}"`
-      );
-    }
   }
 
   /**
@@ -893,7 +860,7 @@ export class ComponentService
    * Returns all Component UUIDs for a given project
    */
   public async listAllIds(projectId: string): Promise<string[]> {
-    const index = await this.getSlugIndex(projectId);
+    const { index } = await this.getSlugIndex(projectId);
     return Object.keys(index);
   }
 
@@ -1003,10 +970,8 @@ export class ComponentService
   ): Promise<Array<{ type: 'collection' | 'component'; id: string }>> {
     const results: Array<{ type: 'collection' | 'component'; id: string }> = [];
 
-    const componentIndex = await this.getSlugIndex(projectId);
-    const otherIds = Object.keys(componentIndex).filter(
-      (id) => id !== componentId
-    );
+    const { index } = await this.getSlugIndex(projectId);
+    const otherIds = Object.keys(index).filter((id) => id !== componentId);
 
     for (const otherId of otherIds) {
       const other = await this.read({ projectId, id: otherId });
