@@ -295,6 +295,26 @@ describe('CollectionService - slug uniqueness', function () {
     });
   });
 
+  it('rejects a plural slug that is not canonical already', async function () {
+    // The slug a Collection is stored and checked under is the one that was
+    // sent, so the schema takes no string a slugifier would still change
+    const someFieldId = uuid();
+    await expect(
+      core.collections.create({
+        projectId: project.id,
+        icon: 'home',
+        name: {
+          singular: { en: 'Loud', de: 'Loud' },
+          plural: { en: 'Louds', de: 'Louds' },
+        },
+        slug: { singular: 'loud', plural: 'Not A Slug' },
+        description: { en: 'A loud slug', de: 'A loud slug' },
+        entryTitleFieldDefinitionId: someFieldId,
+        fieldDefinitions: [titleFieldDefinition(someFieldId)],
+      })
+    ).rejects.toMatchObject({ type: 'BadRequest' });
+  });
+
   it('should reject updating a collection slug to conflict with an existing one', async function () {
     // Create a second collection with a different slug
     const otherFieldId = uuid();
@@ -405,6 +425,24 @@ describe('CollectionService - a Collection that does not read', function () {
     // A Core of its own, because the one that wrote the file still holds it
     const reader = new ElekIoCore({ log: { level: 'debug' } });
     try {
+      // A read, a list and a delete claim no slug either, so the Project
+      // stays open to the repair rather than closing around it
+      await expect(
+        reader.collections.read({ projectId: project.id, id: other.id })
+      ).resolves.toMatchObject({ id: other.id });
+      const listed = await reader.collections.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
+      expect(listed.list.map(({ id }) => id)).toContain(other.id);
+      const spare = await collectionNamed(core, {
+        singular: 'spare',
+        plural: 'spares',
+      });
+      await expect(
+        reader.collections.delete({ projectId: project.id, id: spare.id })
+      ).resolves.toBeUndefined();
       // The slug the unreadable Collection carries is unknown, so no write
       // can keep a slug free while it is there
       await expectCoreError(
@@ -434,24 +472,6 @@ describe('CollectionService - a Collection that does not read', function () {
       ).resolves.toMatchObject({
         slug: { singular: 'other', plural: 'others' },
       });
-      // A read, a list and a delete claim no slug either, so the Project
-      // stays open to the repair rather than closing around it
-      await expect(
-        reader.collections.read({ projectId: project.id, id: other.id })
-      ).resolves.toMatchObject({ id: other.id });
-      const listed = await reader.collections.list({
-        projectId: project.id,
-        limit: 0,
-      });
-      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
-      expect(listed.list.map(({ id }) => id)).toContain(other.id);
-      const spare = await collectionNamed(core, {
-        singular: 'spare',
-        plural: 'spares',
-      });
-      await expect(
-        reader.collections.delete({ projectId: project.id, id: spare.id })
-      ).resolves.toBeUndefined();
       // A Component carries a slug of its own kind, which this file is none
       // of, so a Component write goes through
       await expect(

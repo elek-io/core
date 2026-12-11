@@ -2767,6 +2767,11 @@ describe('a create from the theme beside an object that does not read', function
       slug: { singular: 'crate', plural: 'crates' },
       fieldDefinitions: [textField('label')],
     });
+    await createCollectionOf({
+      projectId: themeProject.id,
+      slug: { singular: 'bin', plural: 'bins' },
+      fieldDefinitions: [textField('label')],
+    });
     themeContract = await core.contracts.export({
       projectId: themeProject.id,
       name: '@acme/beside-a-broken-object',
@@ -2929,6 +2934,15 @@ describe('a create from the theme beside an object that does not read', function
         'NotFound',
         'card'
       );
+      // A Collection of the theme needing no Component claims no Component
+      // slug, so the Component that does not read stops nothing
+      await expect(
+        core.destinations.createCollection({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: contractCollection('bins').id,
+        })
+      ).resolves.toMatchObject({ id: websiteId });
     } finally {
       await writeAndCommit(path, asWritten);
     }

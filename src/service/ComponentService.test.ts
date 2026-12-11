@@ -447,6 +447,20 @@ describe('ComponentService', function () {
     await core.components.delete({ projectId: project.id, id: comp.id });
   });
 
+  it('rejects a slug that is not canonical already', async function () {
+    // The slug a Component is stored and checked under is the one that was
+    // sent, so the schema takes no string a slugifier would still change
+    await expect(
+      core.components.create({
+        projectId: project.id,
+        name: { en: 'Loud', de: 'Loud' },
+        slug: 'Not A Slug',
+        description: null,
+        fieldDefinitions: [],
+      })
+    ).rejects.toMatchObject({ type: 'BadRequest' });
+  });
+
   it('should cascade slug renames through entry data for nested components', async function () {
     // Create inner component with a field we'll rename
     const innerFieldId = uuid();
@@ -1389,6 +1403,21 @@ describe('ComponentService - a Component that does not read', function () {
     // A Core of its own, because the one that wrote the file still holds it
     const reader = new ElekIoCore({ log: { level: 'debug' } });
     try {
+      // A read, a list and a delete claim no slug either, so the Project
+      // stays open to the repair rather than closing around it
+      await expect(
+        reader.components.read({ projectId: project.id, id: other.id })
+      ).resolves.toMatchObject({ id: other.id });
+      const listed = await reader.components.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
+      expect(listed.list.map(({ id }) => id)).toContain(other.id);
+      const spare = await componentNamed(core, 'a-spare-component');
+      await expect(
+        reader.components.delete({ projectId: project.id, id: spare.id })
+      ).resolves.toBeUndefined();
       // The slug the unreadable Component carries is unknown, so no write
       // can keep a slug free while it is there
       await expectCoreError(
@@ -1422,21 +1451,6 @@ describe('ComponentService - a Component that does not read', function () {
           fieldDefinitions: other.fieldDefinitions,
         })
       ).resolves.toMatchObject({ slug: 'readable-component' });
-      // A read, a list and a delete claim no slug either, so the Project
-      // stays open to the repair rather than closing around it
-      await expect(
-        reader.components.read({ projectId: project.id, id: other.id })
-      ).resolves.toMatchObject({ id: other.id });
-      const listed = await reader.components.list({
-        projectId: project.id,
-        limit: 0,
-      });
-      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
-      expect(listed.list.map(({ id }) => id)).toContain(other.id);
-      const spare = await componentNamed(core, 'a-spare-component');
-      await expect(
-        reader.components.delete({ projectId: project.id, id: spare.id })
-      ).resolves.toBeUndefined();
       // A Collection carries a slug of its own kind, which this file is
       // none of, so a Collection write goes through
       await expect(
