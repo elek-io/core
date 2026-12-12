@@ -62,10 +62,26 @@ export type ProjectFolder = z.infer<typeof projectFolderSchema>;
 export const projectBranchSchema = z.enum(['main', 'draft']);
 export type ProjectBranch = z.infer<typeof projectBranchSchema>;
 
+/**
+ * A Project's name, 1 to 200 long after trimming, counted in Unicode code
+ * points, so an emoji counts once. elek.io Cloud caps a name at the same
+ * 200, counted in UTF-16 code units, so it can still refuse one of 200 that
+ * holds an emoji
+ */
+export const projectNameSchema = z.string().trim().min(1).max(200);
+
+/**
+ * A Project's description, 1 to 500 long after trimming, counted like a name.
+ * A plain string rather than a translatable one, like the name
+ *
+ * @see ../../contributing/cloud-projects.md
+ */
+export const projectDescriptionSchema = z.string().trim().min(1).max(500);
+
 export const projectFileSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.project).readonly(),
-  name: z.string().trim().min(1),
-  description: z.string().trim().min(1),
+  name: projectNameSchema,
+  description: projectDescriptionSchema,
   version: versionSchema,
   settings: projectSettingsSchema,
 });
@@ -245,6 +261,13 @@ export const setRemoteOriginUrlProjectSchema = z.strictObject({
 });
 export type SetRemoteOriginUrlProjectProps = z.infer<
   typeof setRemoteOriginUrlProjectSchema
+>;
+
+export const removeRemoteOriginProjectSchema = z.strictObject({
+  id: uuidSchema.readonly(),
+});
+export type RemoveRemoteOriginProjectProps = z.infer<
+  typeof removeRemoteOriginProjectSchema
 >;
 
 export const getChangesProjectSchema = z.strictObject({

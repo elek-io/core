@@ -4,7 +4,7 @@ All services throw `CoreError` on failure, except `core.logger`, which throws a 
 
 ## CoreError
 
-A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
+A class extending `Error` with 10 typed variants (`src/util/shared.ts`):
 
 | Type | Status Code | Used For |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, or an object a site's build, an export or a Release needs that cannot be read |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
 | `VersionSkew` | 422 | Content written by a newer Core than installed |
+| `QuotaExceeded` | 402 | An elek.io Cloud organization's plan has no room left, such as for another Project |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
 | `Internal` | 500 | Git errors, FS errors, unexpected failures |
 
@@ -26,6 +27,8 @@ throw CoreError.badRequest('Invalid UUID format', zodError);
 throw CoreError.internal('Git command failed', originalError);
 throw CoreError.fromUnknown(caughtException); // wraps any unknown into Internal
 ```
+
+A `RateLimited` from elek.io Cloud also carries `retryAt`, when to call again in epoch milliseconds, or `null` when elek.io Cloud did not say. Every other error carries `null`.
 
 ## The message, the reason and the cause
 

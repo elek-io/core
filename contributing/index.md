@@ -31,6 +31,7 @@ About to change an area? Read its doc first, so you change behavior on purpose r
 - [`error-handling-internals.md`](./error-handling-internals.md) - how `CoreError` and validation work inside Core
 - [`logging.md`](./logging.md) - what a log file may contain and why names never appear in one, the shape and the levels of a record, the process error handlers, closing the logger, and handing a log file over
 - [`cloud.md`](./cloud.md) - the one seam every elek.io Cloud call goes through, and the token it holds
+- [`cloud-projects.md`](./cloud-projects.md) - the organization, Project and plan calls, `QuotaExceeded`, `retryAt` and a Project's caps
 - [`astro-entry.md`](./astro-entry.md) - the design and invariants behind `@elek-io/core/astro`
 - [`openapi-document.md`](./openapi-document.md) - how `GET /openapi.json` is generated, and the rule a recursive schema has to follow
 - [`api-reference.md`](./api-reference.md) - where the bundle behind `GET /` comes from, and why Core serves it itself

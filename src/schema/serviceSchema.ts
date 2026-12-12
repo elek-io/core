@@ -17,6 +17,9 @@ export const serviceTypeSchema = z.enum([
   'Reference',
   'Report',
   'Account',
+  'Organization',
+  'CloudProject',
+  'Plan',
   'Contract',
   'Destination',
 ]);
@@ -35,6 +38,7 @@ export const coreErrorTypeSchema = z.enum([
   'PreconditionFailed',
   'UpgradeFailed',
   'VersionSkew',
+  'QuotaExceeded',
   'RateLimited',
   'Internal',
 ]);
