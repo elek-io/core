@@ -85,6 +85,7 @@ export const collections = {
     loader: elekAssetsLoader({
       config,
       project: 'website',
+      collections: ['${seed.collectionId}'],
       imageDir: '${assetOutDir}',
     }),
   }),
@@ -105,7 +106,7 @@ export const collections = {
     // The integration read the config and provisioned from it
     expect(
       await Fs.pathExists(
-        Path.join(assetOutDir, `${seed.assetId}.${seed.assetExtension}`)
+        Path.join(assetOutDir, `${seed.assetSlug}.${seed.assetExtension}`)
       )
     ).toBe(true);
     // The loaders read the same declaration through their own import

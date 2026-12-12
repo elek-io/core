@@ -8,7 +8,7 @@ import { z } from '@hono/zod-openapi';
  * `offset` 0. `limit: 0` returns everything from `offset` on.
  */
 export const paginationSchema = z
-  .object({
+  .strictObject({
     limit: z.number().optional(),
     offset: z.number().optional(),
   })
@@ -22,7 +22,7 @@ export type PaginationProps = z.infer<typeof paginationSchema>;
  *
  * `apiKey` is sent as an `Authorization: Bearer` header on every call.
  */
-export const apiClientSchema = z.object({
+export const apiClientSchema = z.strictObject({
   baseUrl: z.url(),
   apiKey: z.string(),
 });

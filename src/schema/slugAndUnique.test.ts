@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { uuid } from '../test/setup.js';
+import { z } from '@hono/zod-openapi';
 import {
+  entryTitleFieldTypeSchema,
   slugFieldDefinitionSchema,
   slugSeparatorSchema,
   stringFieldDefinitionSchema,
@@ -64,8 +66,29 @@ function makeCollectionFile(fieldDefinitions: unknown[]) {
     slug: { singular: 'product', plural: 'products' },
     description: { en: 'desc' },
     icon: 'home',
+    isSingleEntry: false,
+    entryTitleFieldDefinitionId: entryTitleIdOf(fieldDefinitions),
     fieldDefinitions,
   };
+}
+
+/**
+ * The id of the first definition that can title an Entry, so every Collection
+ * below names one without each test saying so. They arrive as `unknown`,
+ * because some of these tests build a definition on purpose that is invalid.
+ */
+function entryTitleIdOf(fieldDefinitions: unknown[]): string {
+  const canTitle = z.object({
+    id: z.string(),
+    fieldType: entryTitleFieldTypeSchema,
+  });
+  for (const fieldDefinition of fieldDefinitions) {
+    const parsed = canTitle.safeParse(fieldDefinition);
+    if (parsed.success) {
+      return parsed.data.id;
+    }
+  }
+  return uuid();
 }
 
 function makeComponentFile(fieldDefinitions: unknown[]) {
@@ -260,4 +283,6 @@ describe('uniqueness forbidden inside components', () => {
 // Ensures the FieldDefinition union now includes slug for downstream consumers.
 const _slugIsFieldDefinition: FieldDefinition =
   slugFieldDefinitionSchema.parse(makeSlugFieldDef());
+// Without this read tsc reports TS6133 for the constant above.
+// oxlint-disable-next-line typescript/no-meaningless-void-operator
 void _slugIsFieldDefinition;

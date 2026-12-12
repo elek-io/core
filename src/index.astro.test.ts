@@ -79,6 +79,7 @@ export const collections = {
     loader: elekAssetsLoader({
       config,
       project: 'website',
+      collections: ['${collection.id}'],
       imageDir: '${assetOutDir}',
     }),
   }),
@@ -110,7 +111,7 @@ export const collections = {
     // Verify the Asset file was actually saved to disk
     const savedAssetPath = Path.join(
       assetOutDir,
-      `${asset.id}.${asset.extension}`
+      `${asset.slug}.${asset.extension}`
     );
     expect(await Fs.pathExists(savedAssetPath)).toBe(true);
 
@@ -222,7 +223,12 @@ export const collections = {
     const config: ElekConfig = { projects: { website: { id: 'not-a-uuid' } } };
 
     expect(() =>
-      elekAssetsLoader({ config, project: 'website', imageDir: '.' })
+      elekAssetsLoader({
+        config,
+        project: 'website',
+        collections: ['posts'],
+        imageDir: '.',
+      })
     ).toThrow(/invalid/i);
   });
 

@@ -60,18 +60,22 @@ export const createReportBaseSchema = z.object({
 });
 export type CreateReportBase = z.infer<typeof createReportBaseSchema>;
 
-export const createFeedbackReportSchema = createReportBaseSchema.extend({
-  type: z.literal(reportTypeSchema.enum.feedback),
-});
+export const createFeedbackReportSchema = createReportBaseSchema
+  .extend({
+    type: z.literal(reportTypeSchema.enum.feedback),
+  })
+  .strict();
 export type CreateFeedbackReportProps = z.infer<
   typeof createFeedbackReportSchema
 >;
 
-export const createBugReportSchema = createReportBaseSchema.extend({
-  type: z.literal(reportTypeSchema.enum.bug),
-  /** Consent to attaching a log tail */
-  hasLogConsent: z.boolean(),
-});
+export const createBugReportSchema = createReportBaseSchema
+  .extend({
+    type: z.literal(reportTypeSchema.enum.bug),
+    /** Consent to attaching a log tail */
+    hasLogConsent: z.boolean(),
+  })
+  .strict();
 export type CreateBugReportProps = z.infer<typeof createBugReportSchema>;
 
 export const createReportSchema = z.discriminatedUnion('type', [

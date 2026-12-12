@@ -24,6 +24,8 @@ This produces a typed client plus the supporting types in `outDir`. With `langua
 
 `language: 'js'` needs the compiler, see [Compiling to JavaScript](#compiling-to-javascript).
 
+A Project, Collection or Component that Core cannot read stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, rather than generating the client without it.
+
 ### Using the client
 
 The client is constructed with a `baseUrl` and `apiKey`, and reads content over HTTP. It exposes typed, validated accessors that mirror the [local REST API](./local-api.md) - for example, listing a Collection's Entries:
@@ -44,6 +46,12 @@ const { list, total } = await client.content.v1.projects[
 ```
 
 Each call fetches from `baseUrl` and validates the response against a Zod schema built from the Collection's field definitions, so a malformed response is caught rather than silently mistyped.
+
+A key the client does not know is refused where it is passed, with a `ZodError` naming it:
+
+- `apiClient({ baseUrl, apiKey })` refuses one at construction.
+- `list()` refuses one in its pagination, on every call.
+- A client generated earlier refuses the pagination key as well, because the schema it parses is the installed Core's. Its own constructor parses the two keys it read rather than what it was handed, so it takes an unknown key there until the client is generated again.
 
 **The client is not standalone - it needs an API to talk to.** Point `baseUrl` at a running [local API](./local-api.md) (`elek api:start`) or any compatible elek.io endpoint.
 
@@ -73,7 +81,7 @@ An Astro site needs none of it:
 - The [loaders](./usage.md#astro-integration) supply its types, for the shape they transform an Entry into rather than for the stored one.
 - Their item union is discriminated on the Component's slug rather than on an id constant, see [Rendering a dynamic field](./usage.md#rendering-a-dynamic-field). The id is on every item there too, so both can be read side by side.
 
-A single Project writes `types.ts`. Multiple Projects write one `types-{projectId}.ts` per Project. With no Projects in the data directory nothing is written and the command exits successfully, for either language.
+A single Project writes `types.ts`. Multiple Projects write one `types-{projectId}.ts` per Project. With no Projects in the data directory nothing is written and the command exits successfully, for either language. A Collection or Component that Core cannot read stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, and so does a Project under `all`.
 
 `language: 'js'` needs the compiler, see [Compiling to JavaScript](#compiling-to-javascript).
 

@@ -8,7 +8,7 @@ import {
   vi,
 } from 'vitest';
 import core, { uuid, type MarkdownFeatures } from '../test/setup.js';
-import { createProject } from '../test/util.js';
+import { createProject, titleFieldDefinition } from '../test/util.js';
 import { CoreError } from '../util/shared.js';
 import { defineElekConfig } from './elekConfig.js';
 import { elekCollections } from './collections.js';
@@ -45,6 +45,7 @@ async function createCollectionWithSlug(
   singular: string,
   plural: string
 ) {
+  const titleFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'home',
@@ -54,7 +55,8 @@ async function createCollectionWithSlug(
     },
     slug: { singular, plural },
     description: { en: `The ${plural}`, de: `The ${plural}` },
-    fieldDefinitions: [],
+    entryTitleFieldDefinitionId: titleFieldDefinitionId,
+    fieldDefinitions: [titleFieldDefinition(titleFieldDefinitionId)],
   });
 }
 
@@ -178,16 +180,51 @@ describe('elekCollections', function () {
     expect(Object.keys(collections)).toEqual(['websiteProducts']);
   });
 
-  it('should derive no Collections at all when the key is left out', async function () {
+  it('should refuse Assets whose Project contributes no Collection', async function () {
+    // An Assets collection publishes what the Collections this site reads
+    // reference, so naming none of them would copy nothing without a word
     const config = defineElekConfig({
       projects: { website: { id: project.id } },
     });
 
-    const collections = await elekCollections(config, {
-      assets: { website: true },
-    });
+    let error: unknown = null;
+    try {
+      await elekCollections(config, { assets: { website: true } });
+    } catch (e) {
+      error = e;
+    }
 
-    expect(Object.keys(collections)).toEqual(['websiteAssets']);
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('BadRequest');
+    expect(error instanceof CoreError && error.message).toContain(
+      'name no Collection'
+    );
+    expect(error instanceof CoreError && error.message).toContain('website');
+  });
+
+  it('should refuse deriving everything of a Project that holds no Collection', async function () {
+    // The bare call derives every Collection, which is none here, so its
+    // Assets collection would publish nothing either
+    const empty = await createProject('Derived Collections Empty');
+    try {
+      const config = defineElekConfig({
+        projects: { website: { id: empty.id } },
+      });
+
+      const error = await elekCollections(config).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      const message = error instanceof CoreError ? error.message : '';
+      expect(message).toContain('name no Collection');
+      // The bare call has no options to name a Collection in and nothing in
+      // the Project to name, so the message names the way out it does have
+      expect(message).toContain('add the Collection the site reads');
+    } finally {
+      await empty.destroy();
+    }
   });
 
   it('should take the Assets directories of a named alias', async function () {
@@ -196,10 +233,14 @@ describe('elekCollections', function () {
     });
 
     const collections = await elekCollections(config, {
+      collections: { website: ['products'] },
       assets: { website: { imageDir: './src/media' } },
     });
 
-    expect(Object.keys(collections)).toEqual(['websiteAssets']);
+    expect(Object.keys(collections).toSorted()).toEqual([
+      'websiteAssets',
+      'websiteProducts',
+    ]);
   });
 
   it('should accept a Collection UUID as well as its slug', async function () {
@@ -260,6 +301,7 @@ describe('elekCollections', function () {
     // excluding the Assets collection breaks it at render time, in a
     // template far away from the config that caused it
     const referencing = await createProject('Derived Collections References');
+    const titleFieldDefinitionId = uuid();
     try {
       await core.collections.create({
         projectId: referencing.id,
@@ -270,7 +312,9 @@ describe('elekCollections', function () {
         },
         slug: { singular: 'post', plural: 'posts' },
         description: { en: 'The posts', de: 'The posts' },
+        entryTitleFieldDefinitionId: titleFieldDefinitionId,
         fieldDefinitions: [
+          titleFieldDefinition(titleFieldDefinitionId),
           {
             id: uuid(),
             slug: 'cover',
@@ -327,6 +371,7 @@ describe('elekCollections', function () {
     const referencing = await createProject('Derived Collections Markdown');
     try {
       async function createBodyCollection(assetReferences: boolean) {
+        const titleFieldDefinitionId = uuid();
         return core.collections.create({
           projectId: referencing.id,
           icon: 'home',
@@ -342,7 +387,9 @@ describe('elekCollections', function () {
             plural: assetReferences ? 'notes' : 'plain-notes',
           },
           description: { en: 'The notes', de: 'The notes' },
+          entryTitleFieldDefinitionId: titleFieldDefinitionId,
           fieldDefinitions: [
+            titleFieldDefinition(titleFieldDefinitionId),
             {
               id: uuid(),
               slug: 'body',
@@ -455,6 +502,24 @@ describe('elekCollections', function () {
     });
 
     await expect(elekCollections(config)).rejects.toThrow(/missing/);
+  });
+
+  it('should fail when the channel asks for content the working copy has not got', async function () {
+    // The Project is the working copy of another application, which holds
+    // its drafts, so a deployment-wide ELEK_IO_CHANNEL naming a Release
+    // reaches nothing it could build
+    const config = defineElekConfig({
+      projects: { website: { id: project.id } },
+    });
+    vi.stubEnv('ELEK_IO_CHANNEL', 'release');
+
+    try {
+      await expect(elekCollections(config)).rejects.toThrow(
+        /ELEK_IO_CHANNEL asks for "release"/
+      );
+    } finally {
+      vi.stubEnv('ELEK_IO_CHANNEL', undefined);
+    }
   });
 
   it('should accept only the declared aliases in the assets option', function () {

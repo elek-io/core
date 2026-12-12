@@ -353,14 +353,27 @@ A string field with `isUnique: true` (and the always-unique `slug` type) is enfo
   - Comparison is byte-for-byte. The schema trims a value but does not Unicode-normalize it, so two visually identical strings in different normal forms, NFC and NFD, count as distinct.
   - For case-insensitive uniqueness, or to collapse look-alikes, use a `slug` field with `lowercase: true`.
 - **Nulls never collide.** Unset / `null` language slots are not indexed, so any number of Entries may leave a unique field empty.
-- **On collision,** create / update throws a `Conflict` `CoreError` whose `cause` is an array of `UniqueValueConflict` objects (`collectionId`, `fieldDefinitionId`, `fieldSlug`, `language`, `value`, `conflictingEntryId`), collecting every violation at once.
-- **No auto-resolution.** Core does not suffix a colliding value (there is no `-2` fallback). Because slug and unique values are author-supplied, the caller retries with a different value, using the `value` and `conflictingEntryId` on the returned conflict to decide what to change.
-- **Turning a field unique** over a Collection that already has duplicates is rejected: the Collection update surfaces `unique_collision` entry issues you resolve the same way as other field-definition changes (see [`schema-changes.md`](./schema-changes.md)). Each issue carries `value`, `language` and `conflictingEntryId`, mirroring `UniqueValueConflict`, so an editor can show what clashed.
+- **On collision,** create / update throws a `Conflict` `CoreError` whose `cause` is an array of `UniqueValueConflict` objects (`collectionId`, `fieldDefinitionId`, `fieldSlug`, `language`, `value`, `conflictingEntryIds`), collecting every violation at once. `conflictingEntryIds` names every Entry already holding the value.
+- **No auto-resolution.** Core does not suffix a colliding value (there is no `-2` fallback). Because slug and unique values are author-supplied, the caller retries with a different value, using the `value` and `conflictingEntryIds` on the returned conflict to decide what to change.
+- **Turning a field unique** over a Collection that already has duplicates is rejected: the Collection update surfaces `unique_collision` entry issues you resolve the same way as other field-definition changes (see [`schema-changes.md`](./schema-changes.md)). Every holder gets an issue carrying `value`, `language` and `conflictingEntryIds`, so no holder is kept for you.
 - **Scope.** Uniqueness is single-field and Collection-scoped. There is no compound / multi-field uniqueness, and `isUnique` / `slug` are not allowed inside Components (see [`features.md`](./features.md#intentional-constraints)).
 
 Enforcement scans the Collection's Entries on each write rather than relying on a persisted index, so it stays correct for Entries brought in by a pull or merge that never passed through Core's write path.
 
 The check is a scan-then-write rather than an atomic transaction, so it assumes a single serialized writer (the same assumption Core's Collection and Component slug uniqueness already makes). Two writes racing in parallel for the same value could both pass the scan, so a caller that issues concurrent writes to one Collection must serialize them itself.
+
+## Titling an Entry
+
+Every Collection names the field definition whose Value titles its Entries, in `entryTitleFieldDefinitionId`. An app reads that Value to name an Entry in a list, a picker or a breadcrumb, so every app names an Entry the same way however the Collection's fields are ordered.
+
+Only a one-line field type can title an Entry: `text`, `email`, `url`, `ipv4`, `date`, `time`, `datetime`, `telephone`, `slug`, `select`. Both variants of `select` can, string and number. No other field type can, `textarea` included. `entryTitleFieldTypeSchema` parses that list and `EntryTitleFieldType` is its type, so an app can offer exactly those.
+
+- The id has to belong to one of the Collection's own field definitions, at the top level or inside a group. A group's own id is not one, and neither is a field definition of a Component, which is shared between Collections.
+- `core.collections.create()` and `core.collections.update()` both require it, so a Collection needs at least one one-line field definition. Either call throws `BadRequest` when the id is missing or names something that cannot title an Entry, and writes nothing.
+- An update that removes the named field definition, or changes it to a type that cannot title an Entry, is refused unless the same call names another one.
+- A Collection file without it fails to parse, so a Project written by an earlier Core has to add it to every `collection.json`. A Collection holding no one-line field definition at all has to gain one first, and its Entries hold no Value for it until each is updated.
+- Until its file names one, `core.collections.read()` throws `Internal` for that Collection, and `core.collections.list()` answers it in `unreadable` rather than in `list`, while still counting it in `total`.
+- The named field definition is not forced to be required, so its Value can be empty in every language. An app needs something to show where it is.
 
 ## Field grouping
 

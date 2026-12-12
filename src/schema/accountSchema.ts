@@ -38,14 +38,14 @@ export const cloudSessionSchema = z.object({
 });
 export type CloudSession = z.infer<typeof cloudSessionSchema>;
 
-export const signUpSchema = z.object({
+export const signUpSchema = z.strictObject({
   name: baseUserSchema.shape.name,
   email: baseUserSchema.shape.email,
   password: accountPasswordSchema,
 });
 export type SignUpProps = z.infer<typeof signUpSchema>;
 
-export const signInSchema = z.object({
+export const signInSchema = z.strictObject({
   email: baseUserSchema.shape.email,
   /**
    * Not held to the 12 a new password needs, so a wrong one is refused by

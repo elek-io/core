@@ -9,13 +9,17 @@ import {
 import { valueSchema } from './valueSchema.js';
 import { entryExportSchema } from './entrySchema.js';
 import {
+  entryTitleFieldDefinitionSuperRefinement,
   fieldDefinitionOrGroupSchema,
   fieldDefinitionSlugUniquenessSuperRefinement,
   slugSourceReferencesSuperRefinement,
 } from './fieldSchema.js';
 import { baseFileSchema } from './fileSchema.js';
 
-export const collectionFileSchema = baseFileSchema.extend({
+// Every derived schema picks or omits from this one rather than from
+// `collectionFileSchema`, because zod refuses both on a schema carrying a
+// refinement, and each adds the same refinement back.
+const collectionFileShapeSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.collection).readonly(),
   name: z.object({
     singular: partialTranslatableStringSchema,
@@ -27,17 +31,33 @@ export const collectionFileSchema = baseFileSchema.extend({
   }),
   description: partialTranslatableStringSchema,
   icon: supportedIconSchema,
+  /**
+   * Whether the Collection is limited to one Entry, a Single Entry, which is
+   * what one-off content such as contact details is kept in.
+   *
+   * Set when the Collection is created and never changed afterwards.
+   */
+  isSingleEntry: z.boolean(),
   fieldDefinitions: z
     .array(fieldDefinitionOrGroupSchema)
     .superRefine(fieldDefinitionSlugUniquenessSuperRefinement)
     .superRefine(slugSourceReferencesSuperRefinement),
+  /**
+   * The field definition whose Value titles every Entry of this Collection,
+   * which is required and has to be one of the definitions above.
+   */
+  entryTitleFieldDefinitionId: uuidSchema,
 });
+
+export const collectionFileSchema = collectionFileShapeSchema.superRefine(
+  entryTitleFieldDefinitionSuperRefinement
+);
 export type CollectionFile = z.infer<typeof collectionFileSchema>;
 
 export const collectionSchema = collectionFileSchema.openapi('Collection');
 export type Collection = z.infer<typeof collectionSchema>;
 
-export const collectionHistorySchema = z.object({
+export const collectionHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
 });
@@ -48,7 +68,7 @@ export const collectionExportSchema = collectionSchema.extend({
 });
 export type CollectionExport = z.infer<typeof collectionExportSchema>;
 
-export const createCollectionSchema = collectionFileSchema
+export const createCollectionSchema = collectionFileShapeSchema
   .omit({
     id: true,
     objectType: true,
@@ -58,17 +78,24 @@ export const createCollectionSchema = collectionFileSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
-  });
+    /**
+     * Limits the Collection to one Entry. Left out, it holds a list, which
+     * is what every Collection was before Single Entries existed.
+     */
+    isSingleEntry: z.boolean().optional(),
+  })
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type CreateCollectionProps = z.infer<typeof createCollectionSchema>;
 
-export const readCollectionSchema = z.object({
+export const readCollectionSchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
 });
 export type ReadCollectionProps = z.infer<typeof readCollectionSchema>;
 
-export const readBySlugCollectionSchema = z.object({
+export const readBySlugCollectionSchema = z.strictObject({
   slug: slugSchema,
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
@@ -77,7 +104,7 @@ export type ReadBySlugCollectionProps = z.infer<
   typeof readBySlugCollectionSchema
 >;
 
-export const updateCollectionSchema = collectionFileSchema
+export const updateCollectionSchema = collectionFileShapeSchema
   .pick({
     id: true,
     name: true,
@@ -85,30 +112,39 @@ export const updateCollectionSchema = collectionFileSchema
     description: true,
     icon: true,
     fieldDefinitions: true,
+    entryTitleFieldDefinitionId: true,
   })
   .extend({
     projectId: uuidSchema.readonly(),
+    /**
+     * Whether the Collection is a Single Entry, which `update` can only
+     * repeat. Another value than the one it was created with throws
+     * `Conflict`, and leaving it out keeps what the Collection holds.
+     */
+    isSingleEntry: z.boolean().optional(),
     resolutions: z
       .record(uuidSchema, z.record(slugSchema, valueSchema))
       .optional(),
     acceptedContentLoss: z.array(uuidSchema).optional(),
-  });
+  })
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type UpdateCollectionProps = z.infer<typeof updateCollectionSchema>;
 
 export const deleteCollectionSchema = readCollectionSchema.extend({});
 export type DeleteCollectionProps = z.infer<typeof deleteCollectionSchema>;
 
-export const countCollectionsSchema = z.object({
+export const countCollectionsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountCollectionsProps = z.infer<typeof countCollectionsSchema>;
 
 export const migrateCollectionSchema = z.looseObject(
-  collectionFileSchema.pick({ id: true, coreVersion: true }).shape
+  collectionFileShapeSchema.pick({ id: true, coreVersion: true }).shape
 );
 export type MigrateCollectionProps = z.infer<typeof migrateCollectionSchema>;
 
-export const resolveCollectionIdSchema = z.object({
+export const resolveCollectionIdSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   idOrSlug: z.string(),
 });

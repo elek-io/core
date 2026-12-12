@@ -110,7 +110,9 @@ const _footnoteDefinition: MatchesUpstream<
 const _root: MatchesUpstream<MdAstRoot, Root> = true;
 
 // Mark all constants as intentionally unused (linter / tsc noUnusedLocals).
-// The drift check is the type-level assertion on the right-hand side.
+// The drift check is the type-level assertion on the right-hand side. Without
+// this read tsc reports TS6133 for every one of them.
+// oxlint-disable-next-line typescript/no-meaningless-void-operator
 void [
   _text,
   _inlineCode,

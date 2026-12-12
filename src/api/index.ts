@@ -138,9 +138,6 @@ export class LocalApi {
         // Core serves Scalar's bundle itself, so the page loads nothing from
         // jsDelivr and renders with no network at all
         cdn: scalarBundleRoute,
-        // Scalar's own typefaces are only served from fonts.scalar.com, so the
-        // page renders in the system font stack instead
-        withDefaultFonts: false,
         // Scalar's Developer Tools bar offers Share, Register and Generate
         // SDK, which each work through an account on Scalar
         showDeveloperTools: 'never',

@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { uuidSchema } from '../schema/baseSchema.js';
+import { contractSchema } from '../schema/contractSchema.js';
 import { contentRefSchema } from '../schema/projectSchema.js';
 import { CoreError } from '../util/shared.js';
 
@@ -22,16 +23,26 @@ export interface ElekProjectDeclaration {
   remoteUrl?: string;
   /**
    * What `elek()` provisions: a channel (`release`, `preview` or `draft`)
-   * or an exact Release version. Nothing else reads it, so on a Project
-   * declared without a `remoteUrl` it has no effect and the loaders read
-   * whatever the data directory already holds.
+   * or an exact Release version. Nothing else reads it, so a Project
+   * declared with a `ref` and no `remoteUrl` fails the config.
    *
    * The ELEK_IO_CHANNEL environment variable overrides it with a channel
-   * only, so an exact Release version there throws `BadRequest`.
+   * only, so an exact Release version there throws `BadRequest`. Without a
+   * `remoteUrl`, that variable naming `release` or `preview` makes every
+   * loader refuse the copy in the data directory, which holds drafts.
    *
    * @default 'release'
    */
   ref?: string;
+  /**
+   * The Destination of this Project the site builds on, by its own name or
+   * its id, which makes the site read the Project's Entries in the shape of
+   * the site's own Contract rather than in the Project's.
+   *
+   * Needs `contract` on the config beside it. Left out, the site reads the
+   * Project's own Collections, which is what it did before Contracts.
+   */
+  destination?: string;
 }
 
 export interface ElekConfig {
@@ -43,6 +54,16 @@ export interface ElekConfig {
    * `BadRequest` rather than producing an unusable key at sync time.
    */
   projects: Record<string, ElekProjectDeclaration>;
+  /**
+   * This site's own Contract, imported from the `elek.contract.json` beside
+   * the config rather than discovered, and read by every Project declared
+   * with a `destination`.
+   *
+   * Typed as data because TypeScript types a JSON import from its file. The
+   * config validates it against Core's own schema instead, so a file that is
+   * no Contract fails where you declared it.
+   */
+  contract?: unknown;
 }
 
 /**
@@ -51,36 +72,76 @@ export interface ElekConfig {
  */
 const aliasPattern = /^[a-z][a-zA-Z0-9]*$/;
 
-const elekProjectDeclarationSchema = z.strictObject({
-  id: uuidSchema,
-  remoteUrl: z.string().trim().min(1).optional(),
-  ref: contentRefSchema.optional(),
-});
+const elekProjectDeclarationSchema = z
+  .strictObject({
+    id: uuidSchema,
+    remoteUrl: z.string().trim().min(1).optional(),
+    ref: contentRefSchema.optional(),
+    destination: z.string().trim().min(1).optional(),
+  })
+  // Only elek() reads the ref, and it provisions from the remoteUrl, so
+  // a ref beside no remoteUrl is read by nothing while the site builds
+  // whatever the data directory happens to hold
+  .superRefine((declaration, context) => {
+    if (declaration.ref !== undefined && declaration.remoteUrl === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ref'],
+        message:
+          'A ref is what elek() provisions from the remote, so add a remoteUrl to this Project, or drop the ref and let the loaders read the copy in the data directory',
+      });
+    }
+  });
 
-const elekConfigSchema = z.strictObject({
-  projects: z
-    .record(z.string(), elekProjectDeclarationSchema)
-    .superRefine((projects, context) => {
-      const aliases = Object.keys(projects);
-      if (aliases.length === 0) {
-        context.addIssue({
-          code: 'custom',
-          message: 'Declare at least one Project',
-        });
-      }
-      for (const alias of aliases) {
-        if (aliasPattern.test(alias)) {
-          continue;
+const elekConfigSchema = z
+  .strictObject({
+    projects: z
+      .record(z.string(), elekProjectDeclarationSchema)
+      .superRefine((projects, context) => {
+        const aliases = Object.keys(projects);
+        if (aliases.length === 0) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Declare at least one Project',
+          });
         }
-        context.addIssue({
-          code: 'custom',
-          path: [alias],
-          message:
-            'A Project alias must start with a lowercase letter and continue with letters or digits, because it prefixes the keys of the derived collections',
-        });
-      }
-    }),
-});
+        for (const alias of aliases) {
+          if (aliasPattern.test(alias)) {
+            continue;
+          }
+          context.addIssue({
+            code: 'custom',
+            path: [alias],
+            message:
+              'A Project alias must start with a lowercase letter and continue with letters or digits, because it prefixes the keys of the derived collections',
+          });
+        }
+      }),
+    contract: contractSchema.optional(),
+  })
+  // A site reads its Entries through a Destination and its own Contract
+  // together, so one without the other is a half-wired site rather than a
+  // default. Both halves say so where they were written.
+  .superRefine((config, context) => {
+    const named = Object.entries(config.projects).filter(([, declaration]) => {
+      return declaration.destination !== undefined;
+    });
+    if (named.length > 0 && config.contract === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['contract'],
+        message: `Project "${named[0]?.[0] ?? ''}" names a Destination, so add this site's own elek.contract.json as "contract"`,
+      });
+    }
+    if (named.length === 0 && config.contract !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['contract'],
+        message:
+          'No declared Project names a Destination, so nothing reads this Contract. Add "destination" to the Project the site builds on, or drop the Contract',
+      });
+    }
+  });
 
 /**
  * Validates an elek config and throws a `BadRequest` naming what is

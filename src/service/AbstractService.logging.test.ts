@@ -35,6 +35,22 @@ describe('a failure at a service boundary is structured, not prefixed', function
     error.mockRestore();
   });
 
+  it('keeps the name of a refused key out of the log, as the shape of any Zod failure', async function () {
+    const error = vi.spyOn(core.logger, 'error');
+    // TypeScript does not check a key in a spread, which is how a
+    // misspelled one reaches Core at all
+    const misspelled = { commitHsh: 'abc' };
+
+    await expect(
+      core.projects.read({ id: uuid(), ...misspelled })
+    ).rejects.toThrow('commitHsh');
+
+    const message = error.mock.calls[0]?.[0].message ?? '';
+    expect(message).toEqual('Validation failed at <root> (unrecognized_keys)');
+    expect(message).not.toContain('commitHsh');
+    error.mockRestore();
+  });
+
   it('carries the status code of a failure a method did not expect', async function () {
     const error = vi.spyOn(core.logger, 'error');
 

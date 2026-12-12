@@ -100,6 +100,8 @@ The practical consequence is that upgrading the `typescript` devDependency and c
 
 tsgolint ships binaries for linux, darwin and win32 on x64 and arm64. There is no musl build, so type-aware linting does not run inside an Alpine container. Every platform in the CI matrix is covered.
 
+`typescript/no-meaningless-void-operator` reports a `void` on an expression that is not a call from oxlint-tsgolint 7.0.2009 on. [`src/schema/mdast-upstream-compat.ts`](../src/schema/mdast-upstream-compat.ts) and [`src/schema/slugAndUnique.test.ts`](../src/schema/slugAndUnique.test.ts) read a deliberately unused local that way, so each carries an inline disable.
+
 ## eslint-disable comments still work
 
 oxlint reads `eslint-disable` and `eslint-disable-next-line` comments, including ones written against `@typescript-eslint/`-prefixed rule names.

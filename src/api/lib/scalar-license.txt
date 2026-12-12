@@ -1,7 +1,11 @@
 The file scalar.js beside this notice is the browser bundle of
 @scalar/api-reference by Scalar, copied into this package unchanged. It is
-covered by the license below, taken verbatim from
+covered by the MIT license below, taken verbatim from
 https://github.com/scalar/scalar/blob/main/LICENSE.
+
+Scalar vendors pbkit into that bundle and distributes its copy under the
+Apache License, Version 2.0. pbkit's own notice and the full text of that
+license sit inside scalar.js, so both travel with the file.
 
 MIT License
 

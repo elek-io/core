@@ -1,5 +1,13 @@
 import Fs from 'fs-extra';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 import { CoreError } from '../util/shared.js';
 import core, {
   uuid,
@@ -10,6 +18,7 @@ import core, {
   type Value,
 } from '../test/setup.js';
 import {
+  assetDeleteProps,
   createAsset,
   createMarkdownCollection,
   createMediaComponent,
@@ -17,6 +26,7 @@ import {
   createProject,
   createRefCollection,
   ensureCleanGitStatus,
+  titleValue,
 } from '../test/util.js';
 
 /**
@@ -62,6 +72,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: refCollection.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -77,7 +88,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -99,7 +110,7 @@ describe('Delete reference protection', function () {
         collectionId: refCollection.id,
         id: referrer.id,
       });
-      await core.assets.delete({ projectId: project.id, ...asset });
+      await core.assets.delete(assetDeleteProps(project.id, asset));
       expect(
         await Fs.pathExists(core.util.pathTo.assetFile(project.id, asset.id))
       ).toBe(false);
@@ -111,6 +122,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: markdownCollection.id,
         values: {
+          ...titleValue(),
           body: {
             objectType: 'value',
             valueType: 'mdast',
@@ -139,7 +151,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -162,6 +174,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: pagesCollection.id,
         values: {
+          ...titleValue(),
           blocks: {
             objectType: 'value',
             valueType: 'component',
@@ -192,7 +205,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -217,6 +230,7 @@ describe('Delete reference protection', function () {
     it('reports every referring Entry when an Asset is referenced more than once', async function () {
       const asset = await createAsset(project.id);
       const imageValue = {
+        ...titleValue(),
         image: {
           objectType: 'value' as const,
           valueType: 'reference' as const,
@@ -244,7 +258,7 @@ describe('Delete reference protection', function () {
 
       let error: unknown;
       try {
-        await core.assets.delete({ projectId: project.id, ...asset });
+        await core.assets.delete(assetDeleteProps(project.id, asset));
       } catch (caught) {
         error = caught;
       }
@@ -257,7 +271,7 @@ describe('Delete reference protection', function () {
 
     it('deletes an unreferenced Asset normally', async function () {
       const asset = await createAsset(project.id);
-      await core.assets.delete({ projectId: project.id, ...asset });
+      await core.assets.delete(assetDeleteProps(project.id, asset));
       expect(
         await Fs.pathExists(
           core.util.pathTo.asset(project.id, asset.id, asset.extension)
@@ -275,6 +289,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: markdownCollection.id,
         values: {
+          ...titleValue(),
           body: {
             objectType: 'value',
             valueType: 'mdast',
@@ -286,6 +301,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: refCollection.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -347,6 +363,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: refCollection.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -363,6 +380,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: markdownCollection.id,
         values: {
+          ...titleValue(),
           body: {
             objectType: 'value',
             valueType: 'mdast',
@@ -416,6 +434,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: refCollection.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -434,6 +453,7 @@ describe('Delete reference protection', function () {
         collectionId: refCollection.id,
         id: entry.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -473,6 +493,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: refCollection.id,
         values: {
+          ...titleValue(),
           image: {
             objectType: 'value',
             valueType: 'reference',
@@ -504,6 +525,7 @@ describe('Delete reference protection', function () {
       related: Array<{ id: string; collectionId: string }>
     ): Record<string, Value> {
       return {
+        ...titleValue(),
         image: {
           objectType: 'value',
           valueType: 'reference',
@@ -589,6 +611,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: markdownCollection.id,
         values: {
+          ...titleValue(),
           body: {
             objectType: 'value',
             valueType: 'mdast',
@@ -648,6 +671,7 @@ describe('Delete reference protection', function () {
         projectId: project.id,
         collectionId: pagesCollection.id,
         values: {
+          ...titleValue(),
           blocks: {
             objectType: 'value',
             valueType: 'component',
@@ -877,6 +901,143 @@ describe('Delete reference protection', function () {
         id: referrer.id,
       });
       await core.collections.delete({ projectId: project.id, id: doomed.id });
+    });
+  });
+
+  describe('An Entry Core cannot read', function () {
+    let own: Project & { destroy: () => Promise<void> };
+    let first: Collection;
+    let second: Collection;
+
+    /** Values whose `related` field holds the Entry references given */
+    function valuesWith(
+      related: Array<{ id: string; collectionId: string }> = []
+    ): Record<string, Value> {
+      return {
+        ...titleValue(),
+        image: {
+          objectType: 'value',
+          valueType: 'reference',
+          content: { en: [], de: [] },
+        },
+        related: {
+          objectType: 'value',
+          valueType: 'reference',
+          content: {
+            en: related.map((ref) => ({
+              objectType: 'entry' as const,
+              ...ref,
+            })),
+            de: [],
+          },
+        },
+      };
+    }
+
+    function createEntryIn(
+      collection: Collection,
+      related: Array<{ id: string; collectionId: string }> = []
+    ) {
+      return core.entries.create({
+        projectId: own.id,
+        collectionId: collection.id,
+        values: valuesWith(related),
+      });
+    }
+
+    /**
+     * Commits an Entry file no schema of Core reads. The reset drops what
+     * Core cached of it, as the rebase of a sync does.
+     */
+    async function breakEntry(collectionId: string, id: string) {
+      const projectPath = core.util.pathTo.project(own.id);
+      const path = core.util.pathTo.entryFile(own.id, collectionId, id);
+      await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+      await core.git.add(projectPath, [path]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'entry', id, collectionId },
+      });
+      await core.git.reset(projectPath, 'hard', 'HEAD');
+    }
+
+    beforeEach(async function () {
+      own = await createProject('Delete An Entry Core Cannot Read');
+      first = await createRefCollection(own.id);
+      second = await createRefCollection(own.id);
+    });
+
+    afterEach(async function () {
+      await own.destroy();
+    });
+
+    it('skips the other Entries Core cannot read, while a readable Entry pointing at it still blocks', async function () {
+      const target = await createEntryIn(first);
+      const referrer = await createEntryIn(first, [
+        { id: target.id, collectionId: first.id },
+      ]);
+      const other = await createEntryIn(second);
+      await breakEntry(first.id, target.id);
+      await breakEntry(second.id, other.id);
+
+      let error: unknown;
+      try {
+        await core.entries.delete({
+          projectId: own.id,
+          collectionId: first.id,
+          id: target.id,
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(getReferencingEntries(error)).toEqual([
+        expect.objectContaining({
+          collectionId: first.id,
+          entryId: referrer.id,
+        }),
+      ]);
+
+      // Dropping the reference unblocks the target
+      await core.entries.update({
+        projectId: own.id,
+        collectionId: first.id,
+        id: referrer.id,
+        values: valuesWith(),
+      });
+      for (const [collectionId, id] of [
+        [first.id, target.id],
+        [second.id, other.id],
+        [first.id, referrer.id],
+      ] as const) {
+        await core.entries.delete({ projectId: own.id, collectionId, id });
+      }
+      for (const collection of [first, second]) {
+        const { list, unreadable } = await core.entries.list({
+          projectId: own.id,
+          collectionId: collection.id,
+          limit: 0,
+        });
+        expect([list, unreadable]).toEqual([[], []]);
+      }
+    });
+
+    it('still fails the delete of an Entry Core can read', async function () {
+      const readable = await createEntryIn(first);
+      const other = await createEntryIn(second);
+      await breakEntry(second.id, other.id);
+
+      await expect(
+        core.entries.delete({
+          projectId: own.id,
+          collectionId: first.id,
+          id: readable.id,
+        })
+      ).rejects.toMatchObject({ type: 'BadRequest' });
+      expect(
+        await Fs.pathExists(
+          core.util.pathTo.entryFile(own.id, first.id, readable.id)
+        )
+      ).toBe(true);
     });
   });
 });

@@ -53,15 +53,16 @@ export interface EntryTransformIssue extends EntryIssueLocation {
 }
 
 /**
- * Two Entries holding the same Value in one language, for a field that just
- * turned unique. Carries the same three fields as `UniqueValueConflict`, so
- * an editor renders both the same way.
+ * Entries holding the same Value in one language, for a field that just
+ * turned unique. Every holder gets one, naming every other holder, so no
+ * holder is suggested as the one to keep. Carries the same three fields as
+ * `UniqueValueConflict`, so an editor renders both the same way.
  */
 export interface UniqueCollisionIssue extends EntryIssueLocation {
   issue: 'unique_collision';
   value: string;
   language: SupportedLanguage;
-  conflictingEntryId: Uuid;
+  conflictingEntryIds: Uuid[];
 }
 
 /** What about a field definition change deletes stored content. */

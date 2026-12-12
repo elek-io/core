@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import Semver from 'semver';
 
 /**
  * All currently supported, BCP 47 compliant language tags
@@ -58,17 +59,29 @@ export const objectTypeSchema = z.enum([
   'component',
   'entry',
   'value',
+  'contract',
+  'destination',
 ]);
 export type ObjectType = z.infer<typeof objectTypeSchema>;
 
 export const logLevelSchema = z.enum(['error', 'warn', 'info', 'debug']);
 export type LogLevel = z.infer<typeof logLevelSchema>;
 
+/**
+ * What a version is: a string `semver` reads and writes back unchanged, so
+ * every version Core keeps can be compared and ordered, and two versions
+ * that compare equal are the same string.
+ *
+ * That leaves out build metadata, such as `1.0.0+build.1`, which `semver`
+ * drops when it reads a version and ignores when it orders one. It leaves
+ * out a `v` prefix and surrounding space too, so the tag a theme releases a
+ * version under is no version itself.
+ */
 export const versionSchema = z
   .string()
   .refine(
-    (version) => /^\d+\.\d+\.\d+(?:-[\w.]+)?(?:\+[\w.]+)?$/.test(version),
-    'String must follow the Semantic Versioning format (https://semver.org/)'
+    (version) => Semver.valid(version) === version,
+    'String must be a Semantic Version semver reads unchanged (https://semver.org/), so without build metadata'
   );
 export type Version = z.infer<typeof versionSchema>;
 

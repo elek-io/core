@@ -7,7 +7,7 @@ import core, {
   type Project,
   type Value,
 } from '../test/setup.js';
-import { createProject } from '../test/util.js';
+import { collectionUpdateProps, createProject } from '../test/util.js';
 
 /**
  * Builds a Collection with an optional unique `sku` text field and an optional
@@ -16,6 +16,7 @@ import { createProject } from '../test/util.js';
  */
 async function createUniqueCollection(projectId: string): Promise<Collection> {
   const suffix = uuid();
+  const skuFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'home',
@@ -25,9 +26,10 @@ async function createUniqueCollection(projectId: string): Promise<Collection> {
     },
     slug: { singular: `item-${suffix}`, plural: `items-${suffix}` },
     description: { en: 'Items', de: 'Items' },
+    entryTitleFieldDefinitionId: skuFieldDefinitionId,
     fieldDefinitions: [
       {
-        id: uuid(),
+        id: skuFieldDefinitionId,
         slug: 'sku',
         valueType: 'string',
         fieldType: 'text',
@@ -141,13 +143,13 @@ describe('Unique field enforcement', function () {
     const conflicts = (error as CoreError).cause as Array<{
       fieldSlug: string;
       language: string;
-      conflictingEntryId: string;
+      conflictingEntryIds: string[];
     }>;
     expect(conflicts).toEqual([
       expect.objectContaining({
         fieldSlug: 'sku',
         language: 'en',
-        conflictingEntryId: first.id,
+        conflictingEntryIds: [first.id],
       }),
     ]);
   });
@@ -328,10 +330,9 @@ describe('Unique field enforcement', function () {
     await Fs.remove(core.util.pathTo.entryFile(project.id, collection.id, id));
   });
 
-  it('re-reads a sibling from disk after a git working-tree change (e.g. a branch switch)', async function () {
+  it('re-reads a sibling from disk after a git working-tree change (a branch switch)', async function () {
     const projectPath = core.util.pathTo.project(project.id);
     const workBranch = await core.git.branches.current(projectPath);
-    const tmpBranch = `tmp-${uuid()}`;
 
     // Create an Entry on the working branch. Its value is now cached.
     const entry = await core.entries.create({
@@ -340,8 +341,7 @@ describe('Unique field enforcement', function () {
       values: values({ sku: { en: 'v1' } }),
     });
 
-    // On a throwaway branch, change the Entry's unique value. The cache now holds 'v2'.
-    await core.git.branches.switch(projectPath, tmpBranch, { create: true });
+    // Change the Entry's unique value. The cache now holds 'v2'.
     await core.entries.update({
       projectId: project.id,
       collectionId: collection.id,
@@ -349,9 +349,14 @@ describe('Unique field enforcement', function () {
       values: values({ sku: { en: 'v2' } }),
     });
 
-    // Switching back restores 'v1' on disk. The switch must clear the cache, or
-    // the scan would still see the stale 'v2'.
-    await core.git.branches.switch(projectPath, workBranch);
+    // Switching the branch back to the commit before that restores 'v1' on
+    // disk, as switching between two branches does. The switch must clear the
+    // cache, or the scan would still see the stale 'v2'. It stays on the
+    // working branch, because Core refuses a write anywhere else.
+    await core.git.branches.switch(projectPath, workBranch, {
+      forceCreate: true,
+      startPoint: 'HEAD~1',
+    });
 
     // The scan must see the on-disk 'v1' and reject a duplicate of it ...
     await expect(
@@ -371,9 +376,6 @@ describe('Unique field enforcement', function () {
         values: values({ sku: { en: 'v2' } }),
       })
     ).resolves.toBeDefined();
-
-    // Remove the throwaway branch (force, since its commit is not on workBranch)
-    await core.git.branches.delete(projectPath, tmpBranch, true);
   });
 });
 
@@ -417,6 +419,7 @@ async function createCodeCollection(
     },
     slug: { singular: `doc-${suffix}`, plural: `docs-${suffix}` },
     description: { en: 'Docs', de: 'Docs' },
+    entryTitleFieldDefinitionId: options.fieldId,
     fieldDefinitions: [codeFieldDef(options.fieldId, options.unique)],
   });
 }
@@ -461,54 +464,66 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).rejects.toThrow(CoreError);
   });
 
-  it('surfaces the colliding value, language and conflicting Entry on the unique_collision issue', async function () {
+  it('flags every holder of a clashing value, naming all the others and keeping none', async function () {
     const codeId = uuid();
     const collection = await createCodeCollection(project.id, {
       unique: false,
       fieldId: codeId,
     });
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: collection.id,
-      values: codeValues('X'),
-    });
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: collection.id,
-      values: codeValues('X'),
-    });
+    const holders: string[] = [];
+    for (let index = 0; index < 3; index++) {
+      holders.push(
+        (
+          await core.entries.create({
+            projectId: project.id,
+            collectionId: collection.id,
+            values: codeValues('X'),
+          })
+        ).id
+      );
+    }
 
-    // The thrown Conflict carries the uniqueness detail an editor needs to
-    // render the clash. Which holder is kept vs flagged is on-disk-order
-    // dependent, so assert both ids are present rather than pinning each.
-    await expect(
-      core.collections.update({
-        ...collection,
-        projectId: project.id,
+    const error = await core.collections
+      .update({
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
-    ).rejects.toMatchObject({
-      type: 'Conflict',
-      /* eslint-disable @typescript-eslint/no-unsafe-assignment -- vitest matchers are typed as any */
-      cause: expect.arrayContaining([
-        expect.objectContaining({
-          issue: 'unique_collision',
-          fieldSlug: 'code',
-          value: 'X',
-          language: 'en',
-          entryId: expect.any(String),
-          conflictingEntryId: expect.any(String),
-        }),
-      ]),
-      /* eslint-enable @typescript-eslint/no-unsafe-assignment */
-    });
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+    expect(error).toMatchObject({ type: 'Conflict' });
+    const issues = (error as CoreError).cause as Array<{
+      issue: string;
+      entryId: string;
+      value: string;
+      language: string;
+      conflictingEntryIds: string[];
+    }>;
+    const collisions = issues
+      .filter((issue) => issue.issue === 'unique_collision')
+      .map(({ entryId, value, language, conflictingEntryIds }) => ({
+        entryId,
+        value,
+        language,
+        conflictingEntryIds: conflictingEntryIds.toSorted(),
+      }))
+      .toSorted((a, b) => a.entryId.localeCompare(b.entryId));
+    expect(collisions).toEqual(
+      holders.toSorted().map((entryId) => ({
+        entryId,
+        value: 'X',
+        language: 'en',
+        conflictingEntryIds: holders.filter((id) => id !== entryId).toSorted(),
+      }))
+    );
   });
 
   it('allows the flip when there are no collisions, and enforces afterwards', async function () {
@@ -530,8 +545,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).resolves.toBeDefined();
@@ -565,8 +579,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
         resolutions: {
           [second.id]: {

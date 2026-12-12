@@ -5,6 +5,7 @@ import {
   createCollection,
   createComponent,
   createProject,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 /**
@@ -36,16 +37,20 @@ const reasons = {
   remote_advanced: true,
   read_only_mode: true,
   provisioned_copy: true,
+  not_on_draft: true,
   git_library_missing: true,
   remote_names_no_project: true,
   project_on_another_host: true,
   cloud_unreachable: true,
   git_host_unreachable: true,
+  theme_without_version: true,
+  unreadable_objects: true,
 } satisfies Record<CoreErrorReason, true>;
 
 let projectId = '';
 let collectionId = '';
 const missing = uuid();
+const titleFieldId = uuid();
 let destroy: () => Promise<void>;
 
 beforeAll(async function () {
@@ -98,6 +103,19 @@ const missingReads = (): Call[] => [
     () => core.components.list({ projectId: missing, limit: 0 }),
   ],
   [
+    'Collection by slug in a Project that does not exist',
+    () =>
+      core.collections.readBySlug({
+        projectId: missing,
+        slug: 'no-such-slug',
+      }),
+  ],
+  [
+    'Component by slug in a Project that does not exist',
+    () =>
+      core.components.readBySlug({ projectId: missing, slug: 'no-such-slug' }),
+  ],
+  [
     'Assets of a Project that does not exist',
     () => core.assets.list({ projectId: missing, limit: 0 }),
   ],
@@ -132,7 +150,8 @@ const otherFailures = (): Call[] => [
         name: { singular: { en: 'a' }, plural: { en: 'a' } },
         slug: { singular: 'a', plural: 'aa' },
         description: { en: 'a' },
-        fieldDefinitions: [],
+        entryTitleFieldDefinitionId: titleFieldId,
+        fieldDefinitions: [titleFieldDefinition(titleFieldId)],
       }),
   ],
   [
@@ -153,6 +172,7 @@ const otherFailures = (): Call[] => [
         projectId: missing,
         filePath: 'src/test/data/150x150.png',
         name: 'a',
+        slug: 'a',
         description: 'a',
       }),
   ],

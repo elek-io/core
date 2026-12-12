@@ -43,7 +43,8 @@ Two rules:
 - Linting is oxlint, configured in [`.oxlintrc.json`](./.oxlintrc.json). Before changing the rule set, read [`contributing/linting.md`](./contributing/linting.md) for what each layer of the config is for, which rules are off on purpose and why the linter is independent of the `typescript` version.
 - [`contributing/toolchain.md`](./contributing/toolchain.md) covers the stack as a whole (tsdown, vitest, oxlint, prettier, tsc), why the tools are adopted one at a time rather than through Vite+, and which swaps were measured and deferred. Read it before proposing a tooling change.
 - Core has five peer dependencies (`zod`, `dugite`, `astro`, `tsdown`, `typescript`). Read [`contributing/peer-dependencies.md`](./contributing/peer-dependencies.md) before bumping any of them, or any dependency that pulls `zod`. The CLI must only ever import `tsdown` lazily, so it does not bundle a peer.
-- Core environment variables use the `ELEK_IO_` prefix, are read once at Core construction (never at module import) and are documented in the environment variables section of [`docs/usage.md`](./docs/usage.md).
+- Core environment variables use the `ELEK_IO_` prefix, are read where Core needs them (never at module import) and are documented in the environment variables section of [`docs/usage.md`](./docs/usage.md).
+  - The constructor reads every one but `ELEK_IO_CHANNEL` once its options pass, and an option the caller passes wins over its variable. `resolveContentRef()` reads `ELEK_IO_CHANNEL` on every call, and Core calls it for each Project whose content ref it resolves.
 
 ## Testing notes
 

@@ -31,12 +31,22 @@ The log record carries the type, the method and the status code as the `error.ty
 
 A method that changes a Project, its content or its remote uses `this.mutating()` rather than `validated()`. It is `validated()` with one thing in front: `assertNotReadOnly()`, called before the input is parsed, because a write is refused in read-only mode whatever its input says.
 
-Two guards sit around it, both raising a logged `CoreError.preconditionFailed`:
+Three guards sit around it, each raising a logged `CoreError.preconditionFailed`:
 
 - `assertNotReadOnly(context)` refuses every write while `isReadOnly` is set. `mutating()` calls it, and a method that has to read before it can validate calls it directly at its entry point, so nothing touches disk first.
 - `assertNotProvisioned(context, projectId)` refuses a write to a provisioned copy, which the next provision run would overwrite. It needs the Project id, so it is called at the point that id is first known, not at the entry point. Deleting a Project is exempt, it is the escape hatch that removes a copy.
+- `assertOnDraft(context, projectId)` refuses a write while the Project's working tree is off `draft`. It reads the branch through git, and a folder with no `.git` in it has none to read, so a Project that is not on disk and half of one an interrupted copy or delete left behind are both left to the read that follows, which raises `NotFound`.
 
-So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the real validation.
+The branch guard runs right after the provisioned one, so a provisioned copy, which sits detached on a Release tag, still names its own cause. Deleting a Project, `setRemoteOriginUrl` and `branches.switch` are exempt, the last one because it is what gets a Project back to `draft`.
+
+So a write can refuse before it validates, and the order is deliberate: read-only, then the id parse, then provisioned, then the branch, then the real validation.
+
+`projects.upgrade()` refuses off `draft` too, then commits the migrated files on an `upgrade/core-*` branch of its own. It migrates most of them through the same public update methods a consumer writes through, so `AbstractEntityService.upgradingOn()` wraps those writes:
+
+- It allows the upgrade branch beside `draft`, which is the one state `assertOnDraft` lets past.
+- The allowance lives in an `AsyncLocalStorage`, so it reaches the upgrade's own calls and nothing else. A write a consumer starts beside a running upgrade reads no store and keeps its refusal, rather than committing onto a branch a failed upgrade deletes.
+
+`project.json`, a `contract.json` and a `destination.json` are written directly instead, because no public update method of theirs takes a whole file. Those three writes reach no guard at all, so the upgrade's own refusal off `draft` is what holds them to its branch.
 
 ### The two-stage parse
 
@@ -48,10 +58,12 @@ Some schemas cannot exist until Core has read from disk. An Entry is validated a
 this.assertNotReadOnly('create');
 const { projectId, collectionId } = this.parseOrThrow(
   'create',
-  z.object({ projectId: uuidSchema, collectionId: uuidSchema }),
-  props
+  collectionScopeSchema,
+  props,
+  createEntrySchema
 );
 await this.assertNotProvisioned('create', projectId);
+await this.assertOnDraft('create', projectId);
 // ... read the Project's languages and the Collection, build the schema ...
 return this.mutating(
   'create',
@@ -62,6 +74,12 @@ return this.mutating(
   }
 );
 ```
+
+The fourth argument is the call's whole props schema, `createEntrySchema` here, and it is what the refusal comes from when the pre-parse fails:
+
+- The scope schemas of `src/schema/baseSchema.ts` hold the ids alone and are not strict, so a refusal from one named a bad `projectId` and stopped, while the props it was handed also carried a key the call does not know.
+- The whole schema is strict and names both in one error, which is what [`../docs/error-handling.md`](../docs/error-handling.md) promises for a refusal of the props.
+- Where the whole schema takes what the pre-parse refused, the pre-parse's own refusal stands, because the call cannot go on without the id.
 
 `assertNotReadOnly` runs twice on this path, once directly and once inside `mutating()`. That is intended rather than redundant, the direct call is what stops a read-only Core from reading a Collection it is never allowed to write to.
 
@@ -96,22 +114,32 @@ Two things about the reset decide what may go inside the wrapper:
 - **It is repository wide.** `git reset --hard HEAD` restores the whole working tree rather than the paths the operation touched, so it also discards an uncommitted change made outside the call. Core's own writes always commit, so losing something means a caller edited a Project folder by hand while a write was in flight.
 - **It resets to `HEAD`, not to where the call started.** A body that commits twice keeps the first commit, because `HEAD` has already moved. An operation that has to be all-or-nothing therefore makes exactly one commit, which is why the cascades collect `filesToGitAdd` and stage them together.
 
+An operation that cannot make one commit resets to the commit it started on instead, which is what `DestinationService.undoneOnFailure` does for creating from a theme. That create writes a Component, its record on the Destination, the Collection and the Mapping through three services, each committing its own file.
+
+- **What it wraps is all or nothing.** `createCollection()` wraps its whole create, so a failure anywhere in it leaves no Collection and no Component for the next call to refuse on. `createFieldDefinition()` wraps one step at a time, because a refused create keeps the Components it wrote and recorded, which is what the `resolutions` round trip retries with.
+- **The reset's own failure is logged and swallowed**, the way `ReleaseService.unwind` handles its steps, so the caller is told what made the step fail rather than what failed while undoing it.
+- **It reaches further back than `HEAD`**, and is repository wide the same way, so a commit another call landed during the step would go with it.
+
 Two `ProjectService` methods cannot use it:
 
 - `create` runs `ensureDir`, then `git init`, then the first commit, so for most of its window there is no `HEAD` to reach. It removes the folder it made instead.
 - `delete` wraps only the removal. Its guards run first, so a refused delete never resets a working tree it was not allowed to touch in the first place.
 
-### `collectResults` - partial failure tolerance for list operations
+### `collectResults` - a list answers what it could not read
 
-List operations use `collectResults` (`src/service/AbstractEntityService.ts`) with `Promise.allSettled` to tolerate individual read failures without failing the entire list:
+Every `list()` reads its ids through `collectResults` (`src/service/AbstractEntityService.ts`), which answers what read beside what did not, rather than failing the list:
 
 ```typescript
-const assets = await this.collectResults(
-  partialAssetReferences.map((ref) =>
-    this.read({ projectId: props.projectId, id: ref.id })
-  )
+const { list, unreadable } = await this.collectResults(ids, (id) =>
+  this.read({ projectId: props.projectId, id })
 );
 ```
+
+- **Nothing unreadable is dropped.** Dropping one with a warning let a site's build, an export and the Release check go on without an object the Project holds, so the person never learned it was missing.
+- **Answering is the default, refusing is the caller's.** Desktop and the local API show a broken object beside the ones that read, so the list itself never throws.
+- **A caller that would ship or check content without it refuses.** A site's build, `elek export`, both generators, `elek website:update`, keeping a Contract, the Release check and the content a Release would carry call `refuseUnreadable()` from `src/util/unreadable.ts`, which throws `PreconditionFailed` with the reason `unreadable_objects`.
+- **A write that claims a slug refuses the same way.** A write that claims a Collection, Component or Asset slug and a create from a theme call `refuseUnreadable()` as well.
+- **The log carries ids and error types only.** An item's `message` is the error's own, and a validation message can hold the Value it rejected, see [`logging.md`](./logging.md).
 
 ### API error handling
 
@@ -130,15 +158,17 @@ return c.json(data, 200);
 
 `AbstractSlugIndexedEntityService` keeps its UUID-to-slug map in memory and writes nothing, so a mutation cannot fail on it. It used to mirror the map into `slug.index.json` and swallow a failed write, which was correct handling of a write that bought nothing, because nothing ever read the file back.
 
+The rebuild still answers rather than fails, through `collectResults`, so a file it cannot read holds up no lookup and no list. What `assertSlugIsFree` throws is the check's own decision on that answer, not a failure of the index: the map cannot carry the slug of a file nobody can read, so a write that would claim one is refused instead.
+
 See [`../docs/storage-layout.md`](../docs/storage-layout.md) for why reading it back is not a free optimisation.
 
 ### `UserService.get()` returns `null` for any error
 
 A missing user file is the normal state for a fresh installation. Callers expect `User | null`, treating "no user" as a normal condition. `GitService.commit()` checks for `null` and throws `CoreError.unauthorized(...)`.
 
-### The offline fallback is scoped by phase, not by error message
+### A failed provision names the phase it failed in, not git's stderr
 
-`provision()` continues with the copy on disk when a refresh cannot reach the remote (`docs/provisioning.md#building-offline`). Deciding what counts as "cannot reach the remote" from git's stderr would be guesswork:
+`provision()` refuses a build whose refresh cannot reach the remote (`docs/provisioning.md#building-offline`), rather than building the copy on disk, which holds whatever the last reachable remote decided. Deciding what counts as "cannot reach the remote" from git's stderr would be guesswork:
 
 - dugite's network patterns are incomplete, `HostDown` only matches some clone shapes.
 - Its `SSHPermissionDenied` regex is git's generic `Could not read from remote repository.` line, which an unreachable host, a missing repository and a rejected key all print.
@@ -148,16 +178,12 @@ So the split is structural instead:
 - `provisionFetch` holds everything that talks to the remote, `ls-remote` and the fetches, and touches nothing else.
 - `provisionRefresh` moves the working tree afterwards.
 
-Only a failure of the first may fall back, because only then is the copy guaranteed intact. A failure during checkout or LFS materialization may leave it half updated. Answers from a reachable remote stay hard for the same reason they always were: "no Release published", an unknown version, a wrong Project and `VersionSkew` are content states, not outages.
+So only a failure of the first becomes `rejectUnreachableRemote`'s refusal, which names a pin as the way to build offline where the ref resolves through tags, and says there is none for `draft`, which is fetched on every run:
 
-That is also why a branch the remote does not advertise is reported by the working-tree phase, even though `ls-remote` is what discovered it.
-
-Two failures fail hard by decision rather than by structure:
-
-- An `Unauthorized` error is an actionable configuration problem, and a warning nobody reads would let a dead token quietly ship stale content for weeks.
-- An exact version pin promises reproducibility, so it falls back onto itself or not at all. The matching case never reaches the network, because `holdsPinnedVersion` short-circuits it.
-
-`classifyAuthError` carries the weight of the `Unauthorized` decision, so it only reports an SSH failure as authentication when git's output actually names a permission problem. Without that, every offline SSH remote would classify as `Unauthorized` and lose the fallback entirely.
+- A failure of the second stops with its own error, because the copy may be half updated and no message about the network would describe it. That is also why a branch the remote does not advertise is reported by the working-tree phase, even though `ls-remote` is what discovered it.
+- Answers from a reachable remote stay hard as they always were. "No Release published", an unknown version, a wrong Project and `VersionSkew` are content states, not outages.
+- An `Unauthorized` error passes through unchanged, because a rejected or expired token is a configuration problem and a message about the network would send whoever reads it after the wrong thing. `classifyAuthError` carries the weight of that decision, so it only reports an SSH failure as authentication when git's output names a permission problem.
+- No `CoreErrorReason` was added for the unreachable remote. git prints one line for an unreachable host, a missing repository and a rejected key alike, so a value named after the network would be a guess, and the refusal carries git's failure as its `cause` instead.
 
 ### A refusal carries a value, not a message to match
 
@@ -168,7 +194,9 @@ It is a field of its own rather than `Error.cause`, which was the first pick and
 - `cause` already carries git's stdout and stderr, which echo the command line and can hold a remote URL with a credential, so a host such as Desktop drops it at its process boundary rather than forwarding it, while the local API answers with its stack because nothing there leaves the computer.
 - A host that forwards the cause to a window would then have to tell structured data from git's text, and a refusal would arrive with nothing to branch on.
 
-Each value names the state Core refused for rather than the call that was refused, which is why `read_only_mode` and `provisioned_copy` are set in `assertNotReadOnly` and `assertNotProvisioned` and in the git-layer backstops alike. The states below the service layer carry theirs the same way:
+Each value names the state Core refused for rather than the call that was refused, which is why `read_only_mode` and `provisioned_copy` are set in `assertNotReadOnly` and `assertNotProvisioned` and in the git-layer backstops alike.
+
+`not_on_draft` comes from one `notOnDraftError`, which `assertOnDraft` throws for an edit, a sync or an upgrade, and the `diff` behind every Release call throws for a Release. The states below the service layer carry theirs the same way:
 
 - `classifyLoadError`, for a loader that failed.
 - `CloudClient.request`, for a Cloud that did not answer.
@@ -179,7 +207,7 @@ A refusal with no value leaves `reason` absent, so a caller still branches on th
 
 That is also what keeps `synchronize()`'s own promise: every `PreconditionFailed` it can raise carries a value, the ones a git command throws out of `GitService.run` included, and a new refusal below the service layer has to pick one or break that promise.
 
-`synchronize()` reads the `reason` as well, to tell its own retryable non-fast-forward rejection from any other refusal. It matched the first words of the message before, which a reworded message would have broken without a test noticing, the same reason the offline fallback above is scoped by phase.
+`synchronize()` reads the `reason` as well, to tell its own retryable non-fast-forward rejection from any other refusal. It matched the first words of the message before, which a reworded message would have broken without a test noticing, the same reason a failed provision above is scoped by phase.
 
 ### Stack traces in API error responses
 
@@ -190,4 +218,4 @@ Error responses include `error.cause.stack` because the local API is used by dev
 - [`../docs/error-handling.md`](../docs/error-handling.md) - the `CoreError` types a consumer catches
 - [`git-credentials.md`](./git-credentials.md) - why `classifyAuthError` only reports SSH as authentication on a permission signal
 - [`logging.md`](./logging.md) - what a boundary may write into a log file when it records a failure
-- [`../docs/provisioning.md`](../docs/provisioning.md) - the offline fallback from the consumer's side
+- [`../docs/provisioning.md`](../docs/provisioning.md) - what a failed provision does from the consumer's side

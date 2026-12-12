@@ -800,6 +800,15 @@ describe('signing out', function () {
   ])(
     'signs out on this machine even when Cloud %s',
     async function (_label, respond: Respond) {
+      const cloud = await startCloud({
+        [signInRoute]: () => signedIn(),
+        [signOutRoute]: respond,
+      });
+      const { core } = createTmpCore({ cloud: { url: cloud.url } });
+      await core.cloud.account.signIn({ email: account.email, password });
+
+      // Shortened after the sign-in, so the budget bounds the sign-out
+      // under test. A loaded runner otherwise spends it on the sign-in
       const realTimeout = AbortSignal.timeout.bind(AbortSignal);
       const timeout = vi
         .spyOn(AbortSignal, 'timeout')
@@ -809,12 +818,6 @@ describe('signing out', function () {
       onTestFinished(function () {
         timeout.mockRestore();
       });
-      const cloud = await startCloud({
-        [signInRoute]: () => signedIn(),
-        [signOutRoute]: respond,
-      });
-      const { core } = createTmpCore({ cloud: { url: cloud.url } });
-      await core.cloud.account.signIn({ email: account.email, password });
 
       await core.cloud.account.signOut();
 
@@ -942,7 +945,11 @@ describe('what stays on the machine', function () {
     const { core } = createTmpCore({ cloud: { url: cloud.url } });
     await core.user.set(localUser);
 
-    await core.cloud.account.signUp({ ...typed, password: secret });
+    await core.cloud.account.signUp({
+      name: typed.name,
+      email: typed.email,
+      password: secret,
+    });
     await core.cloud.account.signIn({ email: typed.email, password: secret });
     await core.cloud.account.read();
     isRefused = true;

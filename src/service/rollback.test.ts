@@ -19,6 +19,8 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
+  componentUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -26,6 +28,7 @@ import {
   createProject,
   ensureCleanGitStatus,
   getFileHash,
+  titleFieldDefinition,
 } from '../test/util.js';
 
 describe('Error handling and rollback', function () {
@@ -61,6 +64,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           filePath: Path.resolve('src/test/data/150x150.png'),
           name: 'rollback-test',
+          slug: 'rollback-test',
           description: 'Should not persist',
         })
       ).rejects.toThrow();
@@ -89,6 +93,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           id: asset.id,
           name: 'updated-name',
+          slug: asset.slug,
           description: asset.description,
           newFilePath: Path.resolve('src/test/data/150x150.jpeg'),
         })
@@ -165,6 +170,7 @@ describe('Error handling and rollback', function () {
         CoreError.internal('Simulated commit failure')
       );
 
+      const titleFieldId = uuid();
       await expect(
         core.collections.create({
           projectId: project.id,
@@ -175,7 +181,8 @@ describe('Error handling and rollback', function () {
           },
           slug: { singular: 'rollback-item', plural: 'rollback-items' },
           description: { en: 'Should not persist', de: 'Should not persist' },
-          fieldDefinitions: [],
+          entryTitleFieldDefinitionId: titleFieldId,
+          fieldDefinitions: [titleFieldDefinition(titleFieldId)],
         })
       ).rejects.toThrow();
 
@@ -195,8 +202,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.collections.update({
-          ...collection,
-          projectId: project.id,
+          ...collectionUpdateProps(project.id, collection),
           name: {
             singular: { en: 'Updated Name', de: 'Updated Name' },
             plural: { en: 'Updated Names', de: 'Updated Names' },
@@ -248,6 +254,7 @@ describe('Error handling and rollback', function () {
     it('should keep the slug index out of the Project folder', async function () {
       // The index is a per Core instance cache with nothing on disk behind
       // it, so there is no write left to fail and none to be swallowed
+      const titleFieldId = uuid();
       const newCollection = await core.collections.create({
         projectId: project.id,
         icon: 'plus',
@@ -257,7 +264,8 @@ describe('Error handling and rollback', function () {
         },
         slug: { singular: 'index-test', plural: 'index-tests' },
         description: { en: 'Testing the index', de: 'Testing the index' },
-        fieldDefinitions: [],
+        entryTitleFieldDefinitionId: titleFieldId,
+        fieldDefinitions: [titleFieldDefinition(titleFieldId)],
       });
 
       expect(
@@ -343,8 +351,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.components.update({
-          ...component,
-          projectId: project.id,
+          ...componentUpdateProps(project.id, component),
           name: { en: 'Updated Component', de: 'Updated Component' },
         })
       ).rejects.toThrow();

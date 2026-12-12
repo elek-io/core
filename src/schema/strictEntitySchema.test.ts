@@ -10,10 +10,12 @@ import {
   getUpdateComponentSchemaFromLanguages,
   getUpdateEntrySchemaFromFieldDefinitions,
 } from './strictEntitySchema.js';
-import type {
-  FieldDefinition,
-  FieldDefinitionGroup,
-  FieldDefinitionOrGroup,
+import {
+  entryTitleFieldTypeSchema,
+  flattenFieldDefinitions,
+  type FieldDefinition,
+  type FieldDefinitionGroup,
+  type FieldDefinitionOrGroup,
 } from './fieldSchema.js';
 
 const singleLanguage = ['en'] as const;
@@ -43,6 +45,15 @@ function titleFieldDef(
   };
 }
 
+/** The id of the first field definition of the list that can title an Entry. */
+function entryTitleIdOf(fieldDefinitions: FieldDefinitionOrGroup[]): string {
+  const candidate = flattenFieldDefinitions(fieldDefinitions).find(
+    (fieldDefinition) =>
+      entryTitleFieldTypeSchema.safeParse(fieldDefinition.fieldType).success
+  );
+  return candidate?.id ?? uuid();
+}
+
 function fieldGroup(
   label: TranslatableString,
   fieldDefinitions: FieldDefinition[],
@@ -62,11 +73,13 @@ function bilingualCollection({
   namePlural = { en: 'Products', de: 'Produkte' },
   description = { en: 'A product', de: 'Ein Produkt' },
   fieldDefinitions = [titleFieldDef({ en: 'Title', de: 'Titel' })],
+  entryTitleFieldDefinitionId = entryTitleIdOf(fieldDefinitions),
 }: {
   nameSingular?: TranslatableString;
   namePlural?: TranslatableString;
   description?: TranslatableString;
   fieldDefinitions?: FieldDefinitionOrGroup[];
+  entryTitleFieldDefinitionId?: string;
 } = {}) {
   return {
     projectId: uuid(),
@@ -74,6 +87,7 @@ function bilingualCollection({
     name: { singular: nameSingular, plural: namePlural },
     slug: { singular: 'product', plural: 'products' },
     description,
+    entryTitleFieldDefinitionId,
     fieldDefinitions,
   };
 }
@@ -438,6 +452,36 @@ describe('getCreateEntrySchemaFromFieldDefinitions', () => {
     expect(() => schema.parse(valid)).not.toThrow();
   });
 
+  it('refuses a key it does not know, and names it', () => {
+    const schema = getCreateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title' })],
+      [...singleLanguage]
+    );
+
+    const result = schema.safeParse({
+      projectId: uuid(),
+      collectionId: uuid(),
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Hello' },
+        },
+      },
+      // Built back from `createEntrySchema.shape`, which used to drop
+      // whatever the shape did not name
+      misspelledKey: true,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['misspelledKey'],
+      }),
+    ]);
+  });
+
   it('rejects entry values whose content is missing a project language', () => {
     const schema = getCreateEntrySchemaFromFieldDefinitions(
       [titleFieldDef({ en: 'Title', de: 'Titel' })],
@@ -464,6 +508,35 @@ describe('getCreateEntrySchemaFromFieldDefinitions', () => {
 });
 
 describe('getUpdateEntrySchemaFromFieldDefinitions', () => {
+  it('refuses a key it does not know, and names it', () => {
+    const schema = getUpdateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title' })],
+      [...singleLanguage]
+    );
+
+    const result = schema.safeParse({
+      id: uuid(),
+      projectId: uuid(),
+      collectionId: uuid(),
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Hello' },
+        },
+      },
+      objectType: 'entry',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['objectType'],
+      }),
+    ]);
+  });
+
   it('generates a valid update entry schema with dynamic values', () => {
     const schema = getUpdateEntrySchemaFromFieldDefinitions(
       [titleFieldDef({ en: 'Title' })],

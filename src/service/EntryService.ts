@@ -1,5 +1,6 @@
 import {
   countEntriesSchema,
+  createEntrySchema,
   deleteEntrySchema,
   entryFileSchema,
   entrySchema,
@@ -9,6 +10,7 @@ import {
   listEntriesSchema,
   objectTypeSchema,
   readEntrySchema,
+  updateEntrySchema,
   serviceTypeSchema,
   entryHistorySchema,
   type CountEntriesProps,
@@ -28,6 +30,7 @@ import {
   type ComponentResolver,
   type Value,
   type UniqueValueConflict,
+  type Collection,
   collectionScopeSchema,
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
@@ -101,11 +104,12 @@ export class EntryService
   /**
    * Creates an Entry in the given Collection, then commits it.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * `BadRequest` when a Value fails the Collection's field definitions or
-   * points at something that is not there, and `Conflict` when a unique field
-   * repeats a value another Entry already holds. Nothing is written unless
-   * all three pass, and a failure mid-write rolls the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, `BadRequest` when a Value fails the Collection's
+   * field definitions or points at something that is not there, and
+   * `Conflict` when a unique field repeats a value another Entry holds or
+   * when the Collection is a Single Entry that holds one. Nothing is written
+   * unless all pass, and a failure mid-write rolls the working tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -116,9 +120,11 @@ export class EntryService
     const { projectId, collectionId } = this.parseOrThrow(
       'create',
       collectionScopeSchema,
-      props
+      props,
+      createEntrySchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
       projectId,
@@ -139,6 +145,11 @@ export class EntryService
       ),
       props,
       async (validatedProps) => {
+        await this.assertSingleEntryIsFree(
+          collection,
+          validatedProps.projectId
+        );
+
         const refIssues = await this.referenceService.validateValueReferences(
           validatedProps.values,
           fieldDefinitions,
@@ -270,10 +281,10 @@ export class EntryService
    * Collection defines has to be present, or the call is a `BadRequest`, and
    * `updated` is stamped on write.
    *
-   * Throws `PreconditionFailed` in read-only mode and on a provisioned copy,
-   * `BadRequest` when a Value fails the field definitions or points at
-   * something that is not there, and `Conflict` when a unique field repeats
-   * another Entry's value. A failure mid-write rolls the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
+   * off the `draft` branch, `BadRequest` when a Value fails the field
+   * definitions or points at something absent, and `Conflict` when a unique
+   * field repeats another Entry's value. A failure mid-write rolls back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -284,9 +295,11 @@ export class EntryService
     const { projectId, collectionId } = this.parseOrThrow(
       'update',
       collectionScopeSchema,
-      props
+      props,
+      updateEntrySchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
       projectId,
@@ -381,13 +394,15 @@ export class EntryService
    * Blocked when another Entry's values still reference it, through a flat
    * reference field, an mdast node, or a reference nested in a
    * `dynamic`/component block. That raises `Conflict` with the referring
-   * Entries as its cause. A self-reference does not block.
+   * Entries as its cause. A self-reference does not block. Fails while
+   * another Entry cannot be read, unless this one cannot be read either.
    *
    * @see ../../contributing/error-handling-internals.md
    */
   public delete(props: DeleteEntryProps): Promise<void> {
     return this.mutating('delete', deleteEntrySchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntries =
         await this.referenceService.findEntriesReferencing({
@@ -433,8 +448,8 @@ export class EntryService
    *
    * `limit` defaults to 15 and `limit: 0` returns every Entry from `offset`.
    * `total` counts the Entry files in the Collection rather than the page,
-   * and an Entry that fails to read is dropped with a logged warning instead
-   * of failing the call, so `list` can be shorter than both.
+   * and an Entry that fails to read goes into `unreadable` with its error
+   * instead of failing the call, so `list` can be shorter than both.
    */
   public list<T extends Entry = Entry>(
     props: ListEntriesProps
@@ -453,20 +468,21 @@ export class EntryService
           ? entryReferences.slice(offset)
           : entryReferences.slice(offset, offset + limit);
 
-      const entries = await this.collectResults(
-        partialEntryReferences.map((reference) => {
-          return this.read<T>({
+      const { list, unreadable } = await this.collectResults(
+        partialEntryReferences.map(({ id }) => id),
+        (id) =>
+          this.read<T>({
             projectId: props.projectId,
             collectionId: props.collectionId,
-            id: reference.id,
-          });
-        })
+            id,
+          })
       );
       return {
         total: entryReferences.length,
         limit,
         offset,
-        list: entries,
+        list,
+        unreadable,
       };
     });
   }
@@ -474,7 +490,7 @@ export class EntryService
   /**
    * Counts the Entry files in the Collection folder, skipping
    * `collection.json`, without parsing any of them. One directory read, so it
-   * can exceed the number of Entries `list` manages to return.
+   * counts the Entries `list` answers in `unreadable` as well.
    *
    * Throws `NotFound` for a Collection that is not there, rather than
    * answering 0.
@@ -521,6 +537,33 @@ export class EntryService
     return {
       ...entryFile,
     };
+  }
+
+  /**
+   * Throws `Conflict` when the Collection is a Single Entry that already
+   * holds one, naming the Entry to update instead.
+   *
+   * Reads the Collection folder the way `count` does rather than any index,
+   * so an Entry a pull or merge brought in holds the place as much as one
+   * this service wrote.
+   */
+  private async assertSingleEntryIsFree(
+    collection: Collection,
+    projectId: string
+  ): Promise<void> {
+    if (collection.isSingleEntry === false) {
+      return;
+    }
+    const [held] = await this.listReferences(
+      objectTypeSchema.enum.entry,
+      projectId,
+      collection.id
+    );
+    if (held) {
+      throw CoreError.conflict(
+        `Collection "${collection.id}" is a Single Entry and already holds Entry "${held.id}", so it takes no second one. Update that Entry, or keep this content in a Collection that holds a list.`
+      );
+    }
   }
 
   /**
@@ -576,17 +619,17 @@ export class EntryService
       if (!collision.entryIds.includes(entryId)) {
         continue;
       }
-      const conflictingEntryId = collision.entryIds.find(
+      const conflictingEntryIds = collision.entryIds.filter(
         (id) => id !== entryId
       );
-      if (conflictingEntryId !== undefined) {
+      if (conflictingEntryIds.length > 0) {
         conflicts.push({
           collectionId,
           fieldDefinitionId: collision.fieldDefinitionId,
           fieldSlug: collision.fieldSlug,
           language: collision.language,
           value: collision.value,
-          conflictingEntryId,
+          conflictingEntryIds,
         });
       }
     }

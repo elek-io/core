@@ -248,7 +248,7 @@ export function getCreateEntrySchemaFromFieldDefinitions(
   languages: ProjectLanguages,
   componentResolver?: ComponentResolver
 ) {
-  return z.object({
+  return z.strictObject({
     ...createEntrySchema.shape,
     values: getValuesSchema(
       fieldDefinitions,
@@ -272,7 +272,7 @@ export function getUpdateEntrySchemaFromFieldDefinitions(
   languages: ProjectLanguages,
   componentResolver?: ComponentResolver
 ) {
-  return z.object({
+  return z.strictObject({
     ...updateEntrySchema.shape,
     values: getValuesSchema(
       fieldDefinitions,

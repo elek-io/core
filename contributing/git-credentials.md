@@ -35,6 +35,18 @@ Every invocation that runs a git command gets `GIT_TERMINAL_PROMPT=0`, an empty 
 
 The scoped reset comes last, so a Cloud host never sees the remote token while Core holds a session. `--version` and `--exec-path` get the first two variables only. They run no command and so never ask, and the constructor fires them unawaited, so installing the helper for them raced a test removing the data directory.
 
+### An invocation on the person's own access
+
+A command the `isOwnGitAccess` option of `GitService.git()` marks gets the first two variables and no helper at all, so neither the remote token nor a Cloud token can reach the address and the person's own helpers answer it. `classifyAuthError` is told the same thing, so its message names their own access rather than a token they never got.
+
+Reading a theme's Contract is the one caller, because that address is kept in a Project. The decision is the owner's, in the Destinations design, and the consumer side is [`../docs/git-and-sync.md`](../docs/git-and-sync.md#reading-an-address-with-your-own-git-access). Two rules hold with it:
+
+- The address is checked by `classifyUnsafeAddress` in [`git.ts`](../src/util/git.ts) before git runs. `DestinationService.create()` reads an address that way before it writes it into the Project as an origin, so a refused one is never written. Three shapes are refused:
+  - a credential in the address, which would be committed,
+  - a remote helper address such as `ext::`, which is a command git executes and `--` does not stop,
+  - a relative path, which names a different repository in each of the two directories Core reads it from.
+- `lsRemote` passes the address after `--` regardless, so git reads one starting with a dash as an address rather than as its own option. That is hardening on top of the refusal, not a substitute for it.
+
 ## The decisions
 
 The owner decided the design below. Each part names what it replaced.
@@ -108,7 +120,7 @@ The helper answers `quit=1` whenever Core has no credential for a Cloud host: si
 
 The exception is a token with no session. Signed out with `ELEK_IO_REMOTE_ACCESS_TOKEN` set, a Cloud host gets that token, as a site's build in a customer's pipeline needs.
 
-The invocation records why it answered `quit=1`, and `GitService` throws that error when the command failed, even where its caller tolerates a non-zero exit. So an outage stays `PreconditionFailed`, which `provision()` falls back on, and a rate limit stays `RateLimited`. `lfs.push` rethrows a typed error before probing the remote, because the probe runs git again and would mint another token.
+The invocation records why it answered `quit=1`, and `GitService` throws that error when the command failed, even where its caller tolerates a non-zero exit. So an outage stays `PreconditionFailed`, which `provision()` refuses, and a rate limit stays `RateLimited`. `lfs.push` rethrows a typed error before probing the remote, because the probe runs git again and would mint another token.
 
 A grant taken back while Core runs leaves the token live, and git answers `repository not found` with no `erase`. Core then forgets the grant it answered, so the next command asks `git-access` again, which answers `404` once the person cannot see the Project.
 
@@ -118,7 +130,7 @@ Askpass never hears that its answer failed, so with a refused `ELEK_IO_REMOTE_AC
 
 | Rejected | Why |
 | --- | --- |
-| Waiting for git-lfs 3.8.0 | It bounds the loop at 3 attempts rather than stopping it, so each LFS request could still mint 3 tokens, and the token stays in git's environment. The bound ships on the dev pin dugite 3.3.2, which bundles git-lfs 3.8.1, and not on the peer floor 3.2.3, which bundles git-lfs 3.7.1 |
+| Waiting for git-lfs 3.8.0 | It bounds the loop at 3 attempts rather than stopping it, so each LFS request could still mint 3 tokens, and the token stays in git's environment. The bound ships on the dev pin dugite 3.3.3, which bundles git-lfs 3.8.1, and not on the peer floor 3.2.3, which bundles git-lfs 3.7.1 |
 | An erase-aware helper without a relay | It would keep state in marker files on disk |
 
 It also took the token out of git's environment and fixed askpass inside Electron, which ran `process.execPath` without `ELECTRON_RUN_AS_NODE`. The older transport alternatives still stand: `http.extraheader` puts the token on argv or into `.git/config`, a token in the URL stays in `.git/config` and in other tools' logs, and pre-seeding `git credential-cache` adds a daemon and a TTL for nothing.
@@ -138,7 +150,7 @@ SSH remotes authenticate through the person's SSH setup, such as keys in ssh-age
 
 That branch is deliberately narrow. dugite maps `SSHPermissionDenied` from git's `fatal: Could not read from remote repository.`, which git also prints for an unreachable host and a missing repository, so the classification also requires a permission signal in the output.
 
-Without that, every offline SSH remote would throw `Unauthorized`, which `provision()` treats as unrecoverable, costing SSH consumers the offline fallback.
+Without that, every offline SSH remote would throw `Unauthorized`, which `provision()` passes through, so an outage would read as a token problem.
 
 ## Measurements
 

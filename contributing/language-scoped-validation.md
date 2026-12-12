@@ -90,10 +90,11 @@ Building the strict schema needs `languages` (and for entries, a `componentResol
 
 ```typescript
 // CollectionService.create
-const { projectId } = await this.parseOrThrow(
+const { projectId } = this.parseOrThrow(
   'create',
-  z.object({ projectId: uuidSchema }),
-  props
+  projectScopeSchema,
+  props,
+  createCollectionSchema
 );
 const languages = await this.readProjectLanguages(projectId);
 

@@ -406,13 +406,18 @@ describe('the log tail a report may attach', function () {
     expect(cloud.received[0]?.body['logs']).toBeNull();
   });
 
-  it('never attaches one to feedback, whatever the caller passes', async function () {
+  it('never attaches one to feedback, and refuses the consent it has no use for', async function () {
     const cloud = await startReportCloud(accepted);
     const { core } = createTmpCore({ cloud: { url: cloud.url } });
 
-    // Feedback has no consent to give, so there is nothing that could
-    // turn one on
-    await core.cloud.reports.create(feedbackReport({ hasLogConsent: true }));
+    // Feedback has no consent to give, so a caller passing one is refused
+    // by the name of the key rather than having it dropped
+    const refusal = await expectCoreError(
+      core.cloud.reports.create(feedbackReport({ hasLogConsent: true }))
+    );
+    expect(refusal.type).toBe('BadRequest');
+    expect(refusal.message).toContain('hasLogConsent');
+    await core.cloud.reports.create(feedbackReport());
 
     expect(cloud.received[0]?.body['logs']).toBeNull();
     expect(cloud.received[0]?.body).not.toHaveProperty('hasLogConsent');

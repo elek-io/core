@@ -20,6 +20,8 @@ import {
   createEntry,
   createProject,
   ensureCleanGitStatus,
+  titleFieldDefinition,
+  titleValue,
 } from '../test/util.js';
 
 describe('EntryService', function () {
@@ -177,6 +179,27 @@ describe('EntryService', function () {
     expect(Object.keys(entryFromHistory.values).length).toEqual(3);
   });
 
+  it('refuses a misspelled commitHash rather than reading the Entry as it is now', async function () {
+    const history = await core.entries.history({
+      projectId: project.id,
+      collectionId: collection.id,
+      id: entry.id,
+    });
+    // TypeScript does not check a key in a spread, which is how a
+    // misspelled one reaches Core at all. Dropped, this call answered the
+    // Entry of the working tree rather than the one at the commit meant
+    const misspelled = { commitHsh: history.at(-1)?.hash };
+    const reading = core.entries.read({
+      projectId: project.id,
+      collectionId: collection.id,
+      id: entry.id,
+      ...misspelled,
+    });
+
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+  });
+
   it('should be able to list all Entries', async function () {
     const entries = await core.entries.list({
       projectId: project.id,
@@ -252,6 +275,7 @@ describe('EntryService - component values', function () {
     });
 
     // Create a collection with a dynamic field referencing the component
+    const dynamicTitleFieldId = uuid();
     dynamicCollection = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -264,7 +288,9 @@ describe('EntryService - component values', function () {
         en: 'Pages with dynamic content blocks',
         de: 'Pages with dynamic content blocks',
       },
+      entryTitleFieldDefinitionId: dynamicTitleFieldId,
       fieldDefinitions: [
+        titleFieldDefinition(dynamicTitleFieldId),
         {
           id: uuid(),
           slug: 'blocks',
@@ -297,6 +323,7 @@ describe('EntryService - component values', function () {
       projectId: project.id,
       collectionId: dynamicCollection.id,
       values: {
+        ...titleValue(),
         blocks: {
           objectType: 'value',
           valueType: 'component',
@@ -330,6 +357,7 @@ describe('EntryService - component values', function () {
         projectId: project.id,
         collectionId: dynamicCollection.id,
         values: {
+          ...titleValue(),
           blocks: {
             objectType: 'value',
             valueType: 'component',
@@ -363,6 +391,7 @@ describe('EntryService - component values', function () {
       projectId: project.id,
       collectionId: dynamicCollection.id,
       values: {
+        ...titleValue(),
         blocks: {
           objectType: 'value',
           valueType: 'component',
@@ -438,6 +467,7 @@ describe('EntryService - reference validation', function () {
     // First create the markdown collection so we have somewhere to put a
     // referenced entry. Markdown features include entryReferences AND
     // assetReferences so we can test mdast tree refs end-to-end.
+    const markdownTitleFieldId = uuid();
     collectionWithMarkdown = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -450,7 +480,9 @@ describe('EntryService - reference validation', function () {
         en: 'Articles with markdown body content',
         de: 'Articles with markdown body content',
       },
+      entryTitleFieldDefinitionId: markdownTitleFieldId,
       fieldDefinitions: [
+        titleFieldDefinition(markdownTitleFieldId),
         {
           id: uuid(),
           slug: mdSlugs.body,
@@ -484,6 +516,7 @@ describe('EntryService - reference validation', function () {
       projectId: project.id,
       collectionId: collectionWithMarkdown.id,
       values: {
+        ...titleValue(),
         [mdSlugs.body]: {
           objectType: 'value',
           valueType: 'mdast',
@@ -493,6 +526,7 @@ describe('EntryService - reference validation', function () {
     });
 
     // Collection with flat asset + entry reference fields.
+    const refsTitleFieldId = uuid();
     collectionForRefs = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -502,7 +536,9 @@ describe('EntryService - reference validation', function () {
       },
       slug: { singular: 'product-ref', plural: 'products-ref' },
       description: { en: 'Products', de: 'Products' },
+      entryTitleFieldDefinitionId: refsTitleFieldId,
       fieldDefinitions: [
+        titleFieldDefinition(refsTitleFieldId),
         {
           id: uuid(),
           slug: refSlugs.assetImagesOnly,
@@ -555,6 +591,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionForRefs.id,
           values: {
+            ...titleValue(),
             [refSlugs.assetImagesOnly]: {
               objectType: 'value',
               valueType: 'reference',
@@ -594,6 +631,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionForRefs.id,
           values: {
+            ...titleValue(),
             [refSlugs.assetImagesOnly]: {
               objectType: 'value',
               valueType: 'reference',
@@ -634,6 +672,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionForRefs.id,
           values: {
+            ...titleValue(),
             [refSlugs.assetImagesOnly]: {
               objectType: 'value',
               valueType: 'reference',
@@ -678,6 +717,7 @@ describe('EntryService - reference validation', function () {
         projectId: project.id,
         collectionId: collectionForRefs.id,
         values: {
+          ...titleValue(),
           [refSlugs.assetImagesOnly]: {
             objectType: 'value',
             valueType: 'reference',
@@ -711,6 +751,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionWithMarkdown.id,
           values: {
+            ...titleValue(),
             [mdSlugs.body]: {
               objectType: 'value',
               valueType: 'mdast',
@@ -761,6 +802,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionWithMarkdown.id,
           values: {
+            ...titleValue(),
             [mdSlugs.body]: {
               objectType: 'value',
               valueType: 'mdast',
@@ -811,6 +853,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionWithMarkdown.id,
           values: {
+            ...titleValue(),
             [mdSlugs.body]: {
               objectType: 'value',
               valueType: 'mdast',
@@ -860,6 +903,7 @@ describe('EntryService - reference validation', function () {
           projectId: project.id,
           collectionId: collectionWithMarkdown.id,
           values: {
+            ...titleValue(),
             [mdSlugs.body]: {
               objectType: 'value',
               valueType: 'mdast',
@@ -911,6 +955,7 @@ describe('EntryService - reference validation', function () {
         projectId: project.id,
         collectionId: collectionWithMarkdown.id,
         values: {
+          ...titleValue(),
           [mdSlugs.body]: {
             objectType: 'value',
             valueType: 'mdast',
@@ -947,6 +992,7 @@ describe('EntryService - reference validation', function () {
         projectId: project.id,
         collectionId: collectionForRefs.id,
         values: {
+          ...titleValue(),
           [refSlugs.assetImagesOnly]: {
             objectType: 'value',
             valueType: 'reference',
@@ -967,6 +1013,7 @@ describe('EntryService - reference validation', function () {
           collectionId: collectionForRefs.id,
           id: entry.id,
           values: {
+            ...titleValue(),
             [refSlugs.assetImagesOnly]: {
               objectType: 'value',
               valueType: 'reference',
@@ -1033,6 +1080,7 @@ describe('EntryService - dynamic field with open ofComponents', function () {
       ],
     });
 
+    const pagesTitleFieldId = uuid();
     const pages = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -1042,7 +1090,9 @@ describe('EntryService - dynamic field with open ofComponents', function () {
       },
       description: { en: 'Pages', de: 'Pages' },
       slug: { singular: 'page', plural: 'pages' },
+      entryTitleFieldDefinitionId: pagesTitleFieldId,
       fieldDefinitions: [
+        titleFieldDefinition(pagesTitleFieldId),
         {
           id: uuid(),
           slug: 'blocks',
@@ -1065,6 +1115,7 @@ describe('EntryService - dynamic field with open ofComponents', function () {
       projectId: project.id,
       collectionId: pages.id,
       values: {
+        ...titleValue(),
         blocks: {
           objectType: 'value',
           valueType: 'component',
@@ -1121,6 +1172,7 @@ describe('EntryService - reference validation inside dynamic components', functi
       ],
     });
 
+    const nestedPagesTitleFieldId = uuid();
     pages = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -1130,7 +1182,9 @@ describe('EntryService - reference validation inside dynamic components', functi
       },
       description: { en: 'Pages', de: 'Pages' },
       slug: { singular: 'page', plural: 'pages' },
+      entryTitleFieldDefinitionId: nestedPagesTitleFieldId,
       fieldDefinitions: [
+        titleFieldDefinition(nestedPagesTitleFieldId),
         {
           id: uuid(),
           slug: 'blocks',
@@ -1166,6 +1220,7 @@ describe('EntryService - reference validation inside dynamic components', functi
         projectId: project.id,
         collectionId: pages.id,
         values: {
+          ...titleValue(),
           blocks: {
             objectType: 'value',
             valueType: 'component',

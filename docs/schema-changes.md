@@ -11,7 +11,7 @@ Every field definition has a stable `id` (UUID). The cascade matches old and new
 - Keep a field's `id` and you keep its data - even if you rename its `slug` or change its type.
 - Give a field a new `id` (even with the same `slug`) and Core treats it as **removing** the old field and **adding** a new one - the old content is dropped.
 
-When you call `core.collections.update()` or `core.components.update()`, always send back the existing field definitions with their original `id`s, changing only what you intend to change.
+When you call `core.collections.update()` or `core.components.update()`, always send back the existing field definitions with their original `id`s, changing only what you intend to change. Send the keys the call names rather than the whole Collection or Component you read, which carries four keys no call takes, see [`error-handling.md`](./error-handling.md#a-key-a-call-does-not-know).
 
 ## What cascades where
 
@@ -45,6 +45,8 @@ Two changes are just as unambiguous and **delete stored content**, so Core refus
 A field whose Value holds nothing in any language is no loss, so removing it applies straight away. The same goes for a Collection with no Entries, and for a Component no Collection references.
 
 Removing a field, narrowing a `dynamic` field's `ofComponents` and narrowing an `entry` field's `ofCollections` each make the next Release a major one, see [`releases.md`](./releases.md#every-change-a-diff-can-carry).
+
+Removing the field definition that titles an Entry, or changing it to a type that cannot, is refused before any of this, with `BadRequest` rather than an issue to resolve. Name another one in the same call, see [Titling an Entry](./fields.md#titling-an-entry).
 
 ### Default values for added fields
 
@@ -86,9 +88,11 @@ A `unique_collision` issue is shaped a little differently. It sets `transformedV
 
 - `value`, the colliding string
 - `language`, the slot it collides in
-- `conflictingEntryId`, the kept Entry that already holds the value
+- `conflictingEntryIds`, every other Entry holding the value
 
-These are the same fields as the `UniqueValueConflict` thrown on a per-Entry create or update, so an editor renders both the same way.
+Every holder of a clashing Value gets one, so no holder is kept for you. Change the Value of all but one under `resolutions`, and the collision is gone for the one left.
+
+These are the same fields as the `UniqueValueConflict` thrown on a per-Entry create or update, so an editor renders both the same way. There `conflictingEntryIds` holds the Entries already holding the value.
 
 A `content_loss` issue adds `reason`, which says what about the change deletes the content, `currentValue`, which holds exactly what would go, and `itemCount` and `language` where the drop is partial:
 
@@ -110,11 +114,19 @@ A field slug the new definitions do not declare throws `BadRequest` too, naming 
 import { CoreError, type EntryIssue } from '@elek-io/core';
 
 const updatedDefinitions = /* the Collection's fieldDefinitions with your edits */;
+const unchanged = {
+  projectId: project.id,
+  id: collection.id,
+  name: collection.name,
+  slug: collection.slug,
+  description: collection.description,
+  icon: collection.icon,
+  entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+};
 
 try {
   await core.collections.update({
-    ...collection,
-    projectId: project.id,
+    ...unchanged,
     fieldDefinitions: updatedDefinitions,
   });
 } catch (error) {
@@ -132,8 +144,7 @@ try {
     // Retry - deterministic transforms still apply, plus your resolutions
     // and your acceptance of whatever the change deletes
     await core.collections.update({
-      ...collection,
-      projectId: project.id,
+      ...unchanged,
       fieldDefinitions: updatedDefinitions,
       resolutions,
       acceptedContentLoss: issues
@@ -167,11 +178,17 @@ Two items of the same Component in one Entry each take their own resolution, and
 import { CoreError, type EntryIssue, type Value } from '@elek-io/core';
 
 const updatedDefinitions = /* the Component's fieldDefinitions with your edits */;
+const unchanged = {
+  projectId: project.id,
+  id: component.id,
+  name: component.name,
+  slug: component.slug,
+  description: component.description,
+};
 
 try {
   await core.components.update({
-    ...component,
-    projectId: project.id,
+    ...unchanged,
     fieldDefinitions: updatedDefinitions,
   });
 } catch (error) {
@@ -193,8 +210,7 @@ try {
     }
 
     await core.components.update({
-      ...component,
-      projectId: project.id,
+      ...unchanged,
       fieldDefinitions: updatedDefinitions,
       resolutions,
       acceptedContentLoss: issues
@@ -218,10 +234,10 @@ A `content_loss` issue has no resolution. There is no corrected `Value` for cont
 ```typescript
 import { CoreError, type EntryIssue } from '@elek-io/core';
 
+// `unchanged` is the Collection's own keys, as above
 try {
   await core.collections.update({
-    ...collection,
-    projectId: project.id,
+    ...unchanged,
     fieldDefinitions: updatedDefinitions,
   });
 } catch (error) {
@@ -231,8 +247,7 @@ try {
 
     // Show the person what goes, then send the ids back to accept it
     await core.collections.update({
-      ...collection,
-      projectId: project.id,
+      ...unchanged,
       fieldDefinitions: updatedDefinitions,
       acceptedContentLoss: losses.map((loss) => loss.fieldDefinitionId),
     });

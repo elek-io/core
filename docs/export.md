@@ -15,6 +15,8 @@ elek export [outDir] [projects] [template] [--watch]
 | `template` | `nested` | `nested` (one JSON file) or `separate` (a folder tree). |
 | `--watch` | off | Re-export automatically when Project content changes. |
 
+An Asset, Component, Collection or Entry that Core cannot read stops the export with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id, rather than exporting without it. So does a Project under `all`. Each Project's Assets, Components, Collections and Entries are read before the first file is written, so an export stopped this way writes nothing, not even `outDir`.
+
 ## What an export contains
 
 Each Project is exported with its content inlined as `assets`, `components` and `collections` on the Project object, each Collection carrying its own `entries`. The `nested` template makes all four objects keyed for lookup rather than arrays:
@@ -49,7 +51,7 @@ Each Project becomes a folder tree, and Asset **binaries are copied in** (with e
 {outDir}/project-{projectId}/
 |-- project.json
 |-- assets/
-|   |-- {assetId}.{extension}     copied binary
+|   |-- {assetSlug}.{extension}   copied binary
 |   |-- assets.json               all asset metadata
 |-- components/
 |   |-- {componentSlug}.json      one per Component

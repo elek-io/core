@@ -70,8 +70,10 @@ export class UserService {
 
     const userFilePath = this.pathTo.userFile;
 
+    // What the parse answered rather than what the caller passed, so the
+    // file holds the keys `setUserSchema` names and nothing else
     const userFile: UserFile = {
-      ...props,
+      ...parsed.data,
     };
 
     await this.jsonFileService.update(userFile, userFilePath, userFileSchema);

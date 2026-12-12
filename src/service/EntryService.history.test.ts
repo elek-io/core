@@ -4,9 +4,11 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type ElekIoCore from '../index.node.js';
 import core, { testUserProps, uuid, type Value } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createLocalRemoteRepository,
   createProject,
   createTmpCore,
+  projectUpdateProps,
 } from '../test/util.js';
 
 /**
@@ -29,6 +31,7 @@ describe("An Entry's history and its Releases", function () {
       },
       slug: { singular: 'page', plural: 'pages' },
       description: { en: 'The pages', de: 'Die Seiten' },
+      entryTitleFieldDefinitionId: fieldDefinitionId,
       fieldDefinitions: [
         {
           id: fieldDefinitionId,
@@ -149,8 +152,7 @@ describe("An Entry's history and its Releases", function () {
   it('should keep the fields of a commit and name the Release of a Collection update that rewrote the Entry', async function () {
     const { project, collection, entry } = await createProjectWithEntry();
     await core.collections.update({
-      ...collection,
-      projectId: project.id,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: [
         { ...collection.fieldDefinitions[0]!, slug: 'headline' },
       ],
@@ -236,7 +238,9 @@ describe("An Entry's history and its Releases", function () {
       values: titleValues('Second'),
     });
     await other.core.projects.update({
-      ...(await other.core.projects.read({ id: other.project.id })),
+      ...projectUpdateProps(
+        await other.core.projects.read({ id: other.project.id })
+      ),
       name: 'Released elsewhere',
     });
     const elsewhere = await other.core.releases.create({
@@ -287,7 +291,9 @@ describe("An Entry's history and its Releases", function () {
 
     const other = await cloneOnOwnCore(remotePath);
     await other.core.projects.update({
-      ...(await other.core.projects.read({ id: other.project.id })),
+      ...projectUpdateProps(
+        await other.core.projects.read({ id: other.project.id })
+      ),
       name: 'Released elsewhere',
     });
     const elsewhere = await other.core.releases.create({

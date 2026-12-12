@@ -217,6 +217,7 @@ export class GitTagService
         limit: 0,
         offset: 0,
         list: gitTags,
+        unreadable: [],
       };
     });
   }

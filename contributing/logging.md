@@ -19,7 +19,7 @@ Allowed, and wanted:
 Never:
 
 - the content of an Entry, an Asset or any other authored value
-- **a name, or the slug made from one**: of a Project, Collection, Component, Entry or Asset. Anything a User typed that identifies one object, not only what they wrote into a field
+- **a name, or the slug made from one**: of a Project, Collection, Component, Entry, Asset, Contract or Destination. Anything a User typed that identifies one object, not only what they wrote into a field
 - a User's name or email, including inside a git command line
 - **a path the User chose**, such as the file an Asset was created from, which carries the name they gave it
 - a credential: the remote access token, the elek.io Cloud token or a git token elek.io Cloud minted, which travel in memory, by argument or through Core's credential relay and never inside a file Core writes. A git host's name may appear, as `server.address`
@@ -48,6 +48,11 @@ Two places do that on purpose and keep their names:
 - [`index.astro.ts`](../src/index.astro.ts), which uses the `logger` Astro hands to `astro:config:setup`.
 
 A build that will not say which Project it read is worse at its job, and none of that output leaves the machine.
+
+The same surface is why the Assets loader may name each file it made public by its address on the site:
+
+- An address below the public directory is public by construction, so naming it in the developer's own build output tells them nothing the site does not already tell the world.
+- It never reaches a log file. An Asset's file is named by its slug, which a User typed, and the site already shows that slug to the world in the address.
 
 `ELEK_IO_LOG_LEVEL` configures `core.logger`, so it reaches none of those lines. [`usage.md`](../docs/usage.md#astro-integration) states that to a consumer and [`astro-entry.md`](./astro-entry.md) holds why they stay on Astro's logger, so moving one of them is a documentation change as much as a code change.
 
@@ -85,7 +90,10 @@ A `CoreError` message is written for whoever made the call, and [`AbstractServic
 
 The rule at a throw site is that **the message may not repeat the caller's own string back**. It rarely needs to: a slug clash names the id of the entity holding the slug, which the caller does not know, rather than the slug, which they just sent.
 
-Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message.
+Zod is the exception, because an issue message is authored by whichever refinement raised it and a slug field answers with the canonical form of the Value it rejected. Those cannot be checked one at a time, so a Zod failure is logged as its shape, the path and code of each issue and nothing either said. The thrown error keeps the full message, and two strings reach one that way:
+
+- the message a refinement authored, which can hold the Value it rejected
+- the name of a key a props schema refuses, which the caller just sent, where the file holds only the path of the object it sat in and the code, such as `Validation failed at <root> (unrecognized_keys)`
 
 ### Text Core did not author goes on the cause
 
@@ -189,7 +197,7 @@ So every name Core writes is listed in [`logAttributeNames`](../src/schema/logSc
 
 `LogProps` is a discriminated union on `source`, so a host logging through `core.logger` keeps a free `meta`. Core cannot type what arrives over IPC, and the sink scrubs it instead.
 
-That is also why `logSchema` itself stays permissive. It is the runtime guard, and a logger that throws because an attribute name was misspelled is worse than a wrong key in a file. The type only ever narrows what the schema already accepts.
+`logSchema` is the runtime guard and keeps that `meta` free too, because a logger that throws over a misspelled attribute name is worse than a wrong key in a file. The type only ever narrows what the schema already accepts. Its own three keys are closed though, and a key beside them is refused with Zod's error rather than a `CoreError`.
 
 Two paths a type cannot see, both closed the same way:
 
@@ -247,6 +255,26 @@ One rule, applied to the verb: a command that changes a repository, a remote or 
 **Only the rotating file may handle exceptions and rejections, never the console.** winston writes an uncaught exception to every transport that declares them. A console write that fails is itself a new uncaught exception, which winston writes to the console again, and the cycle runs as fast as the event loop allows.
 
 It is not hypothetical: an Astro build whose stdout pipe had closed produced 20789 records in 13 minutes, peaking at 5450 a second. The file transport cannot join that cycle, because the sink it writes to is not the one that failed. [`createTransports`](../src/service/LogService.ts) is exported so this policy can be asserted directly, and `LogService.test.ts` does.
+
+## Closing the logger
+
+`close()` answers which part of the close never ended rather than a bare false, because `dispose()`'s `logger` step is the one step no record of its own can name: the stream such a record would go to is the stream that is ending. A cleanup that stalled there could say no more than `logger`, which is all the `macos-15` run of 2026-11-02 left behind.
+
+The parts are the two transports and winston itself, because those are the three ends a close waits on:
+
+| Part | Its end comes when |
+| --- | --- |
+| `file` | the rotating file transport ended its own stream, which does not wait for the log file's handle |
+| `console` | the logger's pipe to it ended, which does not wait for the other transports |
+| `logger` | winston confirmed the close, which it only does once every transport still piped to it has ended |
+
+Three rules hold:
+
+- **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
+- **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
+  - The same emit reaches the logger too, where Core registers no `error` listener, so winston's re-emit throws out of the callback the error was raised from, an `fs` one for the log file, and the host process exits 1 before any close. With `log.hasProcessErrorHandlers` true winston's own exception handler takes it silently, with it false Node prints the unhandled `error` event.
+  - So a report carries `errors` where something survived the raise, such as the suite raising it itself, and not where the raise took the process with it.
+- **A part that ended is never reported.** Each part's own `finish` is recorded as it arrives, the transports from the moment the logger is built and winston from the close itself, so a part whose end came while Core ran is no part a stall names. A close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
 
 ## Handing a log file over
 

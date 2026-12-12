@@ -48,6 +48,34 @@ function sha256Of(content: string): string {
 }
 
 /**
+ * Every host the given content names that a typeface could be loaded from,
+ * named with a scheme or without one, in any case.
+ *
+ * `fonts.scalar.com` is the one `@scalar/api-reference` named until 1.85.0
+ * moved the page to the system font stack, and the services listed are what a
+ * later bundle could reach for instead.
+ */
+function fontHostsNamedIn(content: string): string[] {
+  const services = new Set([
+    'use.typekit.net',
+    'p.typekit.net',
+    'use.fontawesome.com',
+  ]);
+  // A host resolves the same whatever case it is written in, so it is lowered
+  // here rather than in each half of the filter below, which is how the
+  // prefix read every case while the lookup read only one
+  const hosts = (content.match(/(?:https?:)?\/\/[a-zA-Z0-9.-]+/gi) ?? []).map(
+    (named) => named.replace(/^(?:https?:)?\/\//i, '').toLowerCase()
+  );
+
+  return [
+    ...new Set(
+      hosts.filter((host) => /^fonts?\./i.test(host) || services.has(host))
+    ),
+  ].toSorted();
+}
+
+/**
  * Every directory under `dist/` whose built entry carries the code that
  * serves the bundle, found by the route it registers. The node, astro and
  * cli entries each bundle Core's node code, so each has to reach the one
@@ -163,6 +191,41 @@ describe('the reference bundle', function () {
     );
   });
 
+  it('names no font host', function () {
+    // The deprecated `withDefaultFonts` switch Core used to pass is gone, so
+    // nothing in the page's configuration keeps a web font off. What holds
+    // the claim in ../../docs/local-api.md that the page loads no font file
+    // is the bundle itself naming no host one could come from
+
+    // One host of every shape the scan claims to catch, so an empty result
+    // below is the bundle's doing rather than a scan that stopped reading
+    // half of them: the host Scalar served its own typefaces from, a host
+    // that arrives without a scheme, a singular `font.` over plain http, and
+    // all three of the named services, one of them in capitals. The host of
+    // the license the bundle carries is none of those, so it stays out
+    expect(
+      fontHostsNamedIn(
+        [
+          'src:url("https://fonts.scalar.com/inter.woff2")',
+          'src:url(//fonts.gstatic.com/a.woff2)',
+          'src:url("http://font.example.com/a.woff2")',
+          'src:url("https://USE.TYPEKIT.NET/abc.css")',
+          'src:url("https://p.typekit.net/abc.css")',
+          'src:url("https://use.fontawesome.com/a.woff2")',
+          'https://www.apache.org/licenses/LICENSE-2.0',
+        ].join(';')
+      )
+    ).toEqual([
+      'font.example.com',
+      'fonts.gstatic.com',
+      'fonts.scalar.com',
+      'p.typekit.net',
+      'use.fontawesome.com',
+      'use.typekit.net',
+    ]);
+    expect(fontHostsNamedIn(pinned)).toEqual([]);
+  });
+
   it('is published together with the notice of its license', function () {
     expect(published).toContain('dist/node/reference/scalar.js');
     expect(published).toContain('dist/node/reference/scalar-license.txt');
@@ -178,5 +241,35 @@ describe('the reference bundle', function () {
     expect(notice).toContain('@scalar/api-reference');
     expect(notice).toContain('MIT License');
     expect(notice).toContain('The above copyright notice and this permission');
+  });
+
+  it('names every license the bundle spells out', async function () {
+    // Scalar vendors third-party code into the bundle under its own license,
+    // and a bump can add one. Whatever license the file names, the notice
+    // beside it has to name too, or Core ships a file under a license it does
+    // not declare
+    const notice = await Fs.readFile(
+      Path.join(packageRoot, 'src/api/lib/scalar-license.txt'),
+      'utf8'
+    );
+    const bundle = await Fs.readFile(pinnedBundle, 'utf8');
+
+    const named = [
+      'MIT License',
+      'Apache License',
+      'BSD 2-Clause',
+      'BSD 3-Clause',
+      'Mozilla Public License',
+      'GNU General Public License',
+      'GNU Lesser General Public License',
+    ].filter((license) => bundle.includes(license));
+
+    // A scan that found nothing would walk no license at all below. Which
+    // ones it finds is Scalar's to change, so a bump that drops the Apache
+    // 2.0 parser leaves this green
+    expect(named.length).toBeGreaterThan(0);
+    for (const license of named) {
+      expect(notice).toContain(license);
+    }
   });
 });
