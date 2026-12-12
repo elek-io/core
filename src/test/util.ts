@@ -8,16 +8,27 @@ import Path from 'node:path';
 import ts from 'typescript';
 import type { RunnerTestCase } from 'vitest';
 import { expect, onTestFinished, vi } from 'vitest';
-import ElekIoCore, { disposeStepNames } from '../index.node.js';
+import ElekIoCore, {
+  disposeStepNames,
+  logClosePartNames,
+  type DisposeResult,
+} from '../index.node.js';
 import { CoreError } from '../util/shared.js';
 import { finishesWithin } from '../util/teardown.js';
 import { cleanupTimeoutMs } from './budgets.js';
 import type {
+  Asset,
   Collection,
   Component,
   ConstructorElekIoCoreProps,
+  DeleteAssetProps,
   EntryFieldDefinition,
   MarkdownFeatures,
+  Project,
+  UpdateAssetProps,
+  UpdateCollectionProps,
+  UpdateComponentProps,
+  UpdateProjectProps,
   Value,
 } from './setup.js';
 import core, {
@@ -66,7 +77,7 @@ export function createTmpCore(
 
 /**
  * Disposes a test's Core, removes its data directory and throws naming every
- * step that never finished.
+ * step that never finished, and for the logger what its close waited for.
  *
  * `dispose()` bounds its own steps and names them, and the removal gets the
  * measured cleanup budget and `removeTree`'s retries, because something can
@@ -81,7 +92,7 @@ export async function cleanUpTmpCore(
   dataDir: string,
   remove: (path: string) => Promise<void> = removeTree
 ): Promise<void> {
-  const { stalledSteps } = await tmpCore.dispose();
+  const { stalledSteps, loggerStall } = await tmpCore.dispose();
   // Spelled out, because this message is read rather than branched on
   const stalled = stalledSteps.map((step) => disposeStepNames[step]);
   if ((await finishesWithin(remove(dataDir), cleanupTimeoutMs)) === false) {
@@ -95,11 +106,39 @@ export async function cleanUpTmpCore(
       message: `The cleanup of a test's Core gave up on: ${stalled.join(', ')}`,
     });
     throw new Error(
-      `The cleanup of a test's Core gave up on: ${stalled.join(
-        ', '
-      )}. A step that never finishes costs seconds here rather than the hook budget, and what it waited for is still waiting, see contributing/testing.md.`
+      [
+        `The cleanup of a test's Core gave up on: ${stalled.join(', ')}.`,
+        ...loggerStallSentences(loggerStall),
+        'A step that never finishes costs seconds here rather than the hook budget, see contributing/testing.md.',
+      ].join(' ')
     );
   }
+}
+
+/**
+ * What Core reported about a logger it gave up on closing, as sentences for
+ * the failure above, and nothing when the logger closed.
+ *
+ * Only what Core measured goes in here. A sentence nothing checked is what
+ * sent the reader of the last stall looking in the wrong place.
+ */
+function loggerStallSentences(
+  loggerStall: DisposeResult['loggerStall']
+): string[] {
+  if (loggerStall === null) {
+    return [];
+  }
+
+  const sentences: string[] = [];
+  if (loggerStall.waitingFor.length > 0) {
+    const parts = loggerStall.waitingFor.map((part) => logClosePartNames[part]);
+    sentences.push(`Closing the logger was waiting for: ${parts.join(', ')}.`);
+  }
+  if (loggerStall.errors.length > 0) {
+    sentences.push(`Its transports raised: ${loggerStall.errors.join(', ')}.`);
+  }
+
+  return sentences;
 }
 
 /**
@@ -142,6 +181,9 @@ const slugs = {
 
 /** The slug of the one-line text field `titleFieldDefinition` declares. */
 export const titleFieldSlug = 'title';
+
+/** The slug of the Asset reference field `createCollection` declares. */
+export const assetFieldSlug = slugs.assetReferenceFieldDefinition;
 
 /**
  * A text field definition that can title an Entry, for a Collection whose
@@ -382,6 +424,9 @@ export async function seedRemoteWithRelease() {
   const project = await core.projects.clone({ url: remotePath });
   const collection = await createCollection(project.id);
   const asset = await createAsset(project.id);
+  // An Entry referencing the Asset, because a site's build copies the
+  // binaries its content references
+  const entry = await createEntry(project.id, collection.id, asset.id);
   const preview = await core.releases.createPreview({
     projectId: project.id,
   });
@@ -393,10 +438,85 @@ export async function seedRemoteWithRelease() {
     projectId: project.id,
     remotePath,
     collectionId: collection.id,
+    entryId: entry.id,
     assetId: asset.id,
+    assetSlug: asset.slug,
     assetExtension: asset.extension,
     previewVersion: preview.version,
     releaseVersion: release.version,
+  };
+}
+
+/**
+ * A Project as `projects.update()` takes it, so a test that changes one part
+ * of it sends the keys the call names rather than every key the Project it
+ * read carries.
+ */
+export function projectUpdateProps(project: Project): UpdateProjectProps {
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    settings: project.settings,
+  };
+}
+
+/** A Collection as `collections.update()` takes it, as above. */
+export function collectionUpdateProps(
+  projectId: string,
+  collection: Collection
+): UpdateCollectionProps {
+  return {
+    projectId,
+    id: collection.id,
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description,
+    icon: collection.icon,
+    isSingleEntry: collection.isSingleEntry,
+    fieldDefinitions: collection.fieldDefinitions,
+    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+  };
+}
+
+/** A Component as `components.update()` takes it, as above. */
+export function componentUpdateProps(
+  projectId: string,
+  component: Component
+): UpdateComponentProps {
+  return {
+    projectId,
+    id: component.id,
+    name: component.name,
+    slug: component.slug,
+    description: component.description,
+    fieldDefinitions: component.fieldDefinitions,
+  };
+}
+
+/** An Asset as `assets.update()` takes it, as above. */
+export function assetUpdateProps(
+  projectId: string,
+  asset: Asset
+): UpdateAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    name: asset.name,
+    slug: asset.slug,
+    description: asset.description,
+  };
+}
+
+/** An Asset as `assets.delete()` takes it, as above. */
+export function assetDeleteProps(
+  projectId: string,
+  asset: Asset
+): DeleteAssetProps {
+  return {
+    projectId,
+    id: asset.id,
+    extension: asset.extension,
   };
 }
 
@@ -452,11 +572,18 @@ export async function createComponent(projectId: string) {
   return component;
 }
 
-export async function createAsset(projectId: string) {
+/**
+ * Creates a new Asset for testing
+ *
+ * Without a `slug` it takes a unique one, so two calls in one Project do not
+ * meet the refusal of a slug another Asset holds. Pass one to drive it.
+ */
+export async function createAsset(projectId: string, slug?: string) {
   const asset = await core.assets.create({
     projectId,
     filePath: Path.resolve('src/test/data/150x150.png'),
     name: 'elek.io',
+    slug: slug ?? `asset-${uuid()}`,
     description: 'A 150x150 image of the text "elek.ioo"',
   });
 
@@ -560,10 +687,9 @@ export async function createCollection(projectId: string) {
     }) as EntryFieldDefinition
   ).ofCollections = [collection.id];
 
-  const updatedCollection = await core.collections.update({
-    ...collection,
-    projectId,
-  });
+  const updatedCollection = await core.collections.update(
+    collectionUpdateProps(projectId, collection)
+  );
 
   return updatedCollection;
 }
@@ -844,6 +970,55 @@ export async function createPagesCollection(
       },
     ],
   });
+}
+
+/**
+ * Collection limited to one Entry, slug `contact-details`, with one required
+ * text field `phone`, which titles its one Entry. One per Project, the slug
+ * is fixed.
+ */
+export async function createSingleEntryCollection(
+  projectId: string
+): Promise<Collection> {
+  const phoneFieldDefinitionId = uuid();
+  return core.collections.create({
+    projectId,
+    icon: 'phone',
+    isSingleEntry: true,
+    name: {
+      singular: { en: 'Contact details', de: 'Kontaktdaten' },
+      plural: { en: 'Contact details', de: 'Kontaktdaten' },
+    },
+    slug: { singular: 'contact-details', plural: 'contact-details' },
+    description: { en: 'How to reach us', de: 'Wie man uns erreicht' },
+    entryTitleFieldDefinitionId: phoneFieldDefinitionId,
+    fieldDefinitions: [
+      {
+        id: phoneFieldDefinitionId,
+        slug: 'phone',
+        valueType: 'string',
+        fieldType: 'telephone',
+        label: { en: 'Phone', de: 'Telefon' },
+        description: null,
+        inputWidth: '12',
+        isRequired: true,
+        isDisabled: false,
+        isUnique: false,
+        defaultValue: null,
+      },
+    ],
+  });
+}
+
+/** The one Value an Entry of `createSingleEntryCollection` holds. */
+export function singleEntryValues(phone: string): Record<string, Value> {
+  return {
+    phone: {
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: phone, de: phone },
+    },
+  };
 }
 
 /**

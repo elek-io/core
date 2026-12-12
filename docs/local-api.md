@@ -73,6 +73,7 @@ List endpoints take `limit` and `offset` query parameters. Both are passed strai
   limit: number,   // the limit that was applied
   offset: number,  // the offset that was applied
   list: T[],       // the items for this page
+  unreadable: UnreadableObject[], // what the page could not read, by id and error
 }
 ```
 
@@ -137,6 +138,18 @@ A path or query parameter that fails its schema never reaches a service. It answ
 }
 ```
 
+A query parameter the route does not know is refused the same way, naming it in `keys`, so a misspelled `limit` fails instead of leaving the default in place:
+
+```json
+{
+  "success": false,
+  "error": {
+    "name": "ZodError",
+    "issues": [{ "code": "unrecognized_keys", "keys": ["limitt"], "path": [] }]
+  }
+}
+```
+
 ## Built-in documentation
 
 With the server running:
@@ -155,7 +168,7 @@ What that costs and what it rules out:
 
 | Where | What |
 | --- | --- |
-| Typefaces | The page loads no font file. It renders in Scalar's font stack, which falls through to the system's own typefaces unless the machine has Inter and JetBrains Mono installed |
+| Typefaces | The page loads no font file. It renders in the machine's own interface and monospace typefaces, the ones a native application uses |
 | Developer Tools | The bar is off. Its Share, Register and Generate SDK buttons each work through an account on Scalar, which a local API has nothing to do with |
 | Ask AI | The agent is off. Opening it reads Scalar's registry over `api.scalar.com`, and its chat runs on Scalar's own service rather than on the machine |
 | Test Request | Scalar's proxy is off, so a request goes straight to the address it names rather than through Scalar |
@@ -163,7 +176,7 @@ What that costs and what it rules out:
 
 The "Powered by Scalar" credit at the foot of the sidebar stays, and is the page's only link to scalar.com. A reader has to click it, so nothing reaches Scalar until they do.
 
-The bundle is `@scalar/api-reference`, copied into the package when Core is built. It ships at `dist/node/reference/scalar.js`, with the notice of its MIT license next to it.
+The bundle is `@scalar/api-reference`, copied into the package when Core is built. It ships at `dist/node/reference/scalar.js`, with the notice of its licenses next to it: MIT for Scalar's own code, and the Apache License 2.0 for the parser Scalar vendors into the bundle.
 
 ### Sending a test request
 

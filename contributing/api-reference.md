@@ -4,10 +4,12 @@ Where the JavaScript bundle behind `GET /` comes from, why Core serves it rather
 
 ## Core serves every file the page loads
 
-`@scalar/hono-api-reference` renders a page whose script tag points at jsDelivr by default, and Scalar's typefaces are only served from `fonts.scalar.com`. Both are a problem for the same two reasons:
+`@scalar/hono-api-reference` renders a page whose script tag points at jsDelivr by default. That is a problem for two reasons:
 
 - A local API that cannot be reached from another host still asks another host before it renders. With every host but loopback blocked, the default page leaves `#app` empty and renders not one character.
 - Nothing about Core should tell a third party that somebody opened it, which the request alone does.
+
+Scalar's typefaces were a second request of the same kind, served only from `fonts.scalar.com`. From `@scalar/api-reference` 1.85.0 on the bundle names no font file and no font host at all, so the page renders in the machine's own typefaces and the `withDefaultFonts` switch that used to turn them off is gone.
 
 So the renderer's `cdn` option points at Core's own route, a set of switches turns off what would reach Scalar at runtime or on a click, and the bundle ships inside the package. [`../src/api/lib/reference.ts`](../src/api/lib/reference.ts) holds the route and finds the file, [`../src/api/index.ts`](../src/api/index.ts) holds the switches.
 
@@ -33,12 +35,18 @@ One copy is made, and `dist/node`, `dist/astro` and `dist/cli` each bundle the c
 
 Nothing mechanical ties the two versions, because the renderer asks jsDelivr for whatever Scalar published last rather than for a version. [`../src/api/reference.test.ts`](../src/api/reference.test.ts) holds what can be checked: the pin is exact, the copy in `dist` matches it, and the publish carries both files.
 
+## The renderer decides which hono Core carries
+
+`@scalar/hono-api-reference` declares a `hono` peer range, and Core's `hono` pin has to stay inside it. A pin above the range makes `pnpm install` report an unmet peer, and it makes `npm install` of Core's own tarball resolve two physical hono copies: the newest one the range allows, hoisted for the renderer, and Core's own, nested under `@elek-io/core`.
+
+The pinned renderer takes `^4.12.5`, so `hono` stays on the newest 4.x. A hono major waits for the renderer release that widens that range, and a dependency round takes the two together.
+
 ## What a change here has to keep true
 
 - The page names no absolute address, so a browser asks the host it came from and no other.
-- `withDefaultFonts`, `showDeveloperTools`, `agent`, `proxyUrl` and `hideClientButton` stay as they are, or the page loads fonts from Scalar, offers its account features, lets a request go through Scalar's proxy, or carries the address of the reader's API to `client.scalar.com` in a sidebar button.
+- `showDeveloperTools`, `agent`, `proxyUrl` and `hideClientButton` stay as they are, or the page offers Scalar's account features, lets a request go through Scalar's proxy, or carries the address of the reader's API to `client.scalar.com` in a sidebar button.
 - Every server variable in the OpenAPI document carries a string default. A number leaves the placeholder in the server URL, and a test request throws on it instead of reaching the API.
-- The license notice names the file beside it. Core ships a third-party file, so it ships what that file is licensed under.
+- The license notice names the file beside it and every license that file carries. Core ships a third-party file, so it ships what that file is licensed under, the components Scalar vendors into its bundle included.
 
 [`../src/api/api.test.ts`](../src/api/api.test.ts) asserts the first three against a started server, and [`../src/api/reference.test.ts`](../src/api/reference.test.ts) the last one.
 

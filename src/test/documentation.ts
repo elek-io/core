@@ -75,9 +75,14 @@ const capitalizedWords = new Set([
   'Component',
   'Entry',
   'Entries',
+  // Of "Single Entry", a Collection limited to one Entry
+  'Single',
   'Value',
   'Asset',
   'Release',
+  'Contract',
+  'Destination',
+  'Mapping',
   'User',
   'Core',
   'Astro',
@@ -293,18 +298,21 @@ function statusCodesOf(): Map<string, string> {
 
 /**
  * Every value `CoreErrorReason` holds, read out of the given source of
- * `src/util/shared.ts`.
+ * `src/schema/serviceSchema.ts`.
  *
  * Two consumer docs restate the list as a table an app maps, and a table
- * maintained by hand drifts from the union it copies. Parsed rather than
+ * maintained by hand drifts from the enum it copies. Parsed rather than
  * imported, because a rule reads the repository as text, and the source is
  * an argument so a self-test can feed it a declaration that moved.
  */
 export function errorReasonsOf(source: string): Set<string> {
-  const block = /export type CoreErrorReason =([^;]*);/s.exec(source)?.[1];
+  const block =
+    /export const coreErrorReasonSchema = z\.enum\(\[([^\]]*)\]/s.exec(
+      source
+    )?.[1];
   if (block === undefined) {
     throw new Error(
-      'CoreErrorReason is not declared as expected in src/util/shared.ts'
+      'CoreErrorReason is not declared as expected in src/schema/serviceSchema.ts'
     );
   }
   return new Set(
@@ -353,11 +361,15 @@ function resolvedSchemaOf(schema: unknown): { type: string; schema: unknown } {
  * `docs/releases.md` restates these as a table whoever releases reads, and a
  * table maintained by hand drifts from the enums it copies. Walked from
  * `releaseDiffSchema` so an array added there cannot stay undocumented: a
- * field that is no array is skipped, an array that cannot be read throws.
+ * field that is no array is skipped, `unreadable` is skipped by name, and an
+ * array that cannot be read throws.
  */
 function changeTypesOf(): Map<string, string[]> {
   const byArray = new Map<string, string[]>();
   for (const [array, field] of Object.entries(releaseDiffSchema.shape)) {
+    // The one array of the diff that carries no change: the objects it could
+    // not compare, which the prose of that section states instead
+    if (array === 'unreadable') continue;
     const resolved = resolvedSchemaOf(field);
     if (resolved.type !== 'array') continue;
     const change = changeArraySchema.safeParse(resolved.schema);
@@ -373,27 +385,45 @@ function changeTypesOf(): Map<string, string[]> {
 
 /**
  * The bump `ReleaseService` gives each change type, read out of the literals
- * it pushes. Every push writes `bump` directly after `changeType`, and this
- * looks for that pair anywhere in the file. It establishes neither which
- * array the pair is pushed into nor which push wrote it, so a change type
- * pushed in several places answers for every row naming it, which is 19 of
- * the 58 declared pairs, see contributing/documentation.md.
+ * it pushes, under the array it is pushed into where the push names one and
+ * under the change type alone besides.
+ *
+ * Every push writes `bump` directly after `changeType`. A push naming an
+ * array of the diff answers for that array alone, so one change type can
+ * carry a different bump in two of them. A push into a local array, which is
+ * how a field change reaches both `fieldChanges` and `componentFieldChanges`,
+ * is read under its change type instead and answers for every row naming it.
  */
-function changeBumpsOf(
-  changeTypes: Iterable<string>
-): Map<string, Set<string>> {
+function changeBumpsOf(declared: Map<string, string[]>): {
+  byArray: Map<string, Set<string>>;
+  byType: Map<string, Set<string>>;
+} {
   const source = readFile('src/service/ReleaseService.ts').replaceAll(
     /\s+/g,
     ' '
   );
-  const bumps = new Map<string, Set<string>>();
-  for (const changeType of changeTypes) {
-    const classified = semverBumpSchema.options.filter((bump) =>
-      source.includes(`changeType: '${changeType}', bump: '${bump}'`)
-    );
-    bumps.set(changeType, new Set(classified));
+  const byArray = new Map<string, Set<string>>();
+  const byType = new Map<string, Set<string>>();
+  for (const [array, changeTypes] of declared) {
+    for (const changeType of changeTypes) {
+      const pair = `changeType: '${changeType}', bump: `;
+      const classified = semverBumpSchema.options.filter((bump) =>
+        source.includes(`${pair}'${bump}'`)
+      );
+      byType.set(changeType, new Set(classified));
+      // Nothing but keys of the pushed literal between the array and the
+      // pair, so a pair of the push after it is never read as this one's
+      const pushed = semverBumpSchema.options.filter((bump) =>
+        new RegExp(`\\b${array}\\.push\\(\\{[^})]*${pair}'${bump}'`).test(
+          source
+        )
+      );
+      if (pushed.length > 0) {
+        byArray.set(`${array}.${changeType}`, new Set(pushed));
+      }
+    }
   }
-  return bumps;
+  return { byArray, byType };
 }
 
 /** What the coverage rule reads. A test documents nobody, so it is left out. */
@@ -1232,7 +1262,7 @@ export const rules: Rule[] = [
         exists(file)
       ),
     check: (file, content) => {
-      const declared = errorReasonsOf(readFile('src/util/shared.ts'));
+      const declared = errorReasonsOf(readFile('src/schema/serviceSchema.ts'));
       const documented = new Set<string>();
       const violations: Violation[] = [];
       for (const line of linesOf(content)) {
@@ -1329,7 +1359,7 @@ export const rules: Rule[] = [
       }
 
       const declared = changeTypesOf();
-      const bumps = changeBumpsOf([...declared.values()].flat());
+      const bumps = changeBumpsOf(declared);
       const documented = new Set<string>();
       const violations: Violation[] = [];
       let inSection = false;
@@ -1353,9 +1383,18 @@ export const rules: Rule[] = [
         );
         if (arrays.length === 0) continue;
 
-        // A change type no array declares has no bump to look for, and the
-        // per-array check below reports it where the truth about it is
-        const classified = bumps.get(changeType);
+        // The bumps the arrays of this row are pushed with, or the ones
+        // every push of the change type carries where no push names one of
+        // them. A change type no array declares has no bump to look for,
+        // and the per-array check below reports it where the truth about it
+        // is
+        const pushedPerArray = arrays
+          .map((array) => bumps.byArray.get(`${array}.${changeType}`))
+          .filter((set): set is Set<string> => set !== undefined);
+        const classified =
+          pushedPerArray.length === 0
+            ? bumps.byType.get(changeType)
+            : new Set(pushedPerArray.flatMap((set) => [...set]));
         if (classified !== undefined) {
           if (classified.size === 0) {
             violations.push({
@@ -1490,6 +1529,43 @@ export const rules: Rule[] = [
               source.getLineAndCharacterOfPosition(node.getStart(source)).line +
               1,
             message: `z.${node.expression.name.text}() builds a schema inside a service, define it in src/schema/ and import it`,
+          });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return violations;
+    },
+  },
+  {
+    id: 'layout/schema-defaults',
+    summary:
+      'no schema calls `.default()`, but the CLI options in src/schema/cliSchema.ts',
+    files: () =>
+      productionSourceFiles().filter(
+        (file) => file !== 'src/schema/cliSchema.ts'
+      ),
+    check: (file, content) => {
+      const source = ts.createSourceFile(
+        file,
+        content,
+        ts.ScriptTarget.Latest,
+        true
+      );
+      const violations: Violation[] = [];
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === 'default'
+        ) {
+          violations.push({
+            file,
+            line:
+              source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+              1,
+            message:
+              '.default() fills a value nobody wrote, require the key or make it .optional() and write the value in the service',
           });
         }
         ts.forEachChild(node, visit);

@@ -1,5 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { defineElekConfig, type ElekConfig } from './elekConfig.js';
+import {
+  assertElekConfig,
+  defineElekConfig,
+  type ElekConfig,
+} from './elekConfig.js';
 import { CoreError } from '../util/shared.js';
 
 const projectId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -15,6 +19,17 @@ function expectBadRequest(fn: () => unknown, contains: string): void {
   expect(error).toBeInstanceOf(CoreError);
   expect(error instanceof CoreError && error.type).toEqual('BadRequest');
   expect(error instanceof CoreError && error.message).toContain(contains);
+}
+
+/** The smallest Contract a theme can state, which needs no Collection */
+function contract() {
+  return {
+    name: '@acme/dealer-site',
+    version: '1.0.0',
+    languages: ['en'],
+    collections: [],
+    components: [],
+  };
 }
 
 describe('defineElekConfig', function () {
@@ -39,17 +54,42 @@ describe('defineElekConfig', function () {
   });
 
   it('should accept every channel and an exact version as ref', function () {
+    const remoteUrl = 'https://example.com/repo.git';
+
     expect(() =>
       defineElekConfig({
         projects: {
-          a: { id: projectId, ref: 'release' },
-          b: { id: projectId, ref: 'preview' },
-          c: { id: projectId, ref: 'draft' },
-          d: { id: projectId, ref: '1.4.0' },
-          e: { id: projectId, ref: '1.5.0-preview.2' },
+          a: { id: projectId, remoteUrl, ref: 'release' },
+          b: { id: projectId, remoteUrl, ref: 'preview' },
+          c: { id: projectId, remoteUrl, ref: 'draft' },
+          d: { id: projectId, remoteUrl, ref: '1.4.0' },
+          e: { id: projectId, remoteUrl, ref: '1.5.0-preview.2' },
         },
       })
     ).not.toThrow();
+  });
+
+  it('should reject a ref on a Project declared without a remoteUrl', function () {
+    // Only elek() reads the ref, and it provisions from the remoteUrl, so
+    // such a declaration would build whatever the data directory holds
+    // while asking for something else
+    for (const ref of ['release', 'preview', 'draft', '1.4.0']) {
+      expectBadRequest(
+        () =>
+          defineElekConfig({ projects: { website: { id: projectId, ref } } }),
+        'projects.website.ref'
+      );
+    }
+
+    // A config that skipped defineElekConfig fails the same way, and the
+    // message says what to do about it
+    expectBadRequest(
+      () =>
+        assertElekConfig({
+          projects: { website: { id: projectId, ref: 'release' } },
+        }),
+      'add a remoteUrl'
+    );
   });
 
   it('should reject an id that is not a UUID', function () {
@@ -114,6 +154,47 @@ describe('defineElekConfig', function () {
     expectBadRequest(
       () => defineElekConfig({ projects: {}, prjects: {} }),
       'prjects'
+    );
+  });
+
+  it('should accept a Destination with the site own Contract beside it', function () {
+    expect(() =>
+      defineElekConfig({
+        projects: { website: { id: projectId, destination: 'acme.example' } },
+        contract: contract(),
+      })
+    ).not.toThrow();
+  });
+
+  it('should reject a Destination without the Contract that fills it', function () {
+    expectBadRequest(
+      () =>
+        defineElekConfig({
+          projects: { website: { id: projectId, destination: 'acme.example' } },
+        }),
+      'names a Destination, so add'
+    );
+  });
+
+  it('should reject a Contract no declared Project reads', function () {
+    expectBadRequest(
+      () =>
+        defineElekConfig({
+          projects: { website: { id: projectId } },
+          contract: contract(),
+        }),
+      'nothing reads this Contract'
+    );
+  });
+
+  it('should reject a contract that is no Contract', function () {
+    expectBadRequest(
+      () =>
+        defineElekConfig({
+          projects: { website: { id: projectId, destination: 'acme.example' } },
+          contract: { name: 'Not A Contract' },
+        }),
+      'contract'
     );
   });
 

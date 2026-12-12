@@ -6,7 +6,7 @@ For the data model, see [`concepts.md`](./concepts.md). For how history is read,
 
 ## Change a Project only through Core
 
-A Project is a git repository you can read with any tool, but change only through Core. Git run by hand in a Project, another git client, or an editor writing its files is not supported, and Core does not guard against it. What goes wrong otherwise:
+A Project is a git repository you can read with any tool, but change only through Core. Git run by hand in a Project, another git client, or an editor writing its files is not supported, and Core does not guard against it. Repairing a file Core cannot read is an exception, see [A file Core cannot read](#a-file-core-cannot-read). What goes wrong otherwise:
 
 - A commit Core did not make carries none of Core's trailers, so `history()` and the log of `core.git` skip it.
 - Core checks references, unique fields and the field definitions on its own writes only, so a file changed by hand can hold content Core refuses or skips when it reads it.
@@ -137,6 +137,36 @@ await core.projects.removeRemoteOrigin({ id: project.id });
 - Afterwards `getChanges()` and a guarded `delete()` throw `PreconditionFailed`, as for a Project that never had a remote.
 - It throws `PreconditionFailed` in read-only mode and on a provisioned copy, like `setRemoteOriginUrl()`.
 
+### Reading an address with your own git access
+
+Core reads a theme's git address with your own git access and nothing else, because that address is kept in the Project and a credential must never be. It is the one git call that gets no token of Core's.
+
+| What answers for it | A Project's remote | A theme's address |
+| --- | --- | --- |
+| `ELEK_IO_REMOTE_ACCESS_TOKEN` | yes, through Core's credential helper | no, Core installs no helper for it |
+| elek.io Cloud's git tokens | yes, for Cloud's git hosts | no |
+| Your own credential helpers and SSH keys | only without a token set | yes |
+
+So a public theme needs nothing, and a private one answers to your own SSH key or git credential helper. Prompts stay off, so an address you have no access to fails with `Unauthorized` naming your own access rather than hanging.
+
+Three shapes of address are refused before git runs, each with `BadRequest`:
+
+| Refused | Why |
+| --- | --- |
+| A password under any scheme, and a user alone under http or https, as in `https://user:token@host/org/repo.git` | A credential in the address would be committed into the Project |
+| `ext::sh -c ...`, and anything starting with `-` | git runs a remote helper address as a command, and reads a leading dash as its own option |
+| A path on the machine that is not absolute, such as `./dealer-site.git` or `dealer-site.git` | Core lists the tags from one directory and fetches the commit from another, so a relative path would name two different repositories, and the Project keeps the address |
+
+`ssh://git@host/org/repo.git` is accepted, because an SSH user is part of the address rather than a credential, as it is in the shorthand `git@host:org/repo.git`.
+
+Everything a Project's remote accepts is accepted otherwise, an absolute local path included, which only works on the machine holding it. An address Core could read but that states no version of itself is refused too:
+
+| What stopped it | `reason` | What gets past it |
+| --- | --- | --- |
+| The address has tagged no version | `theme_without_version` | tag a version there as `v<version>` |
+
+See [`destinations.md`](./destinations.md#reading-a-themes-contract) for what is read and [`error-handling.md`](./error-handling.md) for the full error model.
+
 ## Inspecting changes against the remote
 
 `getChanges()` requires an `origin` (throws `PreconditionFailed` if none is set). It fetches, then returns the commits the local branch is `behind` and `ahead` of its remote counterpart.
@@ -162,7 +192,15 @@ One call, five steps, and nothing reaches the remote until the last:
 1. **Refuse a Project off `draft`, and a dirty working tree**, both with `PreconditionFailed`. A rebase against uncommitted changes fails and could cost you work, so commit or discard first.
 2. **Check the remote** and fetch, refusing a remote that holds anything but this Project. A remote without `draft` skips step 3 and gets [the first push](#the-first-push) in step 5.
 3. **Rebase** onto `origin/draft` rather than pulling, then top up the LFS objects of every ref so switching branches works offline.
-4. **Scan the integrated tree** for dangling references, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again.
+4. **Scan the integrated tree** for what each write keeps out on its own but two merged writes can bring in, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again, except a file Core cannot read, see [below the steps](#a-file-core-cannot-read).
+   - A file Core cannot read, which a line by line merge can make of two files that each parse, carried as an `UnreadableProjectObject` each: what a list answers an unreadable object with, its `objectType` beside it, and the `collectionId` of an Entry or the `version` of a Contract copy. It is checked first, so every other check reads only files that parse.
+   - A dangling reference, carried on the `cause` as one `DanglingReference` each.
+   - A Single Entry holding several Entries, carried as `{ collectionId, entryIds }` each.
+   - A unique Value two Entries hold, per Collection and language, carried as `{ collectionId, fieldDefinitionId, fieldSlug, language, value, entryIds }` each. The message names the ids, never the Value.
+   - A field whose `ofComponents` names a Component that is not there, carried as `{ objectType, id, fieldDefinitionId, componentId }` each.
+   - Components pointing at each other in a ring, carried as the ids of each ring, the first repeated at its end.
+   - A row of a website's Mapping, or of the Mapping of the version that waits, keyed by a Collection or a field the Contract at that version does not hold, carried as `{ destinationId, version, contractCollectionId, contractFieldDefinitionId }` each.
+   - Two Collections, two Components or two Assets under one slug, or two Destinations under one name, carried as `{ objectType, ids }` each. The message names the ids, never the slug or the name.
 5. **Push**, uploading the LFS objects first, see [Git LFS](#git-lfs).
 
 A remote that advanced between the fetch and the push rejects the push as non-fast-forward. Core answers that by re-integrating and trying again, up to five attempts before the `PreconditionFailed` reaches you.
@@ -170,6 +208,24 @@ A remote that advanced between the fetch and the push rejects the push as non-fa
 Every refusal, which is every `PreconditionFailed` a sync raises, names its cause in `error.reason`, so an app can say the one thing to fix, see [A refused sync names its cause](#a-refused-sync-names-its-cause).
 
 There is no pre-check for an `origin`. Without one the underlying git command fails and surfaces as `Internal` carrying git's own message.
+
+### A file Core cannot read
+
+Core's update reads the file it replaces, so it refuses a file Core cannot read. Clear a sync refused over one in this order:
+
+1. Delete each Entry Core cannot read through Core, or repair it by hand. A readable Entry pointing at one blocks its delete until that reference is removed.
+2. Delete each Asset and Collection Core cannot read through Core, or repair it by hand. Deleting a Collection deletes its Entries too, the readable ones included, so repair it to keep them.
+3. Delete each Component Core cannot read through Core, or repair it by hand.
+4. Repair each website and Contract Core cannot read by hand.
+5. Synchronize again. While it still names a file Core cannot read, run these steps again, because a Collection repaired by hand brings in the Entries the sync could not read under it before.
+
+A repair by hand is an exception to [changing a Project only through Core](#change-a-project-only-through-core):
+
+- A running Core sees a repair of a file it cannot read at once. It keeps no content of a file that did not read.
+- Make an edit of a file Core reads while no app has the Project open. A running Core keeps the files and slugs it read.
+- Commit it, through `core.git` for one, because a sync refuses uncommitted changes.
+
+Deleting an Entry Core cannot read skips the other Entries Core cannot read when it looks for references. Once a skipped one reads again, the sync names each reference it holds to a deleted Entry.
 
 ## Cloning an existing Project
 
@@ -194,7 +250,7 @@ After cloning, Core fetches the whole LFS history into the local store and mater
 A local copy of a Project is one of two kinds. A **working copy** is created by `clone()` or `create()`, is managed by an application like the Desktop app, and is where editing happens. A **provisioned copy** is created by `provision()`, consumes content, and is disposable: every provision run hard-resets it to match the remote.
 
 ```typescript
-const { project, source, warning } = await core.projects.provision({
+const { project, source } = await core.projects.provision({
   id: '<project-id>',
   url: 'https://github.com/acme/website-content.git',
   // A channel ('release' | 'preview' | 'draft') or an exact
@@ -209,17 +265,24 @@ Three cases, decided by a provisioning marker file inside the Project directory:
 
 - **Missing**: the Project is cloned in build mode - shallow, single ref, LFS objects of the checked-out ref only - and the marker is written.
 - **Present with the marker**: the copy is fetched and hard-reset to the ref, so a reachable remote decides what it holds.
-- **Present without the marker**: a working copy managed by another application (for example the Desktop app), left untouched.
+- **Present without the marker**: a working copy managed by another application (for example the Desktop app). `draft` reads it as it is (`local-managed`), every other ref throws `PreconditionFailed`, because such a copy holds drafts rather than a Release.
 
 An unknown version throws `NotFound` listing the available versions. Provisioning the `release` or `preview` channel of a Project that never published a Release or preview throws `PreconditionFailed` naming the fix.
 
-The returned `source` states where the content came from, and a refresh keeps building when the remote cannot be reached:
+The returned `source` states where the content came from, and a pin or the drafts of a managed copy build without the network:
 
 - An exact version the copy already holds skips the network (`local-pin`).
-- A failed fetch falls back to the copy on disk with a `warning` (`local-fallback`).
-- A missing copy, an authentication failure and a pin the copy does not hold stay hard failures.
+- `draft` of a copy without the marker is read as it is, so it is never fetched either (`local-managed`).
+- A failed fetch throws `PreconditionFailed` with git's failure as its `cause`, rather than building the copy on disk, which holds other content than the ref names. For `draft` it names no pin as the way out, because provisioning fetches the drafts on every run.
+- A failure after the fetch, a missing copy and an authentication failure stay hard failures of their own.
 
 See [Building offline](./provisioning.md#building-offline).
+
+A build reading the copy stops on an object of it that Core cannot read, rather than building without it:
+
+| What stopped it | `reason` | What gets past it |
+| --- | --- | --- |
+| An object the build lists cannot be read | `unreadable_objects` | repair or remove each object the `cause` names, then build again |
 
 **Provisioned copies are read-only for everyone.** Every `Project` carries a computed `isProvisioned` boolean, so applications like the Desktop app can recognize and label a provisioned copy. Without this guard, edits would be silently destroyed by the next provision run.
 
@@ -293,8 +356,8 @@ Tags made before the Project had a remote reach it with [the first push](#the-fi
 | Error type | When |
 | --- | --- |
 | `Unauthorized` (401) | A commit is attempted with no User set, or the remote rejects the credentials. Cloning needs no User. |
-| `PreconditionFailed` (412) | `clone()` meets a remote without a `draft` branch, `getChanges()` or a guarded `delete()` runs without a remote `origin`, a write, a sync or a Release is attempted while the Project is off `draft`, a write is attempted on a read-only Core or against a provisioned copy, a push is rejected as non-fast-forward, `synchronize()` meets a dirty working tree, a rebase conflict or a remote holding anything but the Project, or a push fails because the remote does not support Git LFS or, for a Release or a first push, atomic pushes. Also when git cannot load a shared library it needs, see [`usage.md`](./usage.md#installing-and-instantiating), and when elek.io Cloud or its git host cannot answer for a Project's credential. A refused `synchronize()` names its cause, see below. |
-| `Conflict` (409) | `clone()` targets an already-present Project, a guarded `delete()` has unpushed commits, or `synchronize()` would integrate dangling references. |
+| `PreconditionFailed` (412) | `clone()` meets a remote without a `draft` branch, `getChanges()` or a guarded `delete()` runs without a remote `origin`, a write, a sync or a Release is attempted while the Project is off `draft`, a write is attempted on a read-only Core or against a provisioned copy, a push is rejected as non-fast-forward, `synchronize()` meets a dirty working tree, a rebase conflict or a remote holding anything but the Project, or a push fails because the remote does not support Git LFS or, for a Release or a first push, atomic pushes. Also when `provision()` cannot reach the remote of an existing copy, or meets a copy another application manages and was asked for anything but `draft`. Also when git cannot load a shared library it needs, see [`usage.md`](./usage.md#installing-and-instantiating), and when elek.io Cloud or its git host cannot answer for a Project's credential. A refused `synchronize()` names its cause, see below. |
+| `Conflict` (409) | `clone()` targets an already-present Project, a guarded `delete()` has unpushed commits, `create()` or `update()` takes a slug another object holds, or `synchronize()` would integrate dangling references, a Single Entry holding several Entries, or a slug or a website's name two objects share. |
 | `BadRequest` (400) | A `core.git.push()` combines the `all` and `refs` options, which are mutually exclusive. |
 | `Internal` (500) | The underlying git command exits non-zero (no upstream, merge conflict, network, ...). |
 
@@ -326,7 +389,7 @@ A `synchronize()` refused for one of these states names it in `reason`, so an ap
 
 Each value names the state rather than the call, so the ones git and elek.io Cloud raise reach every other call that runs git or asks Cloud for a credential, and read-only mode and a provisioned copy reach every other refused write.
 
-The dangling references of step 4 raise `Conflict` instead, carrying each reference rather than a `reason`. A sync that fails for anything but a refusal leaves `reason` absent, so an app answers it by its type:
+What step 4 finds raises `Conflict` instead, carrying each item rather than a `reason`. A sync that fails for anything but a refusal leaves `reason` absent, so an app answers it by its type:
 
 - `Unauthorized`, for a credential the remote or elek.io Cloud rejected.
 - `RateLimited`, when Cloud asks to call again later.
@@ -338,3 +401,4 @@ The dangling references of step 4 raise `Conflict` instead, carrying each refere
 - [`releases.md`](./releases.md) - promoting `draft` into `main` as tagged, versioned snapshots
 - [`concepts.md`](./concepts.md) - Projects, Releases and the rest of the data model
 - [`error-handling.md`](./error-handling.md) - `CoreError` types and patterns
+- [`destinations.md`](./destinations.md) - Contracts, websites and the git address a theme is read from

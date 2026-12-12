@@ -4,6 +4,7 @@ import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   countCollectionsSchema,
+  createCollectionSchema,
   deleteCollectionSchema,
   entryFileSchema,
   type EntryFile,
@@ -12,7 +13,10 @@ import {
   listCollectionsSchema,
   objectTypeSchema,
   type ReadBySlugCollectionProps,
+  readBySlugCollectionSchema,
   readCollectionSchema,
+  resolveCollectionIdSchema,
+  updateCollectionSchema,
   serviceTypeSchema,
   type Collection,
   type CollectionFile,
@@ -85,10 +89,8 @@ export class CollectionService
   private referenceService: ReferenceService;
 
   protected entityFileSchema = collectionFileSchema;
+  protected entityObjectType = objectTypeSchema.enum.collection;
 
-  protected entitiesPath(projectId: string): string {
-    return this.pathTo.collections(projectId);
-  }
   protected entityPath(projectId: string, id: string): string {
     return this.pathTo.collection(projectId, id);
   }
@@ -127,22 +129,32 @@ export class CollectionService
    * Resolves a UUID-or-slug string to a Collection UUID.
    *
    * Throws `NotFound` when the string matches neither a Collection folder nor
-   * an indexed slug. A UUID whose folder does not exist is not returned as
-   * is, it falls through to the slug lookup and throws.
+   * an indexed slug, and `Conflict` naming both ids when two Collections
+   * share the slug. A UUID whose folder does not exist is not returned as is,
+   * it falls through to the slug lookup and throws.
    */
   public async resolveCollectionId(
     props: ResolveCollectionIdProps
   ): Promise<string> {
-    return this.resolveId(props.projectId, props.idOrSlug);
+    const parsed = this.parseOrThrow(
+      'resolveCollectionId',
+      resolveCollectionIdSchema,
+      props
+    );
+    return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
   /**
-   * Creates a new Collection
+   * Creates a new Collection. Core generates its `id`, while a
+   * field-definition `id` is the caller's own and becomes the identity
+   * later updates match on. `isSingleEntry` limits it to one Entry and is
+   * the one property `update` cannot change, so pass it here or never.
    *
-   * Core generates the Collection's `id`, but field-definition `id`s are
-   * caller-supplied (pass a UUID per field definition, for example via
-   * `uuid()`). They become the stable identity used to match field definitions
-   * on later updates, see `update`.
+   * Throws `PreconditionFailed` while a Collection of the Project does not
+   * read, and `Conflict` naming every Collection holding the plural slug.
+   *
+   * @see ../../contributing/error-handling-internals.md
+   * @see ../../docs/usage.md
    */
   public async create<T extends Collection = Collection>(
     props: CreateCollectionProps
@@ -151,7 +163,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'create',
       projectScopeSchema,
-      props
+      props,
+      createCollectionSchema
     );
     await this.assertNotProvisioned('create', projectId);
     await this.assertOnDraft('create', projectId);
@@ -163,31 +176,11 @@ export class CollectionService
       props,
       async (validatedProps) => {
         const id = uuid();
-        const projectPath = this.pathTo.project(validatedProps.projectId);
-        const collectionPath = this.pathTo.collection(
+
+        await this.assertSlugIsFree(
           validatedProps.projectId,
-          id
+          validatedProps.slug.plural
         );
-        const collectionFilePath = this.pathTo.collectionFile(
-          validatedProps.projectId,
-          id
-        );
-
-        const slugPlural = slug(validatedProps.slug.plural);
-
-        const index = await this.getSlugIndex(validatedProps.projectId);
-
-        // Enforce collection slug uniqueness via index. The clashing
-        // Collection is named by id, never by the slug the caller sent,
-        // which the service boundary would log. See contributing/logging.md
-        const clashing = Object.entries(index).find(
-          ([, existing]) => existing === slugPlural
-        );
-        if (clashing) {
-          throw CoreError.conflict(
-            `Collection slug is already in use by Collection "${clashing[0]}"`
-          );
-        }
 
         const { projectId: _, ...validatedCollectionProps } = validatedProps;
         const collectionFile: CollectionFile = {
@@ -195,27 +188,19 @@ export class CollectionService
           objectType: 'collection',
           id,
           coreVersion: this.coreVersion,
+          isSingleEntry: validatedProps.isSingleEntry ?? false,
           slug: {
             singular: slug(validatedProps.slug.singular),
-            plural: slugPlural,
+            plural: validatedProps.slug.plural,
           },
           created: datetime(),
           updated: null,
         };
 
-        await this.withGitRollback(projectPath, async () => {
-          await Fs.ensureDir(collectionPath);
-          await this.jsonFileService.create(
-            collectionFile,
-            collectionFilePath,
-            collectionFileSchema
-          );
-          await this.gitService.add(projectPath, [collectionFilePath]);
-          await this.gitService.commit(projectPath, {
-            method: 'create',
-            reference: { objectType: 'collection', id },
-          });
-        }, [collectionPath]);
+        await this.createObjectFile(validatedProps.projectId, {
+          objectType: 'collection',
+          file: collectionFile,
+        });
 
         // The next lookup rebuilds from disk, which now holds the Collection
         this.dropSlugIndex(validatedProps.projectId);
@@ -276,14 +261,19 @@ export class CollectionService
   public async readBySlug<T extends Collection = Collection>(
     props: ReadBySlugCollectionProps
   ): Promise<T> {
+    const parsed = this.parseOrThrow(
+      'readBySlug',
+      readBySlugCollectionSchema,
+      props
+    );
     const id = await this.resolveCollectionId({
-      projectId: props.projectId,
-      idOrSlug: props.slug,
+      projectId: parsed.projectId,
+      idOrSlug: parsed.slug,
     });
     return this.read<T>({
-      projectId: props.projectId,
+      projectId: parsed.projectId,
       id,
-      commitHash: props.commitHash,
+      commitHash: parsed.commitHash,
     });
   }
 
@@ -314,14 +304,14 @@ export class CollectionService
   }
 
   /**
-   * Updates given Collection, enforcing Collection slug uniqueness.
+   * Updates given Collection. Field definitions are matched by `id`. Send
+   * back the `id` of every one you want to keep, a missing or changed `id`
+   * counts as a new field and removes the Entry data keyed to the old one.
    *
-   * Field definitions are matched by `id`. Send back the `id` of every field
-   * definition you want to keep, a missing or changed `id` counts as a new
-   * field and removes the Entry data keyed to the old one. Deterministic
-   * changes cascade automatically, a change that needs a decision throws
-   * `Conflict` with structured `EntryIssue[]` the caller can retry with
-   * `resolutions`.
+   * A changed plural slug throws `PreconditionFailed` while a Collection of
+   * the Project does not read, and `Conflict` naming every Collection that
+   * holds it. A change needing a decision throws `Conflict` with structured
+   * `EntryIssue[]` to retry with `resolutions`, and so does `isSingleEntry`.
    *
    * @see ../../docs/schema-changes.md
    */
@@ -332,7 +322,8 @@ export class CollectionService
     const { projectId } = this.parseOrThrow(
       'update',
       projectScopeSchema,
-      props
+      props,
+      updateCollectionSchema
     );
     await this.assertNotProvisioned('update', projectId);
     await this.assertOnDraft('update', projectId);
@@ -349,7 +340,19 @@ export class CollectionService
           validatedProps.id
         );
 
-        const prevCollectionFile = await this.read(validatedProps);
+        const prevCollectionFile = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
+
+        if (
+          validatedProps.isSingleEntry !== undefined &&
+          validatedProps.isSingleEntry !== prevCollectionFile.isSingleEntry
+        ) {
+          throw CoreError.conflict(
+            `Cannot change whether Collection "${validatedProps.id}" is a Single Entry. It is set when the Collection is created and stays that way, so create the Collection you need and add its Entries there.`
+          );
+        }
 
         const {
           projectId: _,
@@ -360,6 +363,9 @@ export class CollectionService
         const collectionFile: CollectionFile = {
           ...prevCollectionFile,
           ...validatedUpdateProps,
+          // What the Collection was created as, which the refusal above is
+          // what keeps the sent value from ever being another one
+          isSingleEntry: prevCollectionFile.isSingleEntry,
           updated: datetime(),
         };
 
@@ -374,13 +380,12 @@ export class CollectionService
 
         assertResolutionSlugsAreKnown(resolutions, newFieldDefs);
 
-        const newSlugPlural = slug(validatedProps.slug.plural);
-
-        // If collection slug.plural changed, enforce uniqueness before mutating
-        if (prevCollectionFile.slug.plural !== newSlugPlural) {
-          await this.assertCollectionSlugIsAvailable(
+        const isSlugChanged =
+          prevCollectionFile.slug.plural !== validatedProps.slug.plural;
+        if (isSlugChanged) {
+          await this.assertSlugIsFree(
             validatedProps.projectId,
-            newSlugPlural,
+            validatedProps.slug.plural,
             validatedProps.id
           );
         }
@@ -479,7 +484,7 @@ export class CollectionService
           });
         });
 
-        if (prevCollectionFile.slug.plural !== newSlugPlural) {
+        if (isSlugChanged) {
           this.dropSlugIndex(validatedProps.projectId);
         }
 
@@ -511,28 +516,6 @@ export class CollectionService
         return componentFile.fieldDefinitions;
       }
     );
-  }
-
-  /**
-   * Throws when another Collection already uses the given plural slug.
-   *
-   * The current Collection is excluded so re-saving with an unchanged slug is
-   * allowed.
-   */
-  private async assertCollectionSlugIsAvailable(
-    projectId: Uuid,
-    newSlugPlural: string,
-    currentId: Uuid
-  ): Promise<void> {
-    const index = await this.getSlugIndex(projectId);
-    const existingUuid = Object.entries(index).find(
-      ([, slugPlural]) => slugPlural === newSlugPlural
-    );
-    if (existingUuid && existingUuid[0] !== currentId) {
-      throw CoreError.conflict(
-        `Collection slug is already in use by Collection "${existingUuid[0]}"`
-      );
-    }
   }
 
   /**
@@ -675,19 +658,14 @@ export class CollectionService
         })
       : openIssues;
 
-    // Cross-entry uniqueness collisions, on the post-resolution
-    // values. Keep the first holder, flag the rest as resolvable.
+    // Cross-entry uniqueness collisions, on the post-resolution values.
+    // Every holder is flagged, naming the others, so none is kept for the
+    // editor, who decides which one changes
     const collisionIssues: EntryIssue[] = detectUniqueValueCollisions(
       newFieldDefs,
       entriesFinalValues
-    ).flatMap((collision) => {
-      // The first holder is kept, the rest are flagged as resolvable.
-      // A collision always has at least two holders, so this guard is defensive.
-      const [conflictingEntryId, ...flaggedEntryIds] = collision.entryIds;
-      if (conflictingEntryId === undefined) {
-        return [];
-      }
-      return flaggedEntryIds.map((entryId) => ({
+    ).flatMap((collision) =>
+      collision.entryIds.map((entryId) => ({
         entryId,
         collectionId,
         fieldDefinitionId: collision.fieldDefinitionId,
@@ -696,9 +674,9 @@ export class CollectionService
         transformedValues: {},
         value: collision.value,
         language: collision.language,
-        conflictingEntryId,
-      }));
-    });
+        conflictingEntryIds: collision.entryIds.filter((id) => id !== entryId),
+      }))
+    );
 
     return [...unresolvedIssues, ...collisionIssues];
   }
@@ -765,8 +743,8 @@ export class CollectionService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts the Collection folders on disk while `list` holds only
-   * those that read and validate, so a `collection.json` failing its schema
-   * is dropped with a warning and the two numbers disagree.
+   * those that read and validate. A `collection.json` failing its schema goes
+   * into `unreadable` with its error instead, so the two numbers disagree.
    */
   public async list<T extends Collection = Collection>(
     props: ListCollectionsProps
@@ -789,20 +767,17 @@ export class CollectionService
             ? collectionReferences.slice(offset)
             : collectionReferences.slice(offset, offset + limit);
 
-        const collections = await this.collectResults(
-          partialCollectionReferences.map((reference) =>
-            this.read<T>({
-              projectId: validatedProps.projectId,
-              id: reference.id,
-            })
-          )
+        const { list, unreadable } = await this.collectResults(
+          partialCollectionReferences.map(({ id }) => id),
+          (id) => this.read<T>({ projectId: validatedProps.projectId, id })
         );
 
         return {
           total: collectionReferences.length,
           limit,
           offset,
-          list: collections,
+          list,
+          unreadable,
         };
       }
     );
@@ -811,7 +786,8 @@ export class CollectionService
   /**
    * Counts the UUID-named folders under `collections/` without reading or
    * validating a single `collection.json`. Cheap, and higher than the length
-   * of what `list` returns whenever a file fails to parse.
+   * of what `list` returns whenever a file fails to parse, which `list`
+   * answers in `unreadable`.
    */
   public async count(props: CountCollectionsProps): Promise<number> {
     return this.validated(

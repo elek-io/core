@@ -76,6 +76,7 @@ async function projectWithAsset(core: ElekIoCore) {
     projectId: project.id,
     filePath: image,
     name: 'Logo',
+    slug: 'logo',
     description: 'An image',
   });
   return { project, asset };

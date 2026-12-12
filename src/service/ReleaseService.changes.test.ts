@@ -4,12 +4,15 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type ElekIoCore from '../index.node.js';
 import core, { testUserProps, uuid, type Value } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createComponent,
   createLocalRemoteRepository,
   createProject,
+  createSingleEntryCollection,
   createTmpCore,
   expectCoreError,
+  projectUpdateProps,
 } from '../test/util.js';
 
 /**
@@ -86,6 +89,19 @@ describe('Reading what each Release changed', function () {
     return { core: other, project };
   }
 
+  /**
+   * Tags a Release on the `draft` tip, as a Core that could read what it
+   * holds made one. `create()` refuses a file this Core cannot read in the
+   * content to release, so a Release that carries one is tagged here.
+   */
+  async function tagReleaseOf(projectId: string, version: string) {
+    const tag = await core.git.tags.create({
+      path: core.util.pathTo.project(projectId),
+      message: { type: 'release', version },
+    });
+    return tag.id;
+  }
+
   /** The Release of a version, as `list()` returns it. */
   async function releaseOf(on: ElekIoCore, projectId: string, version: string) {
     const { list } = await on.releases.list({ projectId });
@@ -122,15 +138,14 @@ describe('Reading what each Release changed', function () {
     await core.releases.create({ projectId: project.id });
 
     await core.projects.update({
-      ...(await core.projects.read({ id: project.id })),
+      ...projectUpdateProps(await core.projects.read({ id: project.id })),
       name: 'Renamed Project',
     });
     await core.releases.createPreview({ projectId: project.id });
     await core.releases.create({ projectId: project.id });
 
     await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       slug: { singular: 'page', plural: 'documents' },
     });
     await core.releases.create({ projectId: project.id });
@@ -210,7 +225,12 @@ describe('Reading what each Release changed', function () {
     expect(changes.nextVersion).toEqual('0.1.0');
     expect(changes.bump).toEqual('minor');
     expect(changes.collectionChanges).toEqual([
-      { collectionId: collection.id, changeType: 'added', bump: 'minor' },
+      {
+        collectionId: collection.id,
+        changeType: 'added',
+        bump: 'minor',
+        isSingleEntry: false,
+      },
     ]);
     expect(changes.entryChanges).toEqual([]);
     // The Project as that Release holds it, not as it is named now
@@ -255,6 +275,56 @@ describe('Reading what each Release changed', function () {
     expect(majorChanges.entryChanges).toEqual([]);
   });
 
+  it('should say of an added and a deleted Collection whether it is a Single Entry', async function () {
+    // A Collection one of the two states does not hold cannot be read
+    // there, so whoever lists the changes reads it off the change itself
+    const project = await createProject('Single Entries Released');
+    onTestFinished(project.destroy);
+    const single = await createSingleEntryCollection(project.id);
+    const list = await createTextCollection(core, project.id);
+    await core.releases.create({ projectId: project.id });
+
+    const added = await releaseOf(core, project.id, '0.1.0');
+    const addedChanges = await core.releases.changes({
+      projectId: project.id,
+      tagId: added.tagId,
+    });
+
+    expect(addedChanges.collectionChanges).toEqual(
+      expect.arrayContaining([
+        {
+          collectionId: single.id,
+          changeType: 'added',
+          bump: 'minor',
+          isSingleEntry: true,
+        },
+        {
+          collectionId: list.id,
+          changeType: 'added',
+          bump: 'minor',
+          isSingleEntry: false,
+        },
+      ])
+    );
+
+    await core.collections.delete({ projectId: project.id, id: single.id });
+    await core.releases.create({ projectId: project.id });
+    const deleted = await releaseOf(core, project.id, '1.0.0');
+    const deletedChanges = await core.releases.changes({
+      projectId: project.id,
+      tagId: deleted.tagId,
+    });
+
+    expect(deletedChanges.collectionChanges).toEqual([
+      {
+        collectionId: single.id,
+        changeType: 'deleted',
+        bump: 'major',
+        isSingleEntry: true,
+      },
+    ]);
+  });
+
   it('should compare a preview Release against the last full Release before it', async function () {
     const { project } = await createReleasedProject();
     const preview = await releaseOf(core, project.id, '0.2.1-preview.1');
@@ -285,8 +355,13 @@ describe('Reading what each Release changed', function () {
       projectId: project.id,
       tagId: latest.tagId,
     });
-    const prepared = await core.releases.prepare({ projectId: project.id });
+    const { destinationIssues, ...prepared } = await core.releases.prepare({
+      projectId: project.id,
+    });
 
+    // What stops the next Release is `prepare()`'s own, and the changes are
+    // the same shape whichever Release they are read for
+    expect(destinationIssues).toEqual([]);
     expect(Object.keys(changes).toSorted()).toEqual(
       Object.keys(prepared).toSorted()
     );
@@ -340,12 +415,12 @@ describe('Reading what each Release changed', function () {
       coreVersion: '0.1.0',
       values: [{ fieldDefinitionId, content: { en: 'First', de: 'First' } }],
     });
-    const first = await core.releases.create({ projectId: project.id });
+    const firstTagId = await tagReleaseOf(project.id, '0.1.0');
 
     // The Release holds the Entry in its tree, so it added it
     const firstChanges = await core.releases.changes({
       projectId: project.id,
-      tagId: (await releaseOf(core, project.id, first.version)).tagId,
+      tagId: firstTagId,
     });
 
     expect(firstChanges.entryChanges).toEqual([
@@ -356,18 +431,19 @@ describe('Reading what each Release changed', function () {
         bump: 'minor',
       },
     ]);
+    // An Entry's whole file says whether it changed, so no Entry is one a
+    // Release could not compare
+    expect(firstChanges.unreadable).toEqual([]);
 
     // A later Release rewrites the Entry in the shape this Core reads. It
     // changed, it was not added, and the Release it is compared against is
     // the one holding the older shape
     await commitEntryFile(entry);
-    const second = await core.releases.create({ projectId: project.id });
     const secondChanges = await core.releases.changes({
       projectId: project.id,
-      tagId: (await releaseOf(core, project.id, second.version)).tagId,
+      tagId: await tagReleaseOf(project.id, '0.1.1'),
     });
 
-    expect(second.version).toEqual('0.1.1');
     expect(secondChanges.bump).toEqual('patch');
     expect(secondChanges.entryChanges).toEqual([
       {
@@ -377,6 +453,7 @@ describe('Reading what each Release changed', function () {
         bump: 'patch',
       },
     ]);
+    expect(secondChanges.unreadable).toEqual([]);
   });
 
   it('should report a Collection whose file this Core cannot read as present, without what changed inside it', async function () {
@@ -390,29 +467,100 @@ describe('Reading what each Release changed', function () {
       project.id,
       collection.id
     );
-    await Fs.writeJson(collectionFilePath, {
+    const readable: unknown = await Fs.readJson(collectionFilePath);
+
+    /** Commits whatever the Collection's file is to hold next. */
+    async function commitCollectionFile(file: unknown) {
+      await Fs.writeJson(collectionFilePath, file);
+      await core.git.add(projectPath, [collectionFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'collection', id: collection.id },
+      });
+    }
+
+    await commitCollectionFile({
       ...collection,
       coreVersion: '0.1.0',
       fieldDefinitions: { title: { valueType: 'string' } },
     });
-    await core.git.add(projectPath, [collectionFilePath]);
-    await core.git.commit(projectPath, {
-      method: 'update',
-      reference: { objectType: 'collection', id: collection.id },
-    });
-    const second = await core.releases.create({ projectId: project.id });
 
     // Which part of a Collection changed cannot be read, so the Release
-    // reports no change inside it, and never that it was deleted
+    // reports no change inside it, and never that it was deleted. It names
+    // the Collection as one it could not compare instead
     const changes = await core.releases.changes({
       projectId: project.id,
-      tagId: (await releaseOf(core, project.id, second.version)).tagId,
+      tagId: await tagReleaseOf(project.id, '0.1.1'),
     });
 
-    expect(second.version).toEqual('0.1.1');
     expect(changes.collectionChanges).toEqual([]);
     expect(changes.fieldChanges).toEqual([]);
     expect(changes.bump).toEqual('patch');
+    expect(changes.unreadable).toEqual([
+      {
+        objectType: 'collection',
+        id: collection.id,
+        type: 'BadRequest',
+        message: expect.any(String) as string,
+      },
+    ]);
+
+    // The Release after it, which holds the Collection repaired by hand,
+    // names it from the side it compares against
+    await commitCollectionFile(readable);
+    const repaired = await core.releases.changes({
+      projectId: project.id,
+      tagId: await tagReleaseOf(project.id, '0.1.2'),
+    });
+
+    expect(repaired.collectionChanges).toEqual([]);
+    expect(repaired.unreadable).toEqual([
+      {
+        objectType: 'collection',
+        id: collection.id,
+        type: 'BadRequest',
+        message: expect.any(String) as string,
+      },
+    ]);
+  });
+
+  it('should say nothing of a Single Entry for an added Collection this Core cannot read', async function () {
+    const project = await createProject('Added unreadable Collection');
+    onTestFinished(project.destroy);
+    await createTextCollection(core, project.id);
+    await core.releases.create({ projectId: project.id });
+
+    // A Single Entry whose file this Core cannot parse, as one a newer
+    // Core wrote would be
+    const added = await createSingleEntryCollection(project.id);
+    const projectPath = core.util.pathTo.project(project.id);
+    const collectionFilePath = core.util.pathTo.collectionFile(
+      project.id,
+      added.id
+    );
+    await Fs.writeJson(collectionFilePath, {
+      ...added,
+      coreVersion: '0.1.0',
+      fieldDefinitions: { phone: { valueType: 'string' } },
+    });
+    await core.git.add(projectPath, [collectionFilePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'collection', id: added.id },
+    });
+
+    const changes = await core.releases.changes({
+      projectId: project.id,
+      tagId: await tagReleaseOf(project.id, '0.2.0'),
+    });
+
+    // Whether it is a Single Entry is a property of a file nothing can
+    // read, so the change says it is there and no more. Strictly, because a
+    // caller asking with `in` or `Object.keys` tells an absent key from one
+    // carrying undefined
+    expect(changes.collectionChanges).toStrictEqual([
+      { collectionId: added.id, changeType: 'added', bump: 'minor' },
+    ]);
   });
 
   it('should report an Asset and a Component whose files this Core cannot read as present, without what changed inside them', async function () {
@@ -446,20 +594,25 @@ describe('Reading what each Release changed', function () {
       method: 'update',
       reference: { objectType: 'project', id: project.id },
     });
-    const second = await core.releases.create({ projectId: project.id });
 
     // Which part of an Asset or a Component changed cannot be read, so the
-    // Release reports no change inside either, and never that it was deleted
+    // Release reports no change inside either, and never that it was
+    // deleted. It names both as objects it could not compare instead
     const changes = await core.releases.changes({
       projectId: project.id,
-      tagId: (await releaseOf(core, project.id, second.version)).tagId,
+      tagId: await tagReleaseOf(project.id, '0.1.1'),
     });
 
-    expect(second.version).toEqual('0.1.1');
     expect(changes.componentChanges).toEqual([]);
     expect(changes.componentFieldChanges).toEqual([]);
     expect(changes.assetChanges).toEqual([]);
     expect(changes.bump).toEqual('patch');
+    expect(
+      changes.unreadable.map(({ objectType, id }) => ({ objectType, id }))
+    ).toEqual([
+      { objectType: 'component', id: component.id },
+      { objectType: 'asset', id: asset.id },
+    ]);
   });
 
   it('should hold on a clone and for a Release a synchronization brought in', async function () {
@@ -501,7 +654,9 @@ describe('Reading what each Release changed', function () {
 
     // A Release made on another computer arrives with a synchronization
     await creator.core.projects.update({
-      ...(await creator.core.projects.read({ id: creator.project.id })),
+      ...projectUpdateProps(
+        await creator.core.projects.read({ id: creator.project.id })
+      ),
       name: 'Renamed by the other computer',
     });
     const third = await creator.core.releases.create({

@@ -19,6 +19,8 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
+  componentUpdateProps,
   createAsset,
   createCollection,
   createComponent,
@@ -62,6 +64,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           filePath: Path.resolve('src/test/data/150x150.png'),
           name: 'rollback-test',
+          slug: 'rollback-test',
           description: 'Should not persist',
         })
       ).rejects.toThrow();
@@ -90,6 +93,7 @@ describe('Error handling and rollback', function () {
           projectId: project.id,
           id: asset.id,
           name: 'updated-name',
+          slug: asset.slug,
           description: asset.description,
           newFilePath: Path.resolve('src/test/data/150x150.jpeg'),
         })
@@ -198,8 +202,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.collections.update({
-          ...collection,
-          projectId: project.id,
+          ...collectionUpdateProps(project.id, collection),
           name: {
             singular: { en: 'Updated Name', de: 'Updated Name' },
             plural: { en: 'Updated Names', de: 'Updated Names' },
@@ -348,8 +351,7 @@ describe('Error handling and rollback', function () {
 
       await expect(
         core.components.update({
-          ...component,
-          projectId: project.id,
+          ...componentUpdateProps(project.id, component),
           name: { en: 'Updated Component', de: 'Updated Component' },
         })
       ).rejects.toThrow();

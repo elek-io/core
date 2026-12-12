@@ -18,7 +18,7 @@ export type EntryFile = z.infer<typeof entryFileSchema>;
 export const entrySchema = entryFileSchema.openapi('Entry');
 export type Entry = z.infer<typeof entrySchema>;
 
-export const entryHistorySchema = z.object({
+export const entryHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   collectionId: uuidSchema.readonly(),
@@ -40,10 +40,11 @@ export const createEntrySchema = entryFileSchema
     projectId: uuidSchema.readonly(),
     collectionId: uuidSchema.readonly(),
     values: z.record(slugSchema, valueSchema),
-  });
+  })
+  .strict();
 export type CreateEntryProps = z.infer<typeof createEntrySchema>;
 
-export const readEntrySchema = z.object({
+export const readEntrySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   collectionId: uuidSchema.readonly(),
@@ -61,7 +62,8 @@ export const updateEntrySchema = entryFileSchema
   .extend({
     projectId: uuidSchema.readonly(),
     collectionId: uuidSchema.readonly(),
-  });
+  })
+  .strict();
 export type UpdateEntryProps = z.infer<typeof updateEntrySchema>;
 
 export const deleteEntrySchema = readEntrySchema.extend({});
@@ -72,7 +74,7 @@ export const migrateEntrySchema = z.looseObject(
 );
 export type MigrateEntryProps = z.infer<typeof migrateEntrySchema>;
 
-export const countEntriesSchema = z.object({
+export const countEntriesSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   collectionId: uuidSchema.readonly(),
 });
@@ -173,9 +175,9 @@ export interface UniqueValueConflict {
   language: SupportedLanguage;
   value: string;
   /**
-   * The id of the Entry that already holds this value.
+   * The ids of every other Entry that already holds this value.
    */
-  conflictingEntryId: Uuid;
+  conflictingEntryIds: Uuid[];
 }
 
 /**

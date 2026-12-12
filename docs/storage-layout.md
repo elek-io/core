@@ -27,7 +27,7 @@ Each Project is a self-contained git repository:
 |-- .gitignore
 |-- project.json                      project metadata: name, description, version, settings
 |-- assets/
-|   |-- {assetId}.json                asset metadata (name, description, extension, mimeType, size)
+|   |-- {assetId}.json                asset metadata (name, slug, description, extension, mimeType, size)
 |-- collections/
 |   |-- {collectionId}/
 |   |   |-- collection.json           collection metadata: name, slug, icon, field definitions
@@ -35,6 +35,13 @@ Each Project is a self-contained git repository:
 |-- components/
 |   |-- {componentId}/
 |   |   |-- component.json            component metadata: name, slug, field definitions
+|-- contracts/
+|   |-- {contractId}/
+|   |   |-- contract.json             a Contract: its name and the origin it comes from
+|   |   |-- {version}.json            one copy of the Contract per version a Destination uses
+|-- destinations/
+|   |-- {destinationId}/
+|   |   |-- destination.json          a Destination: name, kind, Contract, version in use, Mapping, waiting version
 |-- lfs/
 |   |-- {assetId}.{extension}         the actual binary asset file
 ```
@@ -43,6 +50,7 @@ A few things worth calling out:
 
 - **Entries live directly inside their Collection folder**, alongside `collection.json`, named `{entryId}.json`. Collections and Components each get their own UUID-named folder. Entries do not.
 - **Assets are split across two folders.** The metadata JSON lives in `assets/{assetId}.json`. The binary itself lives in `lfs/{assetId}.{extension}`. See [`asset-management.md`](./asset-management.md).
+- **A Contract's folder holds its own file and one copy per version.** `contract.json` names the Contract and where it comes from, and each `{version}.json` beside it carries the Contract as it was read at that version. See [`destinations.md`](./destinations.md#what-the-project-holds).
 - Every Project folder is created with a `.gitkeep` so empty folders are tracked.
 
 ## Object files
@@ -51,7 +59,8 @@ Every object file shares a common envelope (`baseFileSchema` in `src/schema/file
 
 ```typescript
 {
-  objectType: 'project' | 'collection' | 'component' | 'entry' | 'asset',
+  objectType: 'project' | 'collection' | 'component' | 'entry' | 'asset'
+    | 'contract' | 'destination',
   id: string,            // UUID, readonly
   coreVersion: string,   // the Core version that wrote it, readonly - drives migrations
   created: string,       // ISO datetime, readonly
@@ -62,18 +71,30 @@ Every object file shares a common envelope (`baseFileSchema` in `src/schema/file
 On top of that envelope:
 
 - `project.json` adds `name`, `description`, `version` and `settings` (including the supported languages).
-- `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
+- `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `isSingleEntry`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
 - `component.json` adds `name`, `slug` and `fieldDefinitions`.
 - An Entry file adds `values`, keyed by field-definition slug.
-- An asset metadata file adds `extension`, `mimeType` and `size`.
+- An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in a `separate` export. A `nested` export copies no binary and keeps each Asset's own `absolutePath`.
+- `contract.json` adds `name` and the `origin` it comes from. A `{version}.json` beside it is no object file and carries the version, the commit and the Contract itself.
+- `destination.json` adds `name`, `kind`, the `contract` it follows with the version in use, the `mapping`, `waiting` for a newer version of the Contract with a Mapping of its own, and `createdFromTheme` for what it created from the theme. It names every one of them, so a file leaving one out is refused rather than read with a default.
 
 The `coreVersion` stamp on each file is what the migration chain reads when upgrading a Project.
 
 ## The slug index
 
-Resolving a Collection or Component slug to an id, and checking that a new slug is free, both go through a UUID-to-slug map. It lives in memory, per Core instance, and is built by scanning the entity folders and reading each entity file the first time something needs it.
+One UUID-to-slug map per kind of object carries two things: resolving a Collection or Component slug to an id, and checking that a Collection's, Component's or Asset's slug is free.
 
-Nothing on disk backs it:
+Each map lives in memory, per Core instance, and is built by listing the Project's objects of that kind and reading each of their files the first time something needs it. A slug two objects share, which another writer can leave, resolves to neither and throws `Conflict` naming both ids, once a map built from the tree holding both answers the lookup.
+
+How a write that claims a slug is answered, for a Collection, a Component and an Asset alike:
+
+- While an object of that kind does not read, the write throws `PreconditionFailed` with the reason `unreadable_objects`, naming each one by id, because Core cannot keep free a slug it cannot read. Repair that object, or delete it through Core, and call again. Core needs no restart for either.
+- An object of one kind never refuses a write of another, because a slug is unique per kind and each kind has its own map.
+- A write that keeps an object under its own slug claims none, so it goes through while the repair waits. So does every read, list and delete.
+- A slug another object of that kind holds throws `Conflict` naming every holder by id, with those ids on the `cause`. Neither message carries the slug, which is made from a name a User typed.
+- A claim reads the map it has rather than listing the Project again, so a running Core sees an object another writer added at the next rebuild of that map. `core.projects.synchronize()` refuses a merged tree holding two objects under one slug.
+
+Nothing on disk backs a map:
 
 - A Core that has just started rebuilds the map on the first slug lookup or slug-uniqueness check of a Project.
 - The map is dropped when the process ends, so it can never be stale across runs.
@@ -110,3 +131,4 @@ The working-tree file stays the real binary, so reading an Asset returns its con
 - [`concepts.md`](./concepts.md) - what these files represent
 - [`asset-management.md`](./asset-management.md) - the two-file Asset model in detail
 - [`git-and-sync.md`](./git-and-sync.md) - the git repository each Project lives in
+- [`destinations.md`](./destinations.md) - what the `contracts` and `destinations` folders hold

@@ -9,6 +9,7 @@ import type {
   Entry,
   Project,
 } from '../index.node.js';
+import Fs from 'fs-extra';
 import Os from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -180,7 +181,7 @@ describe('API', function () {
   it('serves a reference page that names no host of its own', async function () {
     // Every address on the page is root absolute, so a browser asks the host
     // it came from and no other. Scalar's default page pulls its bundle from
-    // jsDelivr and its typefaces from fonts.scalar.com instead
+    // jsDelivr instead
     const response = await fetch(`http://127.0.0.1:${apiPort}/`);
     const html = await response.text();
 
@@ -192,8 +193,6 @@ describe('API', function () {
     const response = await fetch(`http://127.0.0.1:${apiPort}/`);
     const configuration = referenceConfiguration(await response.text());
 
-    // Scalar's typefaces are only served from fonts.scalar.com
-    expect(configuration['withDefaultFonts']).toEqual(false);
     // Scalar's Developer Tools bar carries its own account features
     expect(configuration['showDeveloperTools']).toEqual('never');
     // Ask AI reads Scalar's registry and uploads the document with a message
@@ -254,6 +253,7 @@ describe('API', function () {
   it('should be able to read a Project via API', async function () {
     const res = await client.content.v1.projects[':projectId'].$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -263,7 +263,7 @@ describe('API', function () {
   });
 
   it('should be able to count all Projects via API', async function () {
-    const res = await client.content.v1.projects.count.$get();
+    const res = await client.content.v1.projects.count.$get({ query: {} });
 
     expect(res.status).toEqual(200);
     const count = await res.json();
@@ -294,6 +294,7 @@ describe('API', function () {
       ':collectionIdOrSlug'
     ].$get({
       param: { projectId: project.id, collectionIdOrSlug: collection.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -310,6 +311,7 @@ describe('API', function () {
         projectId: project.id,
         collectionIdOrSlug: collection.slug.plural,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -323,6 +325,7 @@ describe('API', function () {
       ':projectId'
     ].collections.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -352,6 +355,7 @@ describe('API', function () {
       ':componentIdOrSlug'
     ].$get({
       param: { projectId: project.id, componentIdOrSlug: component.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -368,6 +372,7 @@ describe('API', function () {
         projectId: project.id,
         componentIdOrSlug: component.slug,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -381,6 +386,7 @@ describe('API', function () {
       ':projectId'
     ].components.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -403,6 +409,53 @@ describe('API', function () {
     expect(entries.list.length).toEqual(1);
     expect(entries.total).toEqual(1);
     expect(entries.list.find((p) => p.id === entry.id)?.id).toEqual(entry.id);
+  });
+
+  it('answers an Entry it cannot read beside the page, rather than failing', async function () {
+    const other = await createProject();
+    try {
+      const otherCollection = await createCollection(other.id);
+      const otherAsset = await createAsset(other.id);
+      const broken = await createEntry(
+        other.id,
+        otherCollection.id,
+        otherAsset.id
+      );
+      const projectPath = core.util.pathTo.project(other.id);
+      const path = core.util.pathTo.entryFile(
+        other.id,
+        otherCollection.id,
+        broken.id
+      );
+      await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+      await core.git.add(projectPath, [path]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'entry', id: broken.id },
+      });
+      // Drops what the API's Core cached of the file
+      await core.git.reset(projectPath, 'hard', 'HEAD');
+
+      const res = await client.content.v1.projects[':projectId'].collections[
+        ':collectionIdOrSlug'
+      ].entries.$get({
+        param: { projectId: other.id, collectionIdOrSlug: otherCollection.id },
+        query: {},
+      });
+
+      expect(res.status).toEqual(200);
+      const entries = await res.json();
+      expect(entries.list).toEqual([]);
+      expect(entries.unreadable).toEqual([
+        {
+          id: broken.id,
+          type: 'Internal',
+          message: expect.any(String) as string,
+        },
+      ]);
+    } finally {
+      await other.destroy();
+    }
   });
 
   it('should be able to list all Entries by collection slug via API', async function () {
@@ -431,6 +484,7 @@ describe('API', function () {
         collectionIdOrSlug: collection.id,
         entryId: entry.id,
       },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -444,6 +498,7 @@ describe('API', function () {
       ':collectionIdOrSlug'
     ].entries.count.$get({
       param: { projectId: project.id, collectionIdOrSlug: collection.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -471,6 +526,7 @@ describe('API', function () {
       ':assetId'
     ].$get({
       param: { projectId: project.id, assetId: asset.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -484,6 +540,7 @@ describe('API', function () {
       ':projectId'
     ].assets.count.$get({
       param: { projectId: project.id },
+      query: {},
     });
 
     expect(res.status).toEqual(200);
@@ -504,6 +561,87 @@ describe('API', function () {
     expect(body.success).toEqual(false);
     expect(body.error.name).toEqual('ZodError');
     expect(body.error.issues).toBeDefined();
+  });
+
+  it('should return 422 naming a query parameter it does not know', async function () {
+    const res = await app.request('/content/v1/projects?limitt=1');
+
+    expect(res.status).toEqual(422);
+    const body = (await res.json()) as {
+      success: boolean;
+      error: { name: string; issues: { code: string; keys?: string[] }[] };
+    };
+    expect(body.success).toEqual(false);
+    expect(body.error.name).toEqual('ZodError');
+    expect(body.error.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['limitt'],
+      }),
+    ]);
+  });
+
+  it('refuses an unknown query parameter on a route scoped by a path', async function () {
+    const res = await app.request(
+      `/content/v1/projects/${project.id}/collections/${collection.id}/entries?ofset=1`
+    );
+
+    expect(res.status).toEqual(422);
+    const body = (await res.json()) as {
+      error: { issues: { code: string; keys?: string[] }[] };
+    };
+    expect(body.error.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['ofset'],
+      }),
+    ]);
+  });
+
+  it('refuses an unknown query parameter on every route it documents', async function () {
+    // Walks the document rather than a list of paths, so a route added
+    // later is held to the same refusal. A route that declares no `query`
+    // at all drops the parameter and answers 200 instead
+    const response = await fetch(`http://127.0.0.1:${apiPort}/openapi.json`);
+    const document = (await response.json()) as OpenApiDocument;
+    const ids: Record<string, string> = {
+      projectId: project.id,
+      assetId: asset.id,
+      collectionIdOrSlug: collection.id,
+      componentIdOrSlug: component.id,
+      entryId: entry.id,
+    };
+
+    const withoutFixture: string[] = [];
+    const took: string[] = [];
+    for (const documented of Object.keys(document.paths)) {
+      let path = documented;
+      for (const [name, id] of Object.entries(ids)) {
+        path = path.replaceAll(`{${name}}`, id);
+      }
+      const leftOver = path.match(/\{[A-Za-z]+\}/g);
+      if (leftOver) {
+        withoutFixture.push(`${documented} ${leftOver.join(', ')}`);
+        continue;
+      }
+
+      const res = await app.request(`${path}?limitt=1`);
+      const body = (await res.json()) as {
+        error?: { issues?: { code?: string; keys?: string[] }[] };
+      };
+      const named = (body.error?.issues ?? []).some(
+        (issue) =>
+          issue.code === 'unrecognized_keys' &&
+          issue.keys?.includes('limitt') === true
+      );
+      if (res.status !== 422 || !named) {
+        took.push(`${res.status} ${documented}`);
+      }
+    }
+
+    expect(Object.keys(document.paths).length).toBeGreaterThan(0);
+    expect(withoutFixture).toEqual([]);
+    expect(took).toEqual([]);
   });
 
   it('should return 404 for unknown routes', async function () {

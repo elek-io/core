@@ -58,15 +58,24 @@ export abstract class AbstractService {
    * Parses `data` against `schema` or throws a logged `CoreError.badRequest`.
    * Used at service boundaries before `validated()` when a small pre-parse is
    * needed (e.g. to extract an ID required to build the full strict schema).
+   *
+   * `wholeSchema` is the call's whole props schema, passed wherever `schema`
+   * reads a part of the props. The refusal then comes from it, so one error
+   * names a bad id beside every key the call does not know rather than the id
+   * alone. Where it takes what the pre-parse refused, the pre-parse's own
+   * refusal stands.
    */
   protected parseOrThrow<T>(
     context: string,
     schema: ZodType<T>,
-    data: unknown
+    data: unknown,
+    wholeSchema?: ZodType
   ): T {
     const parsed = schema.safeParse(data);
     if (!parsed.success) {
-      const error = CoreError.badRequest(parsed.error.message, parsed.error);
+      const whole = wholeSchema?.safeParse(data);
+      const refused = whole?.success === false ? whole.error : parsed.error;
+      const error = CoreError.badRequest(refused.message, refused);
       this.logBoundaryError(context, error);
       throw error;
     }

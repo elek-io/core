@@ -9,11 +9,12 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 - **Git-backed JSON storage** - every Project is a git repository of plain, human-readable JSON files. Content is diffable, greppable and reviewable like code.
 - **No lock-in** - there is no proprietary database. The files on disk are the source of truth. You can read, back up or migrate them without Core.
 - **Offline-first** - Core runs fully locally and needs no server to create, edit or read content.
-- **Asset storage** - binary Assets are stored via Git LFS (a pointer in history, the bytes in the local LFS store) plus a JSON sidecar holding metadata (size, MIME type, dimensions, etc.). See [`git-and-sync.md`](./git-and-sync.md#git-lfs).
+- **Asset storage** - binary Assets are stored via Git LFS (a pointer in history, the bytes in the local LFS store) plus a JSON sidecar holding metadata (name, slug, size, MIME type). See [`git-and-sync.md`](./git-and-sync.md#git-lfs).
 
 ## Content modeling
 
 - **Collections** - typed schemas (field definitions) every Entry must follow.
+- **Single Entries** - a Collection limited to one Entry, for one-off content such as contact details, see [`usage.md`](./usage.md#creating-a-collection). A site reads it as one item, see [`usage.md`](./usage.md#reading-a-single-entry).
 - **Components** - reusable, named bundles of field definitions shared across Collections. Updating a Component propagates to every Collection that references it.
 - **18 field types across 6 value types** (`string`, `number`, `boolean`, `reference`, `component`, `mdast`) - including dedicated validated string types (`email`, `url`, `ipv4`, `telephone`), separate `date` / `time` / `datetime`, `range`, `select` (string or number), and a `slug` type that stores an always-unique, URL-friendly value. See [`fields.md`](./fields.md).
 - **References** - `asset` and `entry` reference fields, polymorphic via `ofCollections`, with cardinality controlled by `min` / `max`.
@@ -45,8 +46,8 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 
 ## Schema evolution
 
-- **Version-aware migrations** - each entity type (Project, Asset, Collection, Component, Entry) has its own migration chain that transforms outdated files to the current schema.
-- **Project upgrade flow** - `ProjectService.upgrade()` migrates an entire Project and all its objects across Core versions on an isolated branch, then squash-merges the result.
+- **Version-aware migrations** - each entity type (Project, Asset, Collection, Component, Entry, Contract, Destination) has its own migration chain that transforms outdated files to the current schema.
+- **Project upgrade flow** - `ProjectService.upgrade()` migrates an entire Project and all its objects across Core versions on an isolated branch, then squash-merges the result. `ProjectService.listOutdated()` answers the Projects older than the installed Core in the shape every list answers, and names in `unreadable` each one whose `project.json` cannot be read or migrated.
 
 ## Consuming content
 
@@ -55,6 +56,7 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 - **Generated API clients** - typed JavaScript / TypeScript clients (ESM or CJS) via `elek generate:client`.
 - **Generated TypeScript types** - type definitions emitted directly from Project content models via `elek generate:types`.
 - **Astro integration** - one `defineElekConfig()` declaration names every Project a site consumes, `elekCollections()` derives an Astro collection per elek.io Collection from it, and `elekAssetsLoader()` / `elekEntriesLoader()` stay available for declaring collections by hand. Plus a `mdastRender` helper, all from `@elek-io/core/astro`.
+- **A site on its theme's Contract** - a Project declared with a `destination` is read in the shape of the site's own `elek.contract.json`, so a theme's code names its Contract rather than one Project's Collections. See [`destinations.md`](./destinations.md#what-a-sites-build-reads).
 - **Provisioning** - the `elek()` Astro integration and `elek provision` provision Projects from their remotes into build environments, e.g. CI runners. See [`provisioning.md`](./provisioning.md).
 - **JSON export** - export Projects to JSON (nested or separate files) via `elek export`, with a `--watch` mode for automatic re-exports.
 
@@ -105,8 +107,8 @@ Core tries to keep a relatively small, predictable surface. Some of the items be
   - A data directory beyond roughly 120 characters runs out of room, and file operations fail with `ENAMETOOLONG`.
   - Core does not validate this. The limit depends on the platform and on whether long paths are enabled, so a fixed cap would reject setups that work. Keep `ELEK_IO_DATA_DIR` short instead, see [`usage.md`](./usage.md#environment-variables).
   - macOS and Linux allow 1024 and 4096 characters and are not affected.
-- **Astro dev picks up content changes but not model changes** - the loaders reload Entries and Assets while `astro dev` runs, so editing content in the Desktop app updates the open page.
-  - Editing the content model itself, a Collection's field definitions, a Component or a Project's languages, needs a dev server restart. Astro builds a collection's schema and TypeScript types once when it loads the content config and offers no way to rebuild them in place.
+- **Astro dev picks up content changes but not model changes** - the loaders reload Entries and Assets while `astro dev` runs, so editing content in the Desktop app updates the open page where the site reads the copy the Desktop app keeps, see [`usage.md`](./usage.md#local-development).
+  - Editing the content model itself needs a dev server restart: a Collection's field definitions, a Component, a Project's languages, or the Mapping a site reads its Entries through. Astro builds a collection's schema and TypeScript types once when it loads the content config and offers no way to rebuild them in place.
   - The loaders detect it and log what to do rather than reloading against a stale schema. See [`usage.md`](./usage.md#local-development).
 - **Astro's `render()` does not apply to Entries** - a `markdown` field arrives on `entry.data` as an mdast tree, not as the rendered HTML `render(entry)` and `<Content />` read, so the loaders leave Astro's rendered slot empty.
   - Filling it would flatten `entryReference` and `assetReference` nodes into finished markup and lose the UUIDs a page resolves them by, which is the reason to store a tree in the first place.

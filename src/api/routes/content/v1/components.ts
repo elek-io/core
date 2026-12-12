@@ -25,7 +25,7 @@ const router = createRouter()
             },
           }),
         }),
-        query: z.object({
+        query: z.strictObject({
           limit: z.string().pipe(z.coerce.number()).optional().openapi({
             default: '15',
             description: 'The maximum number of Components to return',
@@ -77,6 +77,7 @@ const router = createRouter()
             },
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {
@@ -120,6 +121,7 @@ const router = createRouter()
             description: 'Component UUID or slug',
           }),
         }),
+        query: z.strictObject({}),
       },
       responses: {
         [200]: {

@@ -9,6 +9,7 @@ import {
   expect,
   it,
 } from 'vitest';
+import { ZodError } from 'zod';
 import ElekIoCore from '../index.node.js';
 import { CoreError } from '../util/shared.js';
 import core, {
@@ -21,12 +22,14 @@ import core, {
   uuid,
 } from '../test/setup.js';
 import {
+  collectionUpdateProps,
   createAsset,
   createCollection,
   createComponent,
   createEntry,
   createProject,
   ensureCleanGitStatus,
+  expectCoreError,
   getFileHash,
   titleFieldDefinition,
 } from '../test/util.js';
@@ -67,14 +70,75 @@ describe('CollectionService', function () {
   it('should be able to update a Collection', async function () {
     collection.description.en =
       'The title should be short and catchy, to grab the users attention.';
-    collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
-    });
+    collection = await core.collections.update(
+      collectionUpdateProps(project.id, collection)
+    );
 
     expect(collection.description.en).toEqual(
       'The title should be short and catchy, to grab the users attention.'
     );
+  });
+
+  it('refuses a whole Collection that was read, naming the keys update does not take', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+    // What every caller used to send back, which carried four keys only the
+    // file holds. TypeScript does not check a key in a spread
+    const updating = core.collections.update({
+      ...read,
+      ...collectionUpdateProps(project.id, read),
+      icon: 'newspaper',
+    });
+
+    await expect(updating).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(updating).rejects.toThrow('objectType');
+    await expect(updating).rejects.toThrow('coreVersion');
+    await expect(updating).rejects.toThrow('created');
+    await expect(updating).rejects.toThrow('updated');
+    // The keys are on the cause as well, so an app names them itself
+    const refusal = await updating.catch((error: unknown) => error);
+    const cause = refusal instanceof CoreError ? refusal.cause : null;
+    expect(cause).toBeInstanceOf(ZodError);
+    expect(cause instanceof ZodError ? cause.issues : []).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['objectType', 'coreVersion', 'created', 'updated'],
+      }),
+    ]);
+    expect(
+      (
+        await core.collections.read({
+          projectId: project.id,
+          id: collection.id,
+        })
+      ).icon
+    ).not.toEqual('newspaper');
+  });
+
+  it('takes the same change with the keys update names, as the docs show', async function () {
+    const read = await core.collections.read({
+      projectId: project.id,
+      id: collection.id,
+    });
+
+    const updated = await core.collections.update({
+      projectId: project.id,
+      id: read.id,
+      name: read.name,
+      slug: read.slug,
+      description: read.description,
+      icon: 'newspaper',
+      fieldDefinitions: read.fieldDefinitions,
+      entryTitleFieldDefinitionId: read.entryTitleFieldDefinitionId,
+    });
+
+    expect(updated.icon).toEqual('newspaper');
+    collection = await core.collections.update({
+      ...collectionUpdateProps(project.id, updated),
+      icon: read.icon,
+    });
   });
 
   it('should be able to get a Collection of a specific commit', async function () {
@@ -221,6 +285,32 @@ describe('CollectionService - readBySlug', function () {
     expect(readCollection.slug.plural).toEqual(collection.slug.plural);
   });
 
+  it('refuses a key readBySlug does not know, and names it', async function () {
+    // The slug index would have answered, and the misspelled commit it was
+    // asked to read at would have been dropped
+    const misspelled = { commitHsh: 'abc' };
+    const reading = core.collections.readBySlug({
+      projectId: project.id,
+      slug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(reading).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(reading).rejects.toThrow('commitHsh');
+  });
+
+  it('refuses a key resolveCollectionId does not know, and names it', async function () {
+    const misspelled = { idOrSlugg: collection.slug.plural };
+    const resolving = core.collections.resolveCollectionId({
+      projectId: project.id,
+      idOrSlug: collection.slug.plural,
+      ...misspelled,
+    });
+
+    await expect(resolving).rejects.toMatchObject({ type: 'BadRequest' });
+    await expect(resolving).rejects.toThrow('idOrSlugg');
+  });
+
   it('should return error when reading by a non-existent slug', async function () {
     await expect(
       core.collections.readBySlug({
@@ -285,7 +375,33 @@ describe('CollectionService - slug uniqueness', function () {
           },
         ],
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      type: 'Conflict',
+      // Every holder by id, never the slug the caller sent, which the
+      // service boundary would log. See contributing/logging.md
+      cause: [collection.id],
+      message: expect.not.stringContaining(collection.slug.plural) as string,
+    });
+  });
+
+  it('rejects a plural slug that is not canonical already', async function () {
+    // The slug a Collection is stored and checked under is the one that was
+    // sent, so the schema takes no string a slugifier would still change
+    const someFieldId = uuid();
+    await expect(
+      core.collections.create({
+        projectId: project.id,
+        icon: 'home',
+        name: {
+          singular: { en: 'Loud', de: 'Loud' },
+          plural: { en: 'Louds', de: 'Louds' },
+        },
+        slug: { singular: 'loud', plural: 'Not A Slug' },
+        description: { en: 'A loud slug', de: 'A loud slug' },
+        entryTitleFieldDefinitionId: someFieldId,
+        fieldDefinitions: [titleFieldDefinition(someFieldId)],
+      })
+    ).rejects.toMatchObject({ type: 'BadRequest' });
   });
 
   it('should reject updating a collection slug to conflict with an existing one', async function () {
@@ -326,20 +442,298 @@ describe('CollectionService - slug uniqueness', function () {
     // Try to update it to use the first collection's slug
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...secondCollection,
+        ...collectionUpdateProps(project.id, secondCollection),
         slug: {
           singular: secondCollection.slug.singular,
           plural: collection.slug.plural, // conflict
         },
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ type: 'Conflict', cause: [collection.id] });
 
     // Clean up
     await core.collections.delete({
       projectId: project.id,
       id: secondCollection.id,
     });
+  });
+});
+
+describe('CollectionService - a Collection that does not read', function () {
+  let project: Project & { destroy: () => Promise<void> };
+
+  beforeAll(async function () {
+    project = await createProject();
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  afterEach(async function ({ task }) {
+    await ensureCleanGitStatus(task, project.id);
+  });
+
+  /** A Collection under the slugs given, with one text field */
+  async function collectionNamed(
+    on: ElekIoCore,
+    slug: { singular: string; plural: string }
+  ) {
+    const fieldDefinitionId = uuid();
+    return on.collections.create({
+      projectId: project.id,
+      icon: 'home',
+      name: {
+        singular: { en: slug.singular, de: slug.singular },
+        plural: { en: slug.plural, de: slug.plural },
+      },
+      slug,
+      description: { en: slug.plural, de: slug.plural },
+      entryTitleFieldDefinitionId: fieldDefinitionId,
+      fieldDefinitions: [titleFieldDefinition(fieldDefinitionId)],
+    });
+  }
+
+  it('refuses a write that claims a slug while a Collection of the Project does not read', async function () {
+    const unreadable = await collectionNamed(core, {
+      singular: 'older',
+      plural: 'olders',
+    });
+    const other = await collectionNamed(core, {
+      singular: 'other',
+      plural: 'others',
+    });
+    const filePath = core.util.pathTo.collectionFile(project.id, unreadable.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      // A read, a list and a delete claim no slug either, so the Project
+      // stays open to the repair rather than closing around it
+      await expect(
+        reader.collections.read({ projectId: project.id, id: other.id })
+      ).resolves.toMatchObject({ id: other.id });
+      const listed = await reader.collections.list({
+        projectId: project.id,
+        limit: 0,
+      });
+      expect(listed.unreadable.map(({ id }) => id)).toEqual([unreadable.id]);
+      expect(listed.list.map(({ id }) => id)).toContain(other.id);
+      const spare = await collectionNamed(core, {
+        singular: 'spare',
+        plural: 'spares',
+      });
+      await expect(
+        reader.collections.delete({ projectId: project.id, id: spare.id })
+      ).resolves.toBeUndefined();
+      // The slug the unreadable Collection carries is unknown, so no write
+      // can keep a slug free while it is there
+      await expectCoreError(
+        collectionNamed(reader, { singular: 'olde', plural: 'oldes' }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      await expectCoreError(
+        reader.collections.update({
+          ...collectionUpdateProps(project.id, other),
+          slug: { singular: 'another', plural: 'anothers' },
+        }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      // An update that keeps its own slug claims none, so it still goes
+      // through and the Collection stays editable while the repair waits
+      await expect(
+        reader.collections.update({
+          ...collectionUpdateProps(project.id, other),
+          description: { en: 'A new description', de: 'A new description' },
+        })
+      ).resolves.toMatchObject({
+        slug: { singular: 'other', plural: 'others' },
+      });
+      // A Component carries a slug of its own kind, which this file is none
+      // of, so a Component write goes through
+      await expect(
+        reader.components.create({
+          projectId: project.id,
+          name: { en: 'Beside', de: 'Beside' },
+          slug: 'beside-an-unreadable-collection',
+          description: null,
+          fieldDefinitions: [],
+        })
+      ).resolves.toMatchObject({ slug: 'beside-an-unreadable-collection' });
+      // Once the file reads again the next claim goes through, on the Core
+      // that just refused rather than a restarted one
+      await Fs.writeFile(filePath, asWritten);
+      await expect(
+        collectionNamed(reader, { singular: 'repaired', plural: 'repaireds' })
+      ).resolves.toMatchObject({ slug: { plural: 'repaireds' } });
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Fs.writeFile(filePath, asWritten);
+      await reader.dispose();
+    }
+  });
+
+  it('names every Collection of the Project it cannot read', async function () {
+    const first = await collectionNamed(core, {
+      singular: 'mute',
+      plural: 'mutes',
+    });
+    const second = await collectionNamed(core, {
+      singular: 'blind',
+      plural: 'blinds',
+    });
+    const broken = [first, second].map(({ id }) => ({
+      id,
+      filePath: core.util.pathTo.collectionFile(project.id, id),
+    }));
+    const asWritten = await Promise.all(
+      broken.map(({ filePath }) => Fs.readFile(filePath, 'utf8'))
+    );
+    await Promise.all(
+      broken.map(async ({ filePath }, index) => {
+        const { slug: _, ...withoutTheSlug } = JSON.parse(
+          asWritten[index] ?? ''
+        ) as Record<string, unknown>;
+        await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+      })
+    );
+
+    // A Core of its own, because the one that wrote the files still holds them
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const error = await collectionNamed(reader, {
+        singular: 'seeing',
+        plural: 'seeings',
+      }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      assert(error instanceof CoreError);
+      expect(error.type).toEqual('PreconditionFailed');
+      expect(error.reason).toEqual('unreadable_objects');
+      // Both of them in the one refusal, so an app can say every file to
+      // repair rather than one of them per try
+      expect(error.message).toContain(first.id);
+      expect(error.message).toContain(second.id);
+      expect(error.cause).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: first.id }),
+          expect.objectContaining({ id: second.id }),
+        ])
+      );
+    } finally {
+      // Back to what Core wrote, so the Project is left as it was found
+      await Promise.all(
+        broken.map(({ filePath }, index) =>
+          Fs.writeFile(filePath, asWritten[index] ?? '')
+        )
+      );
+      await reader.dispose();
+    }
+  });
+
+  it('frees the slug of a Collection that does not read when it is deleted', async function () {
+    const unreadable = await collectionNamed(core, {
+      singular: 'gone',
+      plural: 'gones',
+    });
+    const filePath = core.util.pathTo.collectionFile(project.id, unreadable.id);
+    const asWritten = await Fs.readFile(filePath, 'utf8');
+    const { slug: _, ...withoutTheSlug } = JSON.parse(asWritten) as Record<
+      string,
+      unknown
+    >;
+    await Fs.writeFile(filePath, JSON.stringify(withoutTheSlug, null, 2));
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      await expectCoreError(
+        collectionNamed(reader, { singular: 'gone', plural: 'gones' }),
+        'PreconditionFailed',
+        `"${unreadable.id}"`,
+        'unreadable_objects'
+      );
+      // Deleting it is the way through besides the repair, and it takes the
+      // slug nobody could read with it
+      await reader.collections.delete({
+        projectId: project.id,
+        id: unreadable.id,
+      });
+
+      await expect(
+        collectionNamed(reader, { singular: 'gone', plural: 'gones' })
+      ).resolves.toMatchObject({ slug: { plural: 'gones' } });
+    } finally {
+      await reader.dispose();
+    }
+  });
+
+  it('names every Collection that holds a slug two of them share', async function () {
+    const first = await collectionNamed(core, {
+      singular: 'shared',
+      plural: 'shareds',
+    });
+    const second = await collectionNamed(core, {
+      singular: 'own',
+      plural: 'owns',
+    });
+    // A second holder, as a merge or a hand edit can leave one, which no
+    // write of Core makes on its own
+    const secondPath = core.util.pathTo.collectionFile(project.id, second.id);
+    const asWritten = await Fs.readFile(secondPath, 'utf8');
+    await Fs.writeFile(
+      secondPath,
+      JSON.stringify(
+        {
+          ...(JSON.parse(asWritten) as object),
+          slug: { singular: 'own', plural: 'shareds' },
+        },
+        null,
+        2
+      )
+    );
+    const projectPath = core.util.pathTo.project(project.id);
+    await core.git.add(projectPath, [secondPath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'collection', id: second.id },
+    });
+
+    // A Core of its own, because the one that wrote the file still holds it
+    const reader = new ElekIoCore({ log: { level: 'debug' } });
+    try {
+      const error = await collectionNamed(reader, {
+        singular: 'third',
+        plural: 'shareds',
+      }).then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(CoreError);
+      assert(error instanceof CoreError);
+      expect(error.type).toEqual('Conflict');
+      expect(error.message).toContain(first.id);
+      expect(error.message).toContain(second.id);
+      expect(error.cause).toEqual([first.id, second.id].toSorted());
+      // The slug is made from what a User typed, so it stays out of the
+      // message the service boundary logs
+      expect(error.message).not.toContain('shareds');
+    } finally {
+      await reader.dispose();
+    }
   });
 });
 
@@ -467,8 +861,7 @@ describe('CollectionService - fieldDefinition slug uniqueness', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...collection,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: updatedFieldDefs,
       })
     ).rejects.toThrow();
@@ -519,8 +912,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -555,8 +947,7 @@ describe('CollectionService - fieldDefinition slug rename cascade', function () 
     });
 
     collection = await core.collections.update({
-      projectId: project.id,
-      ...collection,
+      ...collectionUpdateProps(project.id, collection),
       fieldDefinitions: updatedFieldDefs,
     });
 
@@ -1081,8 +1472,7 @@ describe('CollectionService - icon', function () {
     ).resolves.toMatchObject({ icon: 'newspaper' });
 
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       icon: 'car',
     });
     expect(updated.icon).toEqual('car');
@@ -1090,8 +1480,7 @@ describe('CollectionService - icon', function () {
     // "settings" is a Lucide name and a reserved slug, so it proves the icon
     // follows the characters of a slug without taking its reserved words
     const renamed = await core.collections.update({
-      projectId: project.id,
-      ...updated,
+      ...collectionUpdateProps(project.id, updated),
       icon: 'settings',
     });
     expect(renamed.icon).toEqual('settings');
@@ -1174,8 +1563,7 @@ describe('CollectionService - icon', function () {
 
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         icon: 'House',
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1285,8 +1673,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // A field definition inside a group titles an Entry too
     const updated = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: permalinkId,
     });
     expect(updated.entryTitleFieldDefinitionId).toEqual(permalinkId);
@@ -1376,8 +1763,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update drops the field definition it names
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1385,8 +1771,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
     // The update turns it into a type that cannot title an Entry
     await expect(
       core.collections.update({
-        projectId: project.id,
-        ...created,
+        ...collectionUpdateProps(project.id, created),
         fieldDefinitions: [bodyFieldDefinition(titleId)],
       })
     ).rejects.toMatchObject({ type: 'BadRequest' });
@@ -1400,8 +1785,7 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
     // The same removal applies once it names the field definition that stays
     const applied = await core.collections.update({
-      projectId: project.id,
-      ...created,
+      ...collectionUpdateProps(project.id, created),
       entryTitleFieldDefinitionId: subtitleId,
       fieldDefinitions: [textFieldDefinition(subtitleId, 'subtitle')],
     });

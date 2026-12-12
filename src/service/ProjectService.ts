@@ -1,16 +1,29 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import Semver from 'semver';
+import type { ZodType } from 'zod';
 import type {
+  Asset,
+  Collection,
+  Component,
+  Contract,
+  DestinationFile,
+  Entry,
   FileReference,
   ObjectType,
+  UnreadableObject,
+  UnreadableProjectObject,
   Uuid,
   Version,
 } from '../schema/index.js';
 import {
   cloneProjectSchema,
+  flattenFieldDefinitions,
   contentChannelSchema,
+  contractFileSchema,
+  contractVersionFileSchema,
   createProjectSchema,
+  destinationFileSchema,
   isVersionedTag,
   provisionProjectSchema,
   currentBranchProjectSchema,
@@ -62,14 +75,24 @@ import {
 } from '../schema/index.js';
 import {
   applyMigrations,
+  migrateContractFile,
+  migrateDestinationFile,
   migrating,
   projectMigrations,
 } from './migrations/index.js';
 import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import { acceptedContentLossOf } from '../util/contentLoss.js';
 import { redactUrlCredentials } from '../util/git.js';
 import { INITIAL_PROJECT_VERSION } from '../util/release.js';
+import { componentRingOf } from '../util/componentRing.js';
+import { rowsNotOfContract } from '../util/destinationCheck.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
+import { unreadableOf } from '../util/unreadable.js';
+import {
+  detectUniqueValueCollisions,
+  type UniqueValueCollision,
+} from '../util/uniqueFieldValues.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
 import type { AssetService } from './AssetService.js';
 import type { CollectionService } from './CollectionService.js';
@@ -133,14 +156,14 @@ export class ProjectService
   }
 
   /**
-   * Creates the Project folder with its `assets`, `collections`, `components`
-   * and `lfs` subfolders, writes `.gitignore` and `.gitattributes`, then
-   * initializes a git repository whose first commit lands on `main`.
-   * The Project is left checked out on `draft`.
+   * Creates the Project folder with its `assets`, `collections`,
+   * `components`, `contracts`, `destinations` and `lfs` subfolders, writes
+   * `.gitignore` and `.gitattributes`, then initializes a git repository
+   * whose first commit lands on `main`. It is left checked out on `draft`.
    *
-   * Throws `PreconditionFailed` in read-only mode and `Unauthorized` when no
-   * User is set. A failure at any step removes the half-created folder, which
-   * is the only rollback available while there is no `HEAD` to reset to.
+   * Throws `PreconditionFailed` in read-only mode and `Unauthorized` without
+   * a User. A failure at any step removes the half-created folder, the only
+   * rollback available while there is no `HEAD` to reset to.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -279,8 +302,8 @@ export class ProjectService
    *
    * A provisioned copy consumes content, it is not for editing. Use `clone()`
    * to work on a Project instead. Runs on a read-only Core without a User.
-   * A refresh keeps building when the remote cannot be reached, and the
-   * returned `source` states where the content came from.
+   * Throws `PreconditionFailed` for an unreachable remote and for a copy
+   * another application manages asked for anything but `draft`.
    *
    * @see ../../docs/provisioning.md
    */
@@ -299,14 +322,14 @@ export class ProjectService
         const hasMarker = await Fs.pathExists(markerPath);
 
         let source: ProvisionSource = 'remote';
-        let cause: string | null = null;
 
         if (exists && !hasMarker) {
+          this.assertDraftOfManagedCopy(id, ref);
           source = 'local-managed';
           this.logService.info({
             source: 'core',
-            message: `Project "${id}" is managed by another application, leaving it untouched`,
-            meta: { 'elek.project.id': id },
+            message: `Project "${id}" is managed by another application, reading its drafts as they are`,
+            meta: { 'elek.project.id': id, 'elek.git.ref': ref },
           });
         } else if (!exists) {
           await this.provisionClone(id, url, ref);
@@ -318,13 +341,13 @@ export class ProjectService
             meta: { 'elek.project.id': id, 'elek.git.ref': ref },
           });
         } else {
+          let fetched: ProvisionFetch;
           try {
-            const fetched = await this.provisionFetch(id, url, ref);
-            await this.provisionRefresh(id, url, ref, fetched);
+            fetched = await this.provisionFetch(id, url, ref);
           } catch (error) {
-            cause = await this.assertFallbackUsable(id, url, ref, error);
-            source = 'local-fallback';
+            this.rejectUnreachableRemote(id, ref, error);
           }
+          await this.provisionRefresh(id, url, ref, fetched);
         }
 
         const projectFile = this.migrate(
@@ -332,18 +355,25 @@ export class ProjectService
         );
         const project = await this.toProject(projectFile);
 
-        let warning: string | null = null;
-        if (cause !== null) {
-          warning = await this.composeFallbackWarning(project, ref, cause);
-          this.logService.warn({
-            source: 'core',
-            message: warning,
-            meta: { 'elek.project.id': id, 'elek.git.ref': ref },
-          });
-        }
-
-        return { project, source, warning };
+        return { project, source };
       }
+    );
+  }
+
+  /**
+   * Refuses a copy another application manages for every ref but
+   * `draft`, which is the only content such a copy holds
+   *
+   * Its working tree carries whatever is being edited, so building a
+   * channel or a version from it would publish content the ref does
+   * not name, without the copy being touched to say so.
+   */
+  private assertDraftOfManagedCopy(id: string, ref: string): void {
+    if (ref === contentChannelSchema.enum.draft) {
+      return;
+    }
+    throw CoreError.preconditionFailed(
+      `Project "${id}" in the data directory is managed by another application, for example elek.io Desktop, so it holds drafts rather than "${ref}". Set ELEK_IO_CHANNEL=draft to build those drafts, or ref: 'draft' in the configuration, which that variable overrides while it names another channel. For "${ref}", point ELEK_IO_DATA_DIR at another directory, which provisioning then fills.`
     );
   }
 
@@ -388,53 +418,35 @@ export class ProjectService
   }
 
   /**
-   * Decides whether the copy on disk may stand in for a failed network
-   * phase, returning the cause to name in the warning. Rethrows the
-   * given error when it may not.
+   * Refuses a refresh whose network phase failed, naming the offline
+   * way out the ref has, which the drafts have none of
+   *
+   * The copy on disk holds whatever the last reachable remote decided,
+   * which is not what the ref names any more. A pin is a way out only
+   * for a ref that resolves through tags. The drafts follow the
+   * remote's branch on every run, so they have no offline way at all
+   * and the refusal says so instead of naming one.
    */
-  private async assertFallbackUsable(
+  private rejectUnreachableRemote(
     id: string,
-    url: string,
     ref: string,
     error: unknown
-  ): Promise<string> {
+  ): never {
     // A rejected or expired token is an actionable configuration
-    // error. Building stale content behind a warning would mask it.
+    // error, which naming the network would mask.
     if (error instanceof CoreError && error.type === 'Unauthorized') {
       throw error;
     }
 
-    // A pin promises reproducibility. A copy that holds the pinned
-    // version never reaches this point, it skipped the network above,
-    // so the copy on disk holds another version.
-    if (this.isVersionPin(ref)) {
-      throw error;
-    }
+    const wayOut =
+      ref === contentChannelSchema.enum.draft
+        ? 'Build again once the remote answers. Provisioning fetches the drafts on every run, so there is no way to build them from this copy without the network.'
+        : 'Build again once the remote answers, or set the ref to the exact Release version the copy already holds, which needs no network.';
 
-    try {
-      await this.verifyProvisioned(id, url, this.pathTo.project(id));
-    } catch {
-      // The copy is not usable, so the original failure stands
-      throw error;
-    }
-
-    return error instanceof Error ? error.message : String(error);
-  }
-
-  /**
-   * Composes the warning a fallback build prints, naming what the copy
-   * on disk actually holds
-   */
-  private async composeFallbackWarning(
-    project: Project,
-    ref: string,
-    cause: string
-  ): Promise<string> {
-    const branch = await this.gitService.branches.current(
-      this.pathTo.project(project.id)
+    throw CoreError.preconditionFailed(
+      `Could not reach the remote of Project "${id}" to provision "${ref}", so nothing was built: the copy in the data directory may hold other content than "${ref}" names. ${wayOut}`,
+      error
     );
-    const state = branch || 'Release tag';
-    return `Could not reach the remote of Project "${project.id}" to provision "${ref}", building with the copy already in the data directory: version ${project.version} (${state}). The content may be outdated. Cause: ${cause}`;
   }
 
   /**
@@ -578,8 +590,8 @@ export class ProjectService
    * what the remote advertises and fetches it
    *
    * Nothing here moves the working tree, so a failure leaves the
-   * existing copy intact. That is what lets provision() fall back onto
-   * it when the remote cannot be reached.
+   * existing copy intact, which is what lets provision() name the
+   * remote as the cause rather than a half updated copy.
    */
   private async provisionFetch(
     id: string,
@@ -600,7 +612,7 @@ export class ProjectService
       if (branch) {
         // A branch the remote does not have is an answer from a
         // reachable remote, not a fetch failure, so the working-tree
-        // phase reports it instead of the fallback swallowing it
+        // phase reports it instead of the refusal naming the network
         if (remoteRefs.includes(`refs/heads/${branch}`)) {
           // The remote-tracking ref is updated explicitly, because a
           // single-branch clone tracks no other branches
@@ -814,7 +826,7 @@ export class ProjectService
         const projectPath = this.pathTo.project(validatedProps.id);
         const filePath = this.pathTo.projectFile(validatedProps.id);
 
-        const prevProjectFile = await this.read(validatedProps);
+        const prevProjectFile = await this.read({ id: validatedProps.id });
 
         const projectFile: ProjectFile = {
           ...prevProjectFile,
@@ -840,9 +852,10 @@ export class ProjectService
   }
 
   /**
-   * Migrates and commits every Asset, Component, Collection and Entry file on
-   * a temporary `upgrade/core-<from>-to-<to>` branch, squash-merges that into
-   * `draft` and records an `upgrade` tag. A failure leaves `draft` untouched.
+   * Migrates and commits every Asset, Component, Collection, Entry, Contract
+   * and Destination file on a temporary `upgrade/core-<from>-to-<to>` branch,
+   * squash-merges that into `draft` and records an `upgrade` tag. A failure
+   * leaves `draft` untouched.
    *
    * Throws `UpgradeFailed` when the Project was written by a newer Core or is
    * already up to date without `force`, and `PreconditionFailed` in read-only
@@ -870,6 +883,14 @@ export class ProjectService
         'collection',
         props.id
       );
+      const contractReferences = await this.listReferences(
+        'contract',
+        props.id
+      );
+      const destinationReferences = await this.listReferences(
+        'destination',
+        props.id
+      );
 
       this.logService.info({
         source: 'core',
@@ -888,9 +909,11 @@ export class ProjectService
           create: true,
         });
 
-        // Every file is migrated through the same public update methods a
+        // Most files are migrated through the same public update methods a
         // consumer writes through, which refuse a Project off `draft`, so
-        // the upgrade allows its own calls on its own branch while they run
+        // the upgrade allows its own calls on its own branch while they run.
+        // A Contract and a Destination are written by `writeMigratedFile`
+        // instead, which commits directly and never reaches that guard
         await AbstractEntityService.upgradingOn(
           projectPath,
           upgradeBranchName,
@@ -899,7 +922,9 @@ export class ProjectService
               props.id,
               assetReferences,
               componentReferences,
-              collectionReferences
+              collectionReferences,
+              contractReferences,
+              destinationReferences
             )
         );
 
@@ -1021,13 +1046,16 @@ export class ProjectService
    * Migrates and updates every object file referenced by the Project.
    *
    * Upgrades assets, components and collections, then walks each collection to
-   * upgrade its entries.
+   * upgrade its entries, and finally the Contracts the Project keeps and the
+   * Destinations that follow them.
    */
   private async upgradeAllObjectFiles(
     projectId: string,
     assetReferences: FileReference[],
     componentReferences: FileReference[],
-    collectionReferences: FileReference[]
+    collectionReferences: FileReference[],
+    contractReferences: FileReference[],
+    destinationReferences: FileReference[]
   ): Promise<void> {
     for (const reference of assetReferences) {
       await this.upgradeObjectFile(projectId, 'asset', reference);
@@ -1055,6 +1083,16 @@ export class ProjectService
           collectionReference.id
         );
       }
+    }
+
+    // After the Collections, because a Destination's Mapping reads through
+    // them, and after the Contracts it follows
+    for (const reference of contractReferences) {
+      await this.upgradeObjectFile(projectId, 'contract', reference);
+    }
+
+    for (const reference of destinationReferences) {
+      await this.upgradeObjectFile(projectId, 'destination', reference);
     }
   }
 
@@ -1286,10 +1324,9 @@ export class ProjectService
    * when the remote holds no `draft`. Refused while the Project is off
    * `draft`, so unreleased edits never reach the remote's `main`.
    *
-   * A refusal pushes no ref and names its cause in `reason`, one value of
-   * the table the doc holds, `not_on_draft` for the branch and
-   * `uncommitted_changes` for a dirty tree among them. Dangling references
-   * raise `Conflict` instead.
+   * A refusal pushes no ref and names its cause in `reason`, such as
+   * `not_on_draft` or `uncommitted_changes`. A merged tree breaking a rule a
+   * write keeps, such as a dangling reference, raises `Conflict` instead.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -1342,7 +1379,9 @@ export class ProjectService
           }
 
           // Validate the integrated tree BEFORE pushing, so a dangling state
-          // never reaches the shared remote.
+          // never reaches the shared remote. Every file is read first, so a
+          // merge no write makes is named rather than failing a scan
+          const merged = await this.readMerged(props.id);
           const danglingReferences =
             await this.referenceService.findDanglingReferences(props.id);
           if (danglingReferences.length > 0) {
@@ -1351,6 +1390,7 @@ export class ProjectService
               danglingReferences
             );
           }
+          await this.assertWriteRulesHold(merged);
 
           try {
             // The first push lands `main` and `draft` together or not at
@@ -1377,6 +1417,291 @@ export class ProjectService
           }
         }
       }
+    );
+  }
+
+  /**
+   * What a sync checks before it pushes, read through the lists, so a file
+   * git merged line by line into one no write makes is named rather than
+   * pushed. Throws `Conflict` naming every file a list could not read, with
+   * each on the `cause` beside its object type.
+   *
+   * @see ../../contributing/reference-integrity.md
+   */
+  private async readMerged(projectId: string): Promise<MergedProject> {
+    const all = { projectId, limit: 0 };
+    const collections = await this.collectionService.list(all);
+    const components = await this.componentService.list(all);
+    const assets = await this.assetService.list(all);
+    const entries = new Map<string, Entry[]>();
+    const unreadable: UnreadableProjectObject[] = [];
+    for (const collection of collections.list) {
+      const page = await this.entryService.list({
+        ...all,
+        collectionId: collection.id,
+      });
+      entries.set(collection.id, page.list);
+      unreadable.push(
+        ...page.unreadable.map((item) => ({
+          objectType: objectTypeSchema.enum.entry,
+          collectionId: collection.id,
+          ...item,
+        }))
+      );
+    }
+    const destinations = await this.readFilesOf(
+      projectId,
+      objectTypeSchema.enum.destination,
+      (id) => this.pathTo.destinationFile(projectId, id),
+      destinationFileSchema
+    );
+    const contracts = await this.readFilesOf(
+      projectId,
+      objectTypeSchema.enum.contract,
+      (id) => this.pathTo.contractFile(projectId, id),
+      contractFileSchema
+    );
+    // The copy of each version a website uses or waits with, which its
+    // Mapping is read against
+    const copies = new Map<string, Contract>();
+    for (const destination of destinations.list) {
+      for (const version of [
+        destination.contract.version,
+        destination.waiting?.version,
+      ]) {
+        const key = `${destination.contract.id}@${version ?? ''}`;
+        if (version === undefined || copies.has(key)) {
+          continue;
+        }
+        try {
+          const copy = await this.jsonFileService.read(
+            this.pathTo.contractVersionFile(
+              projectId,
+              destination.contract.id,
+              version
+            ),
+            contractVersionFileSchema
+          );
+          copies.set(key, copy.contract);
+        } catch (error) {
+          unreadable.push({
+            objectType: objectTypeSchema.enum.contract,
+            version,
+            ...unreadableOf(destination.contract.id, error),
+          });
+        }
+      }
+    }
+    const byType: Array<[ObjectType, UnreadableObject[]]> = [
+      [objectTypeSchema.enum.collection, collections.unreadable],
+      [objectTypeSchema.enum.component, components.unreadable],
+      [objectTypeSchema.enum.asset, assets.unreadable],
+      [objectTypeSchema.enum.destination, destinations.unreadable],
+      [objectTypeSchema.enum.contract, contracts.unreadable],
+    ];
+    unreadable.unshift(
+      ...byType.flatMap(([objectType, items]) =>
+        items.map((item) => ({ objectType, ...item }))
+      )
+    );
+    if (unreadable.length > 0) {
+      const named = unreadable.map(({ objectType, id, type }) => {
+        return `the ${objectType} "${id}" (${type})`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would integrate files Core cannot read: ${named.join(', ')}. Delete them through Core in this order: each Entry, then each Asset and Collection, then each Component. A readable Entry pointing at one blocks its delete until that reference is removed, and deleting a Collection deletes its readable Entries too. To keep a file, and for a website or a Contract, repair it by hand instead, an exception to changing a Project only through Core: do it while no app has the Project open, because a running Core keeps what it read, and commit it. Then synchronize again, and repeat these steps while it names more files, such as the Entries of a Collection repaired by hand.`,
+        unreadable
+      );
+    }
+    return {
+      collections: collections.list,
+      components: components.list,
+      assets: assets.list,
+      entries,
+      destinations: destinations.list,
+      copies,
+    };
+  }
+
+  /**
+   * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
+   * every write, because git merges files one by one: a Single Entry holding
+   * several Entries, a unique Value two Entries hold, a field naming a
+   * Component that is not there, Components in a ring, a Mapping row the
+   * Contract does not hold, or two Collections, Components, Assets or
+   * Destinations under one slug or name. Ids are on the cause.
+   *
+   * @see ../../contributing/reference-integrity.md
+   */
+  private async assertWriteRulesHold(merged: MergedProject): Promise<void> {
+    const rows = merged.destinations.flatMap((destination) =>
+      [
+        { version: destination.contract.version, mapping: destination.mapping },
+        ...(destination.waiting === null ? [] : [destination.waiting]),
+      ].flatMap(({ version, mapping }) => {
+        const copy = merged.copies.get(`${destination.contract.id}@${version}`);
+        return copy === undefined
+          ? []
+          : rowsNotOfContract(copy, mapping).map((row) => ({
+              destinationId: destination.id,
+              version,
+              ...row,
+            }));
+      })
+    );
+    if (rows.length > 0) {
+      const named = rows.map((row) => {
+        const field =
+          row.contractFieldDefinitionId === undefined
+            ? ''
+            : `the field "${row.contractFieldDefinitionId}" of `;
+        return `${field}the Collection "${row.contractCollectionId}" in the Mapping of Destination "${row.destinationId}" at version ${row.version}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave Mapping rows the Contract does not hold: ${named.join(', ')}. Remove each row, then synchronize again.`,
+        rows
+      );
+    }
+
+    const crowded: Array<{ collectionId: string; entryIds: string[] }> = [];
+    const clashing: Array<UniqueValueCollision & { collectionId: string }> = [];
+    for (const collection of merged.collections) {
+      const entries = merged.entries.get(collection.id) ?? [];
+      if (collection.isSingleEntry && entries.length > 1) {
+        crowded.push({
+          collectionId: collection.id,
+          entryIds: entries.map(({ id }) => id).toSorted(),
+        });
+      }
+      for (const collision of detectUniqueValueCollisions(
+        flattenFieldDefinitions(collection.fieldDefinitions),
+        entries.map(({ id, values }) => ({ entryId: id, values }))
+      )) {
+        clashing.push({
+          collectionId: collection.id,
+          ...collision,
+          entryIds: collision.entryIds.toSorted(),
+        });
+      }
+    }
+    if (crowded.length > 0) {
+      const named = crowded.map(({ collectionId, entryIds }) => {
+        return `the Single Entry "${collectionId}" holding ${quotedIds(entryIds)}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Keep one Entry in each, then synchronize again.`,
+        crowded
+      );
+    }
+    if (clashing.length > 0) {
+      // The Value is content, so it stays on the cause and out of the message
+      const named = clashing.map((collision) => {
+        return `the unique field "${collision.fieldDefinitionId}" of the Collection "${collision.collectionId}" in "${collision.language}" holding one Value in ${quotedIds(collision.entryIds)}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Change all but one, then synchronize again.`,
+        clashing
+      );
+    }
+
+    const componentIds = new Set(merged.components.map(({ id }) => id));
+    const missing = [
+      ...merged.collections.map((collection) => ({
+        objectType: objectTypeSchema.enum.collection,
+        object: collection,
+      })),
+      ...merged.components.map((component) => ({
+        objectType: objectTypeSchema.enum.component,
+        object: component,
+      })),
+    ].flatMap(({ objectType, object }) =>
+      flattenFieldDefinitions(object.fieldDefinitions).flatMap((field) =>
+        ('ofComponents' in field ? field.ofComponents : [])
+          .filter((componentId) => componentIds.has(componentId) === false)
+          .map((componentId) => ({
+            objectType,
+            id: object.id,
+            fieldDefinitionId: field.id,
+            componentId,
+          }))
+      )
+    );
+    if (missing.length > 0) {
+      const named = missing.map(
+        ({ objectType, id, fieldDefinitionId, componentId }) => {
+          return `the field "${fieldDefinitionId}" of the ${objectType} "${id}" naming the Component "${componentId}"`;
+        }
+      );
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}, which is not there. Remove it from the field or bring the Component back, then synchronize again.`,
+        missing
+      );
+    }
+
+    const byId = new Map(merged.components.map((one) => [one.id, one]));
+    const rings = new Map<string, string[]>();
+    for (const component of merged.components) {
+      const ring = await componentRingOf({
+        componentId: component.id,
+        fieldDefinitions: component.fieldDefinitions,
+        read: (id) => Promise.resolve(byId.get(id)?.fieldDefinitions ?? []),
+      });
+      if (ring !== undefined) {
+        // One ring is found from each of its Components, so it is named once
+        rings.set(ring.slice(1).toSorted().join(), ring);
+      }
+    }
+    if (rings.size > 0) {
+      const named = [...rings.values()].map((ring) => {
+        return ring.map((id) => `"${id}"`).join(' → ');
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave Components pointing at each other in a ring: ${named.join(', and ')}. Remove one Component from a field of each ring, then synchronize again.`,
+        [...rings.values()]
+      );
+    }
+
+    const shared = [
+      ...sharedBy(
+        'collection',
+        merged.collections.map(({ id, slug }) => [id, slug.plural])
+      ),
+      ...sharedBy(
+        'component',
+        merged.components.map(({ id, slug }) => [id, slug])
+      ),
+      ...sharedBy(
+        'asset',
+        merged.assets.map(({ id, slug }) => [id, slug])
+      ),
+      ...sharedBy(
+        'destination',
+        merged.destinations.map(({ id, name }) => [id, name])
+      ),
+    ];
+    if (shared.length > 0) {
+      const named = shared.map(({ objectType, ids }) => {
+        const under = objectType === 'destination' ? 'name' : 'slug';
+        return `the ${objectType}s ${quotedIds(ids)} under one ${under}`;
+      });
+      throw CoreError.conflict(
+        `Synchronize would leave ${named.join(', and ')}. Rename all but one of each, then synchronize again.`,
+        shared
+      );
+    }
+  }
+
+  /** Every file of one kind of object in the Project, read the way a list reads */
+  private async readFilesOf<T>(
+    projectId: string,
+    objectType: ObjectType,
+    pathOf: (id: string) => string,
+    schema: ZodType<T>
+  ): Promise<{ list: T[]; unreadable: UnreadableObject[] }> {
+    const references = await this.listReferences(objectType, projectId);
+    return this.collectResults(
+      references.map(({ id }) => id),
+      (id) => this.jsonFileService.read(pathOf(id), schema)
     );
   }
 
@@ -1491,41 +1816,39 @@ export class ProjectService
   }
 
   /**
-   * Walks every Project folder in the data directory and returns the
-   * in-memory migrated `ProjectFile` of each Project older than the installed
-   * Core. Writes nothing.
+   * Every Project in the data directory older than the installed Core, as
+   * the in-memory migrated `ProjectFile` an upgrade starts from, in the shape
+   * every list answers, never paged. Writes nothing.
    *
-   * A Project written by a newer Core is skew rather than outdated and is
-   * left out, and one whose file cannot be read or parsed is skipped silently
-   * rather than throwing.
+   * A Project whose `project.json` cannot be read or migrated is named in
+   * `unreadable` with the error. A Project a newer Core wrote is skew rather
+   * than outdated and stays out, which `list()` names instead.
    */
-  public async listOutdated(): Promise<ProjectFile[]> {
-    const projectReferences = await this.listReferences(
-      objectTypeSchema.enum.project
-    );
-
-    const results = await Promise.all(
-      projectReferences.map(async (reference) => {
-        try {
-          const json = await this.jsonFileService.unsafeRead(
-            this.pathTo.projectFile(reference.id)
-          );
-          const projectFile = migrateProjectSchema.parse(json);
-
-          // A Project newer than the installed Core is skewed, not outdated,
-          // so it must not be offered for an upgrade
-          if (Semver.lt(projectFile.coreVersion, this.coreVersion)) {
-            return this.migrate(projectFile);
-          }
-
-          return null;
-        } catch {
+  public async listOutdated(): Promise<PaginatedList<ProjectFile>> {
+    const references = await this.listReferences(objectTypeSchema.enum.project);
+    const { list, unreadable } = await this.collectResults(
+      references.map(({ id }) => id),
+      async (id) => {
+        const json = await this.jsonFileService.unsafeRead(
+          this.pathTo.projectFile(id)
+        );
+        const projectFile = migrateProjectSchema.parse(json);
+        // A Project newer than the installed Core is skewed, not outdated,
+        // so it must not be offered for an upgrade
+        if (Semver.lt(projectFile.coreVersion, this.coreVersion) === false) {
           return null;
         }
-      })
+        return this.migrate(projectFile);
+      }
     );
-
-    return results.filter(isNotEmpty);
+    const outdated = list.filter(isNotEmpty);
+    return {
+      total: outdated.length + unreadable.length,
+      limit: 0,
+      offset: 0,
+      list: outdated,
+      unreadable,
+    };
   }
 
   /**
@@ -1534,8 +1857,8 @@ export class ProjectService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Project folder while `list` holds only those that
-   * could be read, so a Project whose `project.json` is missing or fails
-   * validation is logged and dropped and a page can be short.
+   * could be read. A Project whose `project.json` is missing or fails
+   * validation goes into `unreadable` with its error, so a page can be short.
    */
   public async list(
     props?: ListProjectsProps
@@ -1559,24 +1882,24 @@ export class ProjectService
         ? projectReferences.slice(offset)
         : projectReferences.slice(offset, offset + limit);
 
-    const projects = await this.collectResults(
-      partialProjectReferences.map((reference) =>
-        this.read({ id: reference.id })
-      )
+    const { list, unreadable } = await this.collectResults(
+      partialProjectReferences.map(({ id }) => id),
+      (id) => this.read({ id })
     );
 
     return {
       total: projectReferences.length,
       limit,
       offset,
-      list: projects,
+      list,
+      unreadable,
     };
   }
 
   /**
    * Counts the Project folders in the data directory, so it matches the
-   * `total` a `list` reports and can exceed the number of Projects `list`
-   * manages to return. Touches no git and reads no `project.json`.
+   * `total` a `list` reports and counts the Projects `list` answers in
+   * `unreadable` as well. Touches no git and reads no `project.json`.
    */
   public async count(): Promise<number> {
     const refs = await this.listReferences(objectTypeSchema.enum.project);
@@ -1749,6 +2072,44 @@ export class ProjectService
     }
   }
 
+  /**
+   * Writes a migrated object file and commits it, for the two kinds whose
+   * service has no `update()` taking a whole file: a Contract, which is read
+   * rather than edited, and a Destination, whose `update()` takes the name
+   * and the Mapping alone. `project.json` is written the same way.
+   */
+  private async writeMigratedFile<T extends { id: string; updated: unknown }>(
+    projectId: string,
+    objectType: ObjectType,
+    filePath: string,
+    migratedFile: T,
+    schema: ZodType<T>,
+    fromVersion: string | null
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(projectId);
+    await this.jsonFileService.update(
+      { ...migratedFile, updated: datetime() },
+      filePath,
+      schema
+    );
+    await this.gitService.add(projectPath, [filePath]);
+    await this.gitService.commit(projectPath, {
+      method: 'update',
+      reference: { objectType, id: migratedFile.id },
+    });
+    this.logService.info({
+      source: 'core',
+      message: `Upgraded ${objectType} "${filePath}"`,
+      meta: {
+        'elek.project.id': projectId,
+        'elek.object.type': objectType,
+        'file.path': filePath,
+        'elek.upgrade.from_version': fromVersion,
+        'elek.upgrade.to_version': this.coreVersion,
+      },
+    });
+  }
+
   private async upgradeObjectFile(
     projectId: string,
     objectType: ObjectType,
@@ -1761,7 +2122,13 @@ export class ProjectService
         const prevAssetFile =
           await this.jsonFileService.unsafeRead(assetFilePath);
         const migratedAssetFile = this.assetService.migrate(prevAssetFile);
-        await this.assetService.update({ projectId, ...migratedAssetFile });
+        await this.assetService.update({
+          projectId,
+          id: migratedAssetFile.id,
+          name: migratedAssetFile.name,
+          slug: migratedAssetFile.slug,
+          description: migratedAssetFile.description,
+        });
         this.logService.info({
           source: 'core',
           message: `Upgraded ${objectType} "${assetFilePath}"`,
@@ -1791,7 +2158,11 @@ export class ProjectService
           (acceptedContentLoss) =>
             this.componentService.update({
               projectId,
-              ...migratedComponentFile,
+              id: migratedComponentFile.id,
+              name: migratedComponentFile.name,
+              slug: migratedComponentFile.slug,
+              description: migratedComponentFile.description,
+              fieldDefinitions: migratedComponentFile.fieldDefinitions,
               ...(acceptedContentLoss && { acceptedContentLoss }),
             })
         );
@@ -1823,8 +2194,7 @@ export class ProjectService
           collectionFilePath,
           (acceptedContentLoss) =>
             this.collectionService.update({
-              projectId,
-              ...migratedCollectionFile,
+              ...collectionUpdateProps(projectId, migratedCollectionFile),
               ...(acceptedContentLoss && { acceptedContentLoss }),
             })
         );
@@ -1858,7 +2228,8 @@ export class ProjectService
         await this.entryService.update({
           projectId,
           collectionId,
-          ...migratedEntryFile,
+          id: migratedEntryFile.id,
+          values: migratedEntryFile.values,
         });
         this.logService.info({
           source: 'core',
@@ -1875,6 +2246,48 @@ export class ProjectService
             'elek.entry.value.slugs': Object.keys(migratedEntryFile.values),
           },
         });
+        return;
+      }
+      case 'contract': {
+        const contractFilePath = this.pathTo.contractFile(
+          projectId,
+          reference.id
+        );
+        const prevContractFile =
+          await this.jsonFileService.unsafeRead(contractFilePath);
+        const migratedContractFile = migrateContractFile(
+          this.coreVersion,
+          prevContractFile
+        );
+        await this.writeMigratedFile(
+          projectId,
+          objectType,
+          contractFilePath,
+          migratedContractFile,
+          contractFileSchema,
+          this.coreVersionOf(prevContractFile)
+        );
+        return;
+      }
+      case 'destination': {
+        const destinationFilePath = this.pathTo.destinationFile(
+          projectId,
+          reference.id
+        );
+        const prevDestinationFile =
+          await this.jsonFileService.unsafeRead(destinationFilePath);
+        const migratedDestinationFile = migrateDestinationFile(
+          this.coreVersion,
+          prevDestinationFile
+        );
+        await this.writeMigratedFile(
+          projectId,
+          objectType,
+          destinationFilePath,
+          migratedDestinationFile,
+          destinationFileSchema,
+          this.coreVersionOf(prevDestinationFile)
+        );
         return;
       }
       default:
@@ -1894,4 +2307,41 @@ interface ProvisionFetch {
   remoteRefs: string[];
   /** Origin URL the copy pointed at before, restored when the refresh fails */
   previousOriginUrl: string | null;
+}
+
+/**
+ * The groups of ids that share one key, each sorted, for objects a write
+ * keeps unique by that key
+ */
+function sharedBy<T extends string>(
+  objectType: T,
+  keyed: ReadonlyArray<readonly [string, string]>
+): Array<{ objectType: T; ids: string[] }> {
+  const byKey = new Map<string, string[]>();
+  for (const [id, key] of keyed) {
+    byKey.set(key, [...(byKey.get(key) ?? []), id]);
+  }
+  return [...byKey.values()]
+    .filter((ids) => ids.length > 1)
+    .map((ids) => ({ objectType, ids: ids.toSorted() }));
+}
+
+/** Ids in quotes, joined for a sentence */
+function quotedIds(ids: readonly string[]): string {
+  const quoted = ids.map((id) => `"${id}"`);
+  const last = quoted.pop();
+  return quoted.length === 0
+    ? (last ?? '')
+    : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/** What a sync checks before it pushes, every file of it read */
+interface MergedProject {
+  collections: Collection[];
+  components: Component[];
+  assets: Asset[];
+  entries: Map<string, Entry[]>;
+  destinations: DestinationFile[];
+  /** The Contract copies the websites read, keyed `<contractId>@<version>` */
+  copies: Map<string, Contract>;
 }

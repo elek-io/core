@@ -43,6 +43,8 @@ const reasons = {
   project_on_another_host: true,
   cloud_unreachable: true,
   git_host_unreachable: true,
+  theme_without_version: true,
+  unreadable_objects: true,
 } satisfies Record<CoreErrorReason, true>;
 
 let projectId = '';
@@ -101,6 +103,19 @@ const missingReads = (): Call[] => [
     () => core.components.list({ projectId: missing, limit: 0 }),
   ],
   [
+    'Collection by slug in a Project that does not exist',
+    () =>
+      core.collections.readBySlug({
+        projectId: missing,
+        slug: 'no-such-slug',
+      }),
+  ],
+  [
+    'Component by slug in a Project that does not exist',
+    () =>
+      core.components.readBySlug({ projectId: missing, slug: 'no-such-slug' }),
+  ],
+  [
     'Assets of a Project that does not exist',
     () => core.assets.list({ projectId: missing, limit: 0 }),
   ],
@@ -157,6 +172,7 @@ const otherFailures = (): Call[] => [
         projectId: missing,
         filePath: 'src/test/data/150x150.png',
         name: 'a',
+        slug: 'a',
         description: 'a',
       }),
   ],

@@ -11,6 +11,7 @@ import {
   createTmpCore,
   execGit,
   expectCoreError,
+  projectUpdateProps,
   titleFieldDefinition,
 } from '../test/util.js';
 
@@ -44,7 +45,7 @@ describe('ReleaseService against a remote', function () {
   /** A patch change. */
   async function rename(on: ElekIoCore, id: string, name: string) {
     const project = await on.projects.read({ id });
-    await on.projects.update({ ...project, name });
+    await on.projects.update({ ...projectUpdateProps(project), name });
   }
 
   /**
@@ -242,7 +243,12 @@ describe('ReleaseService against a remote', function () {
     // version commit applies cleanly
     const own = await addCollection(core, b.project.id);
     const ownChanges = [
-      { collectionId: own.id, changeType: 'added', bump: 'minor' },
+      {
+        collectionId: own.id,
+        changeType: 'added',
+        bump: 'minor',
+        isSingleEntry: false,
+      },
     ];
 
     const a = await otherWorkingCopy(remotePath);

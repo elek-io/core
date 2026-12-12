@@ -29,7 +29,7 @@ About to change an area? Read its doc first, so you change behavior on purpose r
 - [`git-identity.md`](./git-identity.md) - why a Project is changed through Core only, and who a commit is signed as
 - [`releases.md`](./releases.md) - why a clone lands on `draft`, which `main` a Release compares against, why it pushes atomically, what the first push to a new remote sends, and how a change finds its Release
 - [`error-handling-internals.md`](./error-handling-internals.md) - how `CoreError` and validation work inside Core
-- [`logging.md`](./logging.md) - what a log file may contain, and why names never appear in one
+- [`logging.md`](./logging.md) - what a log file may contain and why names never appear in one, the shape and the levels of a record, the process error handlers, closing the logger, and handing a log file over
 - [`cloud.md`](./cloud.md) - the one seam every elek.io Cloud call goes through, and the token it holds
 - [`cloud-projects.md`](./cloud-projects.md) - the organization, Project and plan calls, `QuotaExceeded`, `retryAt` and a Project's caps
 - [`astro-entry.md`](./astro-entry.md) - the design and invariants behind `@elek-io/core/astro`

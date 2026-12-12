@@ -1,3 +1,4 @@
+import { z } from '@hono/zod-openapi';
 import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
@@ -27,18 +28,41 @@ export function resolveDataDir(dataDir?: string): string {
 }
 
 /**
+ * The two values ELEK_IO_READ_ONLY takes, read case sensitively.
+ *
+ * zod's own default reads `TRUE`, `1` and `yes` as true as well, which
+ * would leave Core writing for a value meant to stop it.
+ */
+const readOnlyEnvSchema = z.stringbool({
+  case: 'sensitive',
+  truthy: ['true'],
+  falsy: ['false'],
+});
+
+/**
  * Resolves whether Core runs in read-only mode
  *
  * Precedence: the given value wins over the ELEK_IO_READ_ONLY
  * environment variable, which defaults to false. The environment
- * variable counts as true only when set to `true`, an empty or
- * whitespace-only value counts as unset.
+ * variable takes `true` and `false`, an empty or whitespace-only value
+ * counts as unset. Anything else throws rather than counting as false,
+ * so a typo cannot leave Core writing where it was meant to only read.
  */
 export function resolveReadOnly(isReadOnly?: boolean): boolean {
   if (isReadOnly !== undefined) {
     return isReadOnly;
   }
-  return process.env['ELEK_IO_READ_ONLY']?.trim() === 'true';
+  const fromEnv = process.env['ELEK_IO_READ_ONLY']?.trim();
+  if (!fromEnv) {
+    return false;
+  }
+  const parsed = readOnlyEnvSchema.safeParse(fromEnv);
+  if (!parsed.success) {
+    throw CoreError.badRequest(
+      `ELEK_IO_READ_ONLY must be "true" or "false", got "${fromEnv}"`
+    );
+  }
+  return parsed.data;
 }
 
 /**
@@ -125,7 +149,9 @@ export function resolveCloudUrl(url?: string): string {
  * Precedence: the given pattern wins over the ELEK_IO_CLOUD_GIT_URL
  * environment variable, which wins over the pattern derived from the
  * resolved Cloud URL. An empty or whitespace-only value counts as unset. A
- * trailing slash is dropped, and git takes the rest as written.
+ * trailing slash is dropped, and git takes the rest as written. An empty or
+ * whitespace-only Cloud URL leaves no zone to derive a pattern from, so the
+ * pattern is null unless a value is set.
  */
 export function resolveCloudGitUrl(
   gitUrl: string | undefined,
@@ -134,7 +160,7 @@ export function resolveCloudGitUrl(
   const candidate =
     gitUrl?.trim() || process.env['ELEK_IO_CLOUD_GIT_URL']?.trim();
   if (!candidate) {
-    return cloudGitUrlOf(cloudUrl);
+    return cloudUrl.trim() ? cloudGitUrlOf(cloudUrl) : null;
   }
   // The same rule the option is validated by, rather than a second one
   const parsed =
@@ -277,6 +303,35 @@ export function createPathTo(dataDir: string) {
     },
     collectionFile: (projectId: string, id: string) => {
       return Path.join(pathTo.collection(projectId, id), 'collection.json');
+    },
+
+    contracts: (projectId: string): string => {
+      return Path.join(
+        pathTo.project(projectId),
+        projectFolderSchema.enum.contracts
+      );
+    },
+    contract: (projectId: string, id: string) => {
+      return Path.join(pathTo.contracts(projectId), id);
+    },
+    contractFile: (projectId: string, id: string) => {
+      return Path.join(pathTo.contract(projectId, id), 'contract.json');
+    },
+    contractVersionFile: (projectId: string, id: string, version: string) => {
+      return Path.join(pathTo.contract(projectId, id), `${version}.json`);
+    },
+
+    destinations: (projectId: string): string => {
+      return Path.join(
+        pathTo.project(projectId),
+        projectFolderSchema.enum.destinations
+      );
+    },
+    destination: (projectId: string, id: string) => {
+      return Path.join(pathTo.destinations(projectId), id);
+    },
+    destinationFile: (projectId: string, id: string) => {
+      return Path.join(pathTo.destination(projectId, id), 'destination.json');
     },
 
     entries: (projectId: string, collectionId: string): string => {

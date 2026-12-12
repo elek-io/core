@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApi } from '../api/lib/util.js';
 import apiRoutes from '../api/routes/index.js';
 import { logAttributeNames, logRecordSchema } from '../schema/logSchema.js';
-import core, { testUserProps, uuid } from '../test/setup.js';
+import core, { testUserProps, type Collection, uuid } from '../test/setup.js';
+import { collectionUpdateProps, componentUpdateProps } from '../test/util.js';
 
 /**
  * The broad pass over Core: create, update, delete, release, upgrade and
@@ -28,6 +29,7 @@ const sentinel = {
   collectionSlugSingular: 'zqx-canary-3e90b2-singularslug',
   collectionSlugPlural: 'zqx-canary-3e90b2-pluralslug',
   componentSlug: 'zqx-canary-3e90b2-heroslug',
+  assetSlug: 'zqx-canary-3e90b2-assetslug',
   queryParameter: 'zqx-canary-3e90b2-query',
   unmatchedPath: 'zqx-canary-3e90b2-path',
   entrySlugValue: 'zqx-canary-3e90b2-entryslug',
@@ -156,6 +158,7 @@ beforeAll(async function () {
     projectId,
     filePath: assetFilePath,
     name: sentinel.asset,
+    slug: sentinel.assetSlug,
     description: sentinel.asset,
   });
 
@@ -194,15 +197,15 @@ beforeAll(async function () {
     },
   });
   await core.collections.update({
-    ...collection,
-    projectId,
+    ...collectionUpdateProps(projectId, collection),
     description: { en: sentinel.collection },
   });
-  await core.components.update({ ...component, projectId });
+  await core.components.update(componentUpdateProps(projectId, component));
   await core.assets.update({
     projectId,
     id: asset.id,
     name: sentinel.asset,
+    slug: sentinel.assetSlug,
     description: sentinel.asset,
   });
 
@@ -236,8 +239,12 @@ beforeAll(async function () {
   // message, so the two audiences meet in one string
   await expect(
     core.collections.create({
-      ...collection,
       projectId,
+      name: collection.name,
+      description: collection.description,
+      icon: collection.icon,
+      fieldDefinitions: collection.fieldDefinitions,
+      entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
       slug: {
         singular: 'other',
         // The slug already in use, so the Conflict names it
@@ -247,9 +254,21 @@ beforeAll(async function () {
   ).rejects.toThrow();
   await expect(
     core.components.create({
-      ...component,
       projectId,
+      name: component.name,
+      description: component.description,
+      fieldDefinitions: component.fieldDefinitions,
       slug: sentinel.componentSlug,
+    })
+  ).rejects.toThrow();
+  await expect(
+    core.assets.create({
+      projectId,
+      filePath: assetFilePath,
+      name: sentinel.asset,
+      // The slug already in use, so the Conflict names the Asset holding it
+      slug: sentinel.assetSlug,
+      description: sentinel.asset,
     })
   ).rejects.toThrow();
   await expect(
@@ -282,14 +301,15 @@ beforeAll(async function () {
       projectId,
       filePath: unsupportedPath,
       name: sentinel.asset,
+      slug: sentinel.assetSlug,
       description: sentinel.asset,
     })
   ).rejects.toThrow();
 
   // The failure paths. `boundaryMessage` guards the service boundary, and
-  // eleven `warn` and `error` calls interpolate a raw `error.message`
-  // without it, so a failure has to be driven rather than reasoned about
-  await sweepFailures(projectId, collection.id);
+  // the `warn` and `error` calls that interpolate a raw `error.message`
+  // without it mean a failure has to be driven rather than reasoned about
+  await sweepFailures(projectId, collection);
 
   await core.entries.delete({
     projectId,
@@ -400,8 +420,9 @@ async function sweepApi(
  */
 async function sweepFailures(
   projectId: string,
-  collectionId: string
+  collection: Collection
 ): Promise<void> {
+  const collectionId = collection.id;
   const projectPath = core.util.pathTo.project(projectId);
   const entryFile = (id: string) =>
     core.util.pathTo.entryFile(projectId, collectionId, id);
@@ -454,6 +475,42 @@ async function sweepFailures(
 
   await Fs.remove(unparseable);
   await Fs.remove(invalid);
+
+  // A Collection the slug index cannot read. The lookup rebuilds the index
+  // over it and warns, and the slug claim after it refuses by naming it, so
+  // both of those messages are in the file too
+  const brokenCollection = Path.join(
+    core.util.pathTo.collections(projectId),
+    uuid(),
+    'collection.json'
+  );
+  await Fs.outputFile(
+    brokenCollection,
+    JSON.stringify({ ...collection, name: sentinel.collection }, null, 2)
+  );
+  await expect(
+    // A slug that matches nothing, because a NotFound names what was asked
+    core.collections.readBySlug({ projectId, slug: 'no-such-collection' })
+  ).rejects.toMatchObject({ type: 'NotFound' });
+  await expect(
+    core.collections.create({
+      projectId,
+      name: collection.name,
+      description: collection.description,
+      icon: collection.icon,
+      fieldDefinitions: collection.fieldDefinitions,
+      entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
+      slug: {
+        singular: sentinel.collectionSlugSingular,
+        plural: sentinel.collectionSlugPlural,
+      },
+    })
+  ).rejects.toMatchObject({
+    type: 'PreconditionFailed',
+    reason: 'unreadable_objects',
+  });
+
+  await Fs.remove(Path.dirname(brokenCollection));
 }
 
 async function readLogs(): Promise<string> {

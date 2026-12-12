@@ -15,6 +15,8 @@ import {
   CloudService,
   CollectionService,
   ComponentService,
+  ContractService,
+  DestinationService,
   EntryService,
   GitService,
   JsonFileService,
@@ -49,6 +51,15 @@ export * from './schema/index.js';
 export * from './util/shared.js';
 // The `cause` an update throws, so a consumer can branch on it
 export type * from './util/entryIssue.js';
+// What a Destination cannot take, so a consumer can branch on it
+export type * from './util/destinationIssue.js';
+// What following a theme's new version left a website with
+export type * from './util/destinationVersion.js';
+// What a Release would change and what stops it, as `prepare()` answers it
+export type * from './util/releasePreparation.js';
+// Which of a theme's versions is a pre-release, so a consumer offering one
+// reads it the way Core does rather than deriving the rule again
+export { isPreReleaseVersion } from './util/theme.js';
 
 /**
  * One step of `dispose()`, as a stall names it.
@@ -72,25 +83,65 @@ export const disposeStepNames: Record<DisposeStep, string> = {
 };
 
 /**
+ * One part of closing the logger, as a stall names it.
+ *
+ * `file` and `console` are the two transports Core writes through, each
+ * ended before `logger`, winston itself, confirms the close. A part is in a
+ * report because its own end never came.
+ */
+export type LogClosePart = 'file' | 'console' | 'logger';
+
+/**
+ * What Core calls each part of closing the logger where a person reads it.
+ *
+ * A part is a value to branch on, so it is one lowercase word. A host that
+ * shows what a stalled close waited for has the same words to show.
+ */
+export const logClosePartNames: Record<LogClosePart, string> = {
+  file: 'log file',
+  console: 'console',
+  logger: 'logger',
+};
+
+/**
+ * What `core.logger.close()` reached, for a host that closes the logger on
+ * its own.
+ *
+ * `waitingFor` is empty once winston confirmed the flush, and otherwise
+ * holds the parts whose own end never came. `errors` carries each distinct
+ * code a transport's error raised, else its name. All three are the close's
+ * first result at its deadline, which every later call reads too.
+ */
+export interface LogCloseResult {
+  isFinished: boolean;
+  waitingFor: LogClosePart[];
+  errors: string[];
+}
+
+/**
  * What `dispose()` gave up on, so a host can say so instead of guessing.
  *
  * `stalledSteps` is empty when every step finished, which is the ordinary
  * case. A stalled step also leaves a `warn` record behind, except the
- * logger, whose own stream has ended by the time it is known.
+ * logger, whose own stream has ended by the time it is known. `loggerStall`
+ * carries what that record cannot, the parts of the close whose end never
+ * came and the error codes its transports raised, and is null when the
+ * logger closed.
  */
 export interface DisposeResult {
   stalledSteps: DisposeStep[];
+  loggerStall: Omit<LogCloseResult, 'isFinished'> | null;
 }
 
 /**
  * elek.io Core, the entry point every service hangs off.
  *
- * Constructing it resolves the `ELEK_IO_` environment variables once, never
- * at import, creates `<dataDir>/projects` and empties `<dataDir>/tmp` on
- * disk, and registers process-level exception and rejection handlers unless
- * `log.hasProcessErrorHandlers` is false. Throws `BadRequest` on invalid
- * options and on an unusable `ELEK_IO_LOG_LEVEL`, `ELEK_IO_CLOUD_URL`,
- * `ELEK_IO_CLOUD_GIT_URL` or `ELEK_IO_CLOUD_TOKEN`.
+ * Constructing it resolves its own `ELEK_IO_` environment variables once,
+ * never at import, creates `<dataDir>/projects` and empties `<dataDir>/tmp`
+ * on disk, and registers process-level exception and rejection handlers
+ * unless `log.hasProcessErrorHandlers` is false. An invalid option throws
+ * `BadRequest` before the constructor reads the environment, and one
+ * `BadRequest` then names every unusable `ELEK_IO_` value it read.
  *
  * @see ../docs/usage.md
  */
@@ -108,6 +159,8 @@ export default class ElekIoCore {
   private readonly projectService: ProjectService;
   private readonly collectionService: CollectionService;
   private readonly componentService: ComponentService;
+  private readonly contractService: ContractService;
+  private readonly destinationService: DestinationService;
   private readonly entryService: EntryService;
   private readonly referenceService: ReferenceService;
   private readonly releaseService: ReleaseService;
@@ -128,10 +181,55 @@ export default class ElekIoCore {
       throw CoreError.badRequest(parsedProps.error.message, parsedProps.error);
     }
 
-    const cloudUrl = resolveCloudUrl(parsedProps.data?.cloud?.url);
+    // Every environment value is resolved before the first refusal is
+    // thrown, so an environment holding two unusable values names both
+    // rather than only the first. The value beside each call stands in for
+    // a refused one, which the throw below keeps out of this Core
+    const refusals: string[] = [];
+    const resolved = <T>(resolve: () => T, whenRefused: T): T => {
+      try {
+        return resolve();
+      } catch (error) {
+        if (error instanceof CoreError) {
+          refusals.push(error.message);
+          return whenRefused;
+        }
+        throw error;
+      }
+    };
+    const logLevel = resolved(
+      () => resolveLogLevel(parsedProps.data?.log?.level),
+      'info'
+    );
+    const isReadOnly = resolved(
+      () => resolveReadOnly(parsedProps.data?.isReadOnly),
+      false
+    );
+    const cloudUrl = resolved(
+      () => resolveCloudUrl(parsedProps.data?.cloud?.url),
+      ''
+    );
+    const cloudGitUrl = resolved(
+      () => resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
+      null
+    );
+    // The token is a credential Core may forget while it runs, so it stays
+    // out of the options, which are configuration a host may log. Resolved
+    // before the logger, which registers process handlers a throw would leak
+    const cloudToken = resolved(
+      () => resolveCloudToken(parsedProps.data?.cloud?.token),
+      null
+    );
+    if (refusals.length > 0) {
+      throw CoreError.badRequest(
+        `elek.io Core cannot use its environment:\n${refusals
+          .map((refusal) => `- ${refusal}`)
+          .join('\n')}`
+      );
+    }
     this.options = {
       log: {
-        level: resolveLogLevel(parsedProps.data?.log?.level),
+        level: logLevel,
         hasProcessErrorHandlers:
           parsedProps.data?.log?.hasProcessErrorHandlers ?? true,
         // Spread rather than assigned, so an undeclared host version stays
@@ -144,14 +242,10 @@ export default class ElekIoCore {
       dataDir: resolveDataDir(parsedProps.data?.dataDir),
       cloud: {
         url: cloudUrl,
-        gitUrl: resolveCloudGitUrl(parsedProps.data?.cloud?.gitUrl, cloudUrl),
+        gitUrl: cloudGitUrl,
       },
-      isReadOnly: resolveReadOnly(parsedProps.data?.isReadOnly),
+      isReadOnly,
     };
-    // The token is a credential Core may forget while it runs, so it stays
-    // out of the options, which are configuration a host may log. Resolved
-    // before the logger, which registers process handlers a throw would leak
-    const cloudToken = resolveCloudToken(parsedProps.data?.cloud?.token);
     const remoteToken = resolveRemoteAccessToken();
     this.pathTo = createPathTo(this.options.dataDir);
     this.utilities = { pathTo: this.pathTo };
@@ -254,6 +348,29 @@ export default class ElekIoCore {
       this.entryService,
       this.referenceService
     );
+    // After the Project service, which an import creates its Project with
+    this.contractService = new ContractService(
+      this.coreVersion,
+      this.options,
+      this.pathTo,
+      this.logService,
+      this.gitService,
+      this.jsonFileService,
+      this.cacheService,
+      this.projectService
+    );
+    this.destinationService = new DestinationService(
+      this.coreVersion,
+      this.options,
+      this.pathTo,
+      this.logService,
+      this.gitService,
+      this.jsonFileService,
+      this.cacheService,
+      this.contractService,
+      this.collectionService,
+      this.componentService
+    );
     this.releaseService = new ReleaseService(
       this.coreVersion,
       this.options,
@@ -261,7 +378,8 @@ export default class ElekIoCore {
       this.logService,
       this.gitService,
       this.jsonFileService,
-      this.projectService
+      this.projectService,
+      this.destinationService
     );
     this.reportService = new ReportService(
       this.coreVersion,
@@ -308,6 +426,7 @@ export default class ElekIoCore {
     this.cacheService.register(() => this.jsonFileService.clearCache());
     this.cacheService.register(() => this.collectionService.clearSlugIndex());
     this.cacheService.register(() => this.componentService.clearSlugIndex());
+    this.cacheService.register(() => this.assetService.clearSlugIndex());
 
     this.localApi = new LocalApi(
       this.logService,
@@ -440,6 +559,28 @@ export default class ElekIoCore {
   }
 
   /**
+   * Contracts, each stating what a theme needs as Collections and
+   * Components. Export one from a Project, read one from a theme's git
+   * address, and read the ones the Project keeps for its Destinations.
+   *
+   * @see ../docs/destinations.md
+   */
+  public get contracts(): ContractService {
+    return this.contractService;
+  }
+
+  /**
+   * Destinations, each one place a Project's content goes. Add a website
+   * from its theme's git address, map the Project onto it, create what its
+   * theme needs and the Project lacks, and ask what it cannot take.
+   *
+   * @see ../docs/destinations.md
+   */
+  public get destinations(): DestinationService {
+    return this.destinationService;
+  }
+
+  /**
    * Scans Entry references (reverse delete gates, forward write and sync gates)
    */
   public get references(): ReferenceService {
@@ -482,13 +623,14 @@ export default class ElekIoCore {
    *
    * Every step is bounded, so one that never finishes costs seconds rather
    * than the whole shutdown, and `stalledSteps` names it. So does a `warn`
-   * record, except the logger, whose own stream has ended by then. Safe to
+   * record, except the logger, which answers `loggerStall` instead. Safe to
    * call twice, and a later record is dropped rather than thrown.
    *
    * @see ../docs/usage.md
    */
   public async dispose(): Promise<DisposeResult> {
     const stalledSteps: DisposeStep[] = [];
+    let loggerStall: DisposeResult['loggerStall'] = null;
     const bounded = async (step: DisposeStep, work: Promise<unknown>) => {
       if (await finishesWithin(work, TEARDOWN_BOUND_MS)) {
         return;
@@ -508,17 +650,16 @@ export default class ElekIoCore {
     await bounded('relay', this.gitCredentialRelay.close());
     // Logged before closing so the final line is flushed
     this.logService.info({ source: 'core', message: 'Disposing elek.io Core' });
-    // The logger bounds its own flush and reports it, because the record
-    // that would name it cannot reach a stream winston has ended. Bounded
-    // here too, so a logger that never resolves at all stops here as well
-    const closing = this.logService.close();
-    if (
-      (await finishesWithin(closing, TEARDOWN_BOUND_MS)) === false ||
-      (await closing) === false
-    ) {
+    // The logger bounds its own flush and says which part of it never
+    // finished, because the record that would name it cannot reach a stream
+    // winston has ended. Bounded there rather than here, so there is one
+    // bound on the step and the report comes from inside it
+    const closed = await this.logService.close();
+    if (closed.isFinished === false) {
       stalledSteps.push('logger');
+      loggerStall = { waitingFor: closed.waitingFor, errors: closed.errors };
     }
 
-    return { stalledSteps };
+    return { stalledSteps, loggerStall };
   }
 }

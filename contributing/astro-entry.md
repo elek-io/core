@@ -12,6 +12,7 @@ Design notes and invariants behind `@elek-io/core/astro`. The consumer-facing do
 | `elekConfig.ts` | `defineElekConfig`, the config schema, alias resolution |
 | `loaders.ts` | `elekAssetsLoader`, `elekEntriesLoader` |
 | `collections.ts` | `elekCollections` |
+| `siteContract.ts` | the Destination and the Contract a site reads through |
 | `mdastRender.ts` | the Astro binding of the mdast renderer |
 
 The split is not cosmetic. `collections.ts` builds its collections from the loaders, so leaving the loaders in the entry would make the entry and `collections.ts` import each other. Keeping `getCore()` in its own module also keeps the "one Core per process" promise honest, a second copy of that module would mean a second Core.
@@ -37,8 +38,8 @@ What it can do is what astro's own `glob` loader does: register handlers on the 
 
 The watcher is vite's and covers the whole Astro project, so every handler fires for every file the site has. Filtering the changed path against the watched directories is what keeps an edit in `src/` from reloading Project content, and what is watched is deliberately narrow:
 
-- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's.
-- The Assets loader watches `pathTo.assets(projectId)`.
+- The Entries loader watches `pathTo.entries(projectId, collectionId)`, so one Collection's Entries do not reload another's. It also watches `pathTo.components(projectId)` and the Destination a site reads through, so a model change or a Mapping edit reaches the digest check.
+- The Assets loader watches `pathTo.assets(projectId)`, and the Entries folder of every Collection whose references it counts, with the Destination a site reads through, so an Asset comes in once an Entry references it.
 
 Watching the Project directory instead would pull in `.git`, which a Desktop app commit rewrites on every save, and every write there would trigger a reload of everything.
 
@@ -55,9 +56,17 @@ So a model change has no good outcome. Reloading against the previous schema sil
 
 `buildModelDigest` ([`schema.ts`](../src/astro/schema.ts)) fingerprints exactly the inputs of `buildEntryValuesSchema`, the field definitions, the languages and the Components. `createSchema` records it, every reload compares it, and a mismatch logs the restart and returns without touching the store.
 
-Two consequences for what is watched:
+A site reading through a Destination adds two more things to that fingerprint, through the digest's fourth argument:
+
+- Its Mapping, which decides which Value fills which field of the Contract.
+- The Collection of the Project the Mapping names, which decides where those Values come from and so which directory the watcher is pointed at for the life of the dev server.
+
+Neither changes the schema, and both change what a reload would read against it.
+
+Consequences for what is watched:
 
 - The Entries loader watches `pathTo.components(projectId)` even though it never reloads a Component. Without it, editing a Component that no Entry embeds yet changes nothing on disk that anyone watches, and the developer gets silence instead of the message.
+- It watches `pathTo.destination(projectId, destinationId)` for the same reason. Remapping a field in the app writes `destination.json` and nothing else, so without it the digest is never compared and the page keeps rendering Values under the Mapping the server started with.
 - `pathTo.entries()` is the Collection directory itself, so `collection.json` needs no separate watch.
 
 Two changes touch the set of collections itself:
@@ -82,6 +91,17 @@ Two details of the schema:
 
 The config is found by import, never by discovery. `elek.config.ts` is a convention the docs state, and the imports are what connect `astro.config.mjs` and the content config. That astro.config can import a sibling `.ts` file at all was the design's riskiest assumption and is covered by [`src/index.astro.config.test.ts`](../src/index.astro.config.test.ts).
 
+### The site's own Contract
+
+`contract` is typed as `unknown` on `ElekConfig` and validated by the schema, because TypeScript types a JSON import from the file rather than from Core's schemas: `fieldType: "text"` widens to `string`, which no field definition union admits. Typing it as `Contract` would therefore need a cast in the consumer's own config.
+
+The file reaches the config by import for the same reason the config itself does, and that also decides what the build may read:
+
+- The schema, the types and the check come from the site's own file, so the theme's code and the shape it reads are the same thing at the same version.
+- Only the Contract's name comes from the Project, out of `contracts/<id>/contract.json`, so a site whose file is another theme's stops with one line naming both.
+- The theme's git address is never read in a build. A pipeline needs the site's repository and the content remote, nothing else.
+- `destination` and `contract` refuse each other's absence, because a site with one of them would read the Project's own Collections while its code expects the Contract's.
+
 ## Derived collection keys
 
 `elekCollections` derives `${alias}${toPascalCase(collection.slug.plural)}`. Keys are always alias-prefixed, so adding a second Project never renames the collections of the first.
@@ -93,25 +113,61 @@ Collisions throw rather than overwrite, naming both sources. Two classes are rea
 
 One class that looks reachable is not: a Collection can never take the `${alias}Assets` key, because `assets` is in `reservedSlugs` ([`src/schema/baseSchema.ts`](../src/schema/baseSchema.ts)) and no other plural slug derives `Assets`. If that reservation is ever lifted, this collision becomes real and needs a test.
 
+## The store id of a Single Entry
+
+A Collection limited to one Entry derives its collection like every other one, and `elekEntriesLoader` stores its one Entry under `SINGLE_ENTRY_ID`, the string `single`. The site has nothing to look up, which is the point: the Entry's id is written nowhere a page can reach, so an editor who replaces the Entry does not change a single line of the site.
+
+Two alternatives were rejected:
+
+- **The Entry's own id**, which keeps the store honest but makes every page read it from somewhere, and that somewhere is a list the Collection no longer is.
+- **One store entry under both ids**, so a reference into a Single Entry resolves by the id it carries. It doubles what `getCollection` returns and the digest work, to serve a case the Mapping covers in the Project instead.
+
+So a reference pointing into a Single Entry does not resolve by the id it carries. A page reads `single` there, which [`../docs/usage.md`](../docs/usage.md#reading-a-single-entry) says.
+
+`entries.create` refuses a second Entry while the Collection holds one, and that check is a scan-then-write like the one for `isUnique`, [`../docs/fields.md`](../docs/fields.md#uniqueness). Two routes reach a Collection holding more, neither of them a writer outside Core:
+
+- Two Project copies that each fill the same empty Single Entry hold two after a sync.
+- Two creates nobody serialized both pass the check.
+
+The loader takes the first and warns, naming both routes, rather than letting the loop's last write decide what the site shows.
+
 ## Selecting what is derived
 
-One rule governs both options: **no options object derives everything, and an options object is the complete list.** A key left out contributes nothing, and so does an alias left out of a key. Deriving all twenty Collections of a Project to read two means syncing all twenty, and an Assets collection copies every binary into the site on each sync.
+One rule governs both options: **no options object derives everything, and an options object is the complete list.** A key left out contributes nothing, and so does an alias left out of a key. Deriving all twenty Collections of a Project to read two means syncing all twenty, and it decides what the Assets collection publishes, because a build copies the Assets those Collections reference.
 
 Two consequences:
 
 - The bare `elekCollections(config)` survives that argument only as the exploration step. You cannot name Collections you have not seen yet, and with no argument there is no partial specification to misread. It warns every time, naming what it derived, and the warning goes through `core.logger` so `ELEK_IO_LOG_LEVEL` silences it for anyone who means it.
 - The strict reading is what removes API rather than adding it. `assets: false` and a per-alias `false` both disappear, since leaving the key or the alias out already says none.
 
-Three cases throw, all for one reason: each would otherwise produce exactly what success produces, so the developer would go looking for a broken loader.
+These cases throw, all for one reason: each would otherwise produce exactly what success produces, so the developer would go looking for a broken loader.
 
 - **A name matching no Collection of the Project it is listed under.** Matched against the plural slug and the id, the same two a loader's `collectionIdOrSlug` accepts.
 - **A selection deriving nothing at all**, which `elekCollections(config, {})` does.
 - **A derived Collection that can reference Assets while that Project's Assets are left out.** Following such a reference is `getEntry('<alias>Assets', ref.id)`, which without the collection fails while a page renders, far from the config that caused it.
   - The check reads field definitions only, never Entries, so it needs no ordering between loaders. A reference field, or a markdown field with `assetReferences` enabled, is enough to know.
+- **A Project named under `assets` whose Collections are none.** Its Assets collection copies what those Collections reference, so it would copy nothing. `elekAssetsLoader` throws that one where it is declared.
+  - A loader declared by hand with an empty list meets it too, and so does the bare `elekCollections(config)` on a Project that holds no Collection.
+  - Its message names a way out for each of the three, the last one being to add the Collection the site reads to the Project.
 
-That last check is the tractable half of "derive only the Assets that are actually referenced". The full version is not available to us: loaders are independent and Astro decides their order, so the Assets loader cannot wait on every Entries loader, and it would silently drop Assets a template uses without any Entry referencing them.
+The third check is the one that used to stand in for "copy only the Assets that are referenced", which the loader now does itself. It stays, because a reference the site cannot follow is a different failure from an Asset nobody copied.
 
 The keys a consumer autocompletes against come from the types Astro generates after a sync, not from what `elekCollections` returns. Its return type is honestly string-keyed, and making it more precise would not help, Astro reads the collection object at sync time either way.
+
+## Where the Contract check runs
+
+The check runs in two places on purpose, once over the Mapping and once over the Entries.
+
+- `elekCollections` checks the Mapping of the Collections it derives, before an Entry is read, so one error names every Collection and required field the Project leaves unfilled. Astro's content layer loads its collections with `Promise.all` and surfaces the first rejection, so a check only in the loaders would name the Mapping one collection at a time.
+- Every loader checks its own Collection's Mapping again and then its Entries, because a collection declared by hand never passes through `elekCollections`, and the loader is what writes the store.
+- The Entries stay in the loader. Checking them in `elekCollections` as well would read every Entry of the site twice per sync.
+
+A loader collects every issue of its Collection before it throws, and throws before it stores anything, so no page renders half a Collection.
+
+The issues come out of [`destinationCheck.ts`](../src/util/destinationCheck.ts), the same functions `core.destinations.check()` composes, so a build and the editor's check word the same problem the same way. Nothing else runs them, a Release included. Two things differ:
+
+- The Contract each reads. `check()` reads the Project's kept copy of the version in use, or of the one that waits, a build the site's own file.
+- The build adds one issue of its own, several Entries filling a Single Entry of the Contract, which neither `check()` nor `checkAll()` reports because both read one Entry at a time.
 
 ## The generated schema and the generated types
 
@@ -226,7 +282,7 @@ A `footnoteDefinition` override owns that link whole, so another language replac
 
 `elekCollections` imports `defineCollection` from `astro/content/config`, not from the `astro:content` virtual module, which only exists inside a consumer's build and cannot be imported from package code.
 
-That subpath is a real export map entry in astro 6.1.3, 6.4.8, 7.1.3 and 7.4.13, but it is not documented public API, so treat it as a pinned assumption. `src/index.astro.collections.test.ts` exercises it through a real `sync()`, which is what would catch its removal.
+That subpath is a real export map entry in astro 6.1.3, 6.4.8, 7.1.3 and 7.4.14, but it is not documented public API, so treat it as a pinned assumption. `src/index.astro.collections.test.ts` exercises it through a real `sync()`, which is what would catch its removal.
 
 If it ever disappears, the fallback is cheap: `defineCollection` is a validating passthrough that sets `type` to `content_layer` and returns its argument, so `{ type: 'content_layer', loader }` is equivalent. The only thing lost is astro's own validation of that object.
 
@@ -242,16 +298,39 @@ Without the split, a Project holding both photos and PDFs would have to choose w
 Both paths resolve against `context.config.root` (a `URL`, so it goes through `fileURLToPath`), not against `process.cwd()`:
 
 - In a normal `astro build` the two are the same, but they diverge when the build is started from elsewhere, and the root is the only one the consumer wrote down.
-- A path that lands outside the root, or outside the public directory, is warned about and its Asset loses `src` or `href` accordingly, rather than silently producing a URL that 404s.
+- A setting that lands outside the root, or outside the public directory, refuses the build before anything is copied, naming each one. Both outcomes are worse than a failure: an `imageDir` outside the root is not processed, and one inside Astro's `publicDir` publishes the original of every image beside the processed copy, because Astro copies its `publicDir` into the output as it is.
 
 Writing into `src/` during `astro dev` was checked for a watcher loop, since a write under `src/` is exactly what vite watches. It settles:
 
 - The loader skips an Asset whose digest matches and whose file is still on disk, so a resync writes nothing and no further sync is triggered. Measured as one content sync across 20 seconds of idle dev.
-- Keep that skip intact. Dropping it would turn dev into a rebuild loop.
+- The record of what a sync wrote is written only where it differs from what was read, for the same reason, and it sits under `src/` as well.
+- Keep both. Dropping either would turn dev into a rebuild loop.
 
 The skip is also what sets the astro peer floor at 6.1.3. An Asset the loader skips registers no image import of its own, so it stays in the build only because astro rebuilds that list from the store it restored, which it does from 6.1.3 on. See [`peer-dependencies.md`](./peer-dependencies.md).
 
 The binaries are derived artifacts and the docs tell consumers to gitignore `src/elek/` and `public/elek/`. Neither sits under `src/content/`, which carries no meaning for Astro outside the `legacy.collectionsBackwardsCompat` flag and by convention holds authored entries rather than generated binaries.
+
+## Which Assets a build copies
+
+The loader copies the Assets the content the site reads references, and removes what an earlier build recorded and this one does not. Three things follow from that:
+
+- **It reads the Entries itself**, through Core's own calls, rather than waiting on the other loaders, because Astro decides their order.
+  - Both loaders read through [`siteContent.ts`](../src/astro/siteContent.ts), so they cannot disagree about which Entries a site holds or which Values its Contract fills.
+- **A reference is counted by Core's own value walker**, `collectReferencesInValue` from [`valueReferences.ts`](../src/util/valueReferences.ts), the one the delete and sync gates read through.
+  - So a reference inside a Component item and an `assetReference` node in markdown count exactly as a reference field does, see [`reference-integrity.md`](./reference-integrity.md).
+  - A reference to an Asset the Project does not hold refuses the build. An edit outside Core leaves one in an Entry's own Value, because a write and a sync both refuse it there, and a Mapping filling a markdown field from a fixed Value is read by no gate at all.
+- **A theme that wants every Asset needs a Collection referencing them.** That reverses this doc's earlier reading, which treated the full version as unavailable because a template can use an Asset no Entry references. It is explicit instead: a gallery reads a Collection, and nothing becomes public that no content names.
+
+## The record of what a build copied
+
+`src/elek/<alias>/copied-assets.json` holds, per kind, the folder relative to the Astro project root and the plain names written in it. Removing what an earlier build wrote needs it, because the folders are shared: `./src/media` may hold the site's own images, and emptying them would take those along.
+
+- It cannot live in Astro's content store. Astro clears the store, `context.meta` included, when the Astro version, the Astro config or the content config changes, measured on 7.4.14 in `content-layer.js`. The store is also not the record of a checkout, and `.astro` in dev is not `node_modules/.astro` in a build.
+- Its zod schema sits beside the loader, as `elekConfigSchema` does, and accepts no `..` segment, no absolute folder and no separator inside a name. So a recorded path can only name a file inside a folder a build wrote into, and a record that is there and does not parse refuses the build rather than removing a file nobody wrote.
+- A recorded folder this build no longer writes into is cleaned whole, which is what takes a changed `publicDir`'s files with it.
+- A folder that cannot be expressed below the root is recorded as nothing and cleaned as nothing, with one warning. Only Astro's own `publicDir` lying outside the root reaches it, and the alternative, refusing the config, is one line but an outcome no criterion of this change asks for.
+- No record while either folder already holds files warns once per sync, naming both folders. Removing those files instead would remove files no record says a build wrote, which is what the record exists to prevent. The warning stops by itself, because the first sync writes a record.
+- That state is the checkout an earlier version built, and it is a shared folder holding the site's own files just as much. Nothing on disk tells the two apart, so the warning says what it found and asks only for the files an earlier version copied there. A fresh checkout of a site with a shared folder warns again, because the record is gitignored.
 
 ## Handing images to astro:assets
 
@@ -265,7 +344,7 @@ This is the same path Astro's own `image()` schema helper takes for content laye
 - **`filePath` plus the public `assetImports` field**. Fully documented, and it does get the file emitted, but it does not substitute the data value. The consumer is left with a relative string and no way to reach the content-hashed output. Verified, not assumed.
 - **The marker**, which does both. Chosen.
 
-`IMAGE_IMPORT_PREFIX` is byte-identical in astro 6.1.3, 7.1.3 and 7.4.13. If it ever changes, images degrade to a bare relative string rather than crashing, which is why `src/index.astro.assets.test.ts` asserts that Astro emitted an image import of its own. That is the only observable proof the handover still works, since the substitution itself needs a rendered page.
+`IMAGE_IMPORT_PREFIX` is byte-identical in astro 6.1.3, 7.1.3 and 7.4.14. If it ever changes, images degrade to a bare relative string rather than crashing, which is why `src/index.astro.assets.test.ts` asserts that Astro emitted an image import of its own. That is the only observable proof the handover still works, since the substitution itself needs a rendered page.
 
 What the store holds afterwards is Astro's business, and it has already changed once inside the peer range:
 
@@ -275,8 +354,8 @@ What the store holds afterwards is Astro's business, and it has already changed 
 Astro keeps two format lists, and an extension has to be in both to be worth a marker:
 
 - `VALID_INPUT_FORMATS` is what the content store recognizes a marker for. For anything else Astro strips the prefix and hands the consumer an unanchored relative path, which is why `src` is `null` for non-images and they take the `href` route instead.
-- `VALID_SUPPORTED_FORMATS` is what the image service validates against. `<Image>` on a format outside it throws `UnsupportedImageFormat` and fails the build, measured against the installed 7.4.13.
-- The second is the narrower one, and the difference is `apng`. It joined the input list in 7.2.5 and is in the supported list on no release, checked from 6.1.3 to 7.4.13, so an APNG carrying the marker would reach the consumer as an image that cannot be rendered.
+- `VALID_SUPPORTED_FORMATS` is what the image service validates against. `<Image>` on a format outside it throws `UnsupportedImageFormat` and fails the build, measured against the installed 7.4.14.
+- The second is the narrower one, and the difference is `apng`. It joined the input list in 7.2.5 and is in the supported list on no release, checked from 6.1.3 to 7.4.14, so an APNG carrying the marker would reach the consumer as an image that cannot be rendered.
 - `imageExtensions` in `loaders.ts` therefore mirrors `VALID_SUPPORTED_FORMATS`, and an APNG takes the `href` route a non-image takes. That list is identical on every astro the peer range allows, so the table needs no release per entry and the loader does not read the installed astro's version.
 - It is typed `Record<ImageInputFormat, boolean> & Record<string, boolean>`. The first half makes a format Astro adds to the input list a compile error here, which is where the two lists get compared again. The index signature is what lets the table name `apng`, which the types at the floor do not know, so pinning the floor type checks.
 

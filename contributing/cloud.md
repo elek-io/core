@@ -58,7 +58,7 @@ Three options configure the calls, each overriding the environment variable next
 | `404 project_not_found` | `NotFound` | Nothing was granted, and the Project is not one this session can see |
 | `409 git_access_changed` | asked once more, then `Conflict` | elek.io Cloud says access changed while it granted it and nothing landed, so asking again cannot duplicate anything |
 | `429` | `RateLimited` | Core asks nothing more for git until `Retry-After` passes, read by `CloudClient.notBefore` and capped at an hour so a long running host is never locked out |
-| `502`, `504` | `PreconditionFailed` | elek.io Cloud could not reach the git host, an outage like an unreachable Cloud, so `provision()` keeps its offline fallback |
+| `502`, `504` | `PreconditionFailed` | elek.io Cloud could not reach the git host, an outage like an unreachable Cloud, which `provision()` refuses a build for |
 
 Every other refusal takes the shared mapping. The owner chose the backoff over asking on every git command, because Desktop fetches every three minutes for every Project and would otherwise spend the limit again each round.
 

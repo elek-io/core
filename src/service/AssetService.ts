@@ -29,8 +29,8 @@ import {
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
 import { migrateAssetFile } from './migrations/index.js';
-import { datetime, slug, uuid, CoreError } from '../util/shared.js';
-import { AbstractEntityService } from './AbstractEntityService.js';
+import { datetime, uuid, CoreError } from '../util/shared.js';
+import { AbstractSlugIndexedEntityService } from './AbstractSlugIndexedEntityService.js';
 import type { ReferenceService } from './ReferenceService.js';
 import type { GitService } from './GitService.js';
 import type { CacheService } from './CacheService.js';
@@ -44,9 +44,24 @@ import type { LogService } from './LogService.js';
  *
  * @see ../../docs/asset-management.md
  */
-export class AssetService extends AbstractEntityService {
+export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
   private readonly coreVersion: string;
   private readonly referenceService: ReferenceService;
+
+  protected entityFileSchema = assetFileSchema;
+  protected entityObjectType = objectTypeSchema.enum.asset;
+
+  protected entityPath(projectId: string, id: string): string {
+    // An Asset is stored as a file per object, so its metadata file is what
+    // exists while the Asset does
+    return this.entityFilePath(projectId, id);
+  }
+  protected entityFilePath(projectId: string, id: string): string {
+    return this.pathTo.assetFile(projectId, id);
+  }
+  protected extractSlug(file: AssetFile): string {
+    return file.slug;
+  }
 
   constructor(
     coreVersion: string,
@@ -63,9 +78,9 @@ export class AssetService extends AbstractEntityService {
       options,
       pathTo,
       logService,
-      gitService,
       jsonFileService,
-      cacheService
+      cacheService,
+      gitService
     );
 
     this.coreVersion = coreVersion;
@@ -74,12 +89,13 @@ export class AssetService extends AbstractEntityService {
 
   /**
    * Copies the file at `filePath` into the Project, writes the JSON sidecar
-   * and commits both. `name` is slugified on write, and `extension`,
-   * `mimeType` and `size` are derived from the file rather than passed in.
+   * and commits both. `name` is stored as given, and `extension`, `mimeType`
+   * and `size` are derived from the file rather than passed in.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, and `BadRequest` for a file type Core cannot
-   * recognize. A failure mid-write rolls the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
+   * the `draft` branch and while an Asset of the Project does not read,
+   * `Conflict` on a slug another Asset holds, and `BadRequest` for a file
+   * type Core cannot recognize. A failure mid-write rolls the tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -112,10 +128,14 @@ export class AssetService extends AbstractEntityService {
           ...validatedAssetProps
         } = validatedProps;
 
+        await this.assertSlugIsFree(
+          validatedProps.projectId,
+          validatedProps.slug
+        );
+
         const size = await this.getFileSize(validatedProps.filePath);
         const assetFile: AssetFile = {
           ...validatedAssetProps,
-          name: slug(validatedProps.name),
           objectType: 'asset',
           id,
           coreVersion: this.coreVersion,
@@ -126,7 +146,7 @@ export class AssetService extends AbstractEntityService {
           size,
         };
 
-        return this.withGitRollback(projectPath, async () => {
+        const asset = await this.withGitRollback(projectPath, async () => {
           await Fs.copyFile(validatedProps.filePath, assetPath);
           await this.jsonFileService.create(
             assetFile,
@@ -140,6 +160,10 @@ export class AssetService extends AbstractEntityService {
           });
           return this.toAsset(validatedProps.projectId, assetFile);
         }, [assetPath, assetFilePath]);
+
+        // The next lookup rebuilds from disk, which now holds the Asset
+        this.dropSlugIndex(validatedProps.projectId);
+        return asset;
       }
     );
   }
@@ -226,20 +250,26 @@ export class AssetService extends AbstractEntityService {
    */
   public save(props: SaveAssetProps): Promise<void> {
     return this.validated('save', saveAssetSchema, props, async () => {
-      const asset = await this.read(props);
+      const asset = await this.read({
+        projectId: props.projectId,
+        id: props.id,
+        ...(props.commitHash === undefined
+          ? {}
+          : { commitHash: props.commitHash }),
+      });
       await Fs.copyFile(asset.absolutePath, props.filePath);
     });
   }
 
   /**
-   * Rewrites the sidecar and commits it, slugifying `name`. With
-   * `newFilePath` it also replaces the binary, re-deriving `extension`,
-   * `mimeType` and `size`, and deletes the previous binary only when the new
-   * extension differs.
+   * Rewrites the sidecar and commits it, storing `name` as given. With
+   * `newFilePath` it replaces the binary too, re-deriving `extension`,
+   * `mimeType` and `size`, and removing the old one if the extension differs.
    *
-   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
-   * off the `draft` branch, and `BadRequest` for an unrecognized file type. A
-   * failure mid-write rolls the working tree back.
+   * Throws `PreconditionFailed` in read-only mode, on a provisioned copy, off
+   * the `draft` branch and, for a changed slug, while an Asset of the Project
+   * does not read, `Conflict` on a changed slug another Asset holds, and
+   * `BadRequest` for an unrecognized file type. A failure rolls the tree back.
    *
    * @see ../../contributing/error-handling-internals.md
    */
@@ -258,7 +288,10 @@ export class AssetService extends AbstractEntityService {
           validatedProps.id
         );
 
-        const prevAsset = await this.read(validatedProps);
+        const prevAsset = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
         const {
           projectId: _,
           newFilePath: __,
@@ -267,11 +300,18 @@ export class AssetService extends AbstractEntityService {
         const assetFile: AssetFile = {
           ...prevAsset,
           ...validatedUpdateProps,
-          name: slug(validatedProps.name),
           updated: datetime(),
         };
+        const isSlugChanged = prevAsset.slug !== validatedProps.slug;
+        if (isSlugChanged) {
+          await this.assertSlugIsFree(
+            validatedProps.projectId,
+            validatedProps.slug,
+            validatedProps.id
+          );
+        }
 
-        return this.withGitRollback(projectPath, async () => {
+        const asset = await this.withGitRollback(projectPath, async () => {
           if (validatedProps.newFilePath) {
             const fileType = this.getFileType(validatedProps.newFilePath);
 
@@ -327,6 +367,11 @@ export class AssetService extends AbstractEntityService {
           });
           return this.toAsset(validatedProps.projectId, assetFile);
         });
+
+        if (isSlugChanged) {
+          this.dropSlugIndex(validatedProps.projectId);
+        }
+        return asset;
       }
     );
   }
@@ -369,7 +414,7 @@ export class AssetService extends AbstractEntityService {
         props.extension
       );
 
-      return this.withGitRollback(projectPath, async () => {
+      await this.withGitRollback(projectPath, async () => {
         await this.jsonFileService.delete(assetPath);
         await this.jsonFileService.delete(assetFilePath);
         await this.gitService.add(projectPath, [assetFilePath, assetPath]);
@@ -378,6 +423,9 @@ export class AssetService extends AbstractEntityService {
           reference: { objectType: 'asset', id: props.id },
         });
       });
+
+      // The next lookup rebuilds from disk, which no longer holds the Asset
+      this.dropSlugIndex(props.projectId);
     });
   }
 
@@ -387,7 +435,7 @@ export class AssetService extends AbstractEntityService {
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Asset in the Project rather than the page, and an
-   * Asset whose sidecar cannot be read is left out with a logged warning
+   * Asset whose sidecar cannot be read goes into `unreadable` with its error
    * rather than failing the call, so `list` can be shorter than both.
    */
   public list(props: ListAssetsProps): Promise<PaginatedList<Asset>> {
@@ -404,27 +452,24 @@ export class AssetService extends AbstractEntityService {
           ? assetReferences.slice(offset)
           : assetReferences.slice(offset, offset + limit);
 
-      const assets = await this.collectResults(
-        partialAssetReferences.map((assetReference) =>
-          this.read({
-            projectId: props.projectId,
-            id: assetReference.id,
-          })
-        )
+      const { list, unreadable } = await this.collectResults(
+        partialAssetReferences.map(({ id }) => id),
+        (id) => this.read({ projectId: props.projectId, id })
       );
       return {
         total: assetReferences.length,
         limit,
         offset,
-        list: assets,
+        list,
+        unreadable,
       };
     });
   }
 
   /**
    * Counts the JSON sidecars in `assets/` without opening one, so it equals
-   * the `total` a `list` reports. It still counts an Asset `list` had to drop
-   * as unreadable, and one whose binary was never fetched.
+   * the `total` a `list` reports. It still counts an Asset `list` answers in
+   * `unreadable`, and one whose binary was never fetched.
    */
   public count(props: CountAssetsProps): Promise<number> {
     return this.validated('count', countAssetsSchema, props, async () => {

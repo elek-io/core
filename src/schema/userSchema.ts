@@ -57,14 +57,38 @@ export const userSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 
+/**
+ * The two shapes a User has, each named once, so what `user.json` holds and
+ * what `core.user.set()` takes cannot drift apart
+ */
+const localUserFileShapeSchema = localUserSchema.extend(
+  userSettingsSchema.shape
+);
+const cloudUserFileShapeSchema = cloudUserSchema.extend(
+  userSettingsSchema.shape
+);
+
 export const userFileSchema = z.union([
-  localUserSchema.extend(userSettingsSchema.shape),
-  cloudUserSchema.extend(userSettingsSchema.shape),
+  localUserFileShapeSchema,
+  cloudUserFileShapeSchema,
 ]);
 export type UserFile = z.infer<typeof userFileSchema>;
 
 export const userSchema = userFileSchema;
 export type User = z.infer<typeof userSchema>;
 
-export const setUserSchema = userSchema;
+/**
+ * What `core.user.set()` takes: the same two shapes `user.json` holds, each
+ * refusing a key it does not name, so a misspelled one fails instead of
+ * being dropped.
+ *
+ * Discriminated on `userType`, so a refusal names what is wrong with the
+ * kind the caller sent rather than with both kinds. `userFileSchema` above
+ * stays non-strict, because it reads a file rather than a call, and a file
+ * an older Core wrote can carry a key this one does not know.
+ */
+export const setUserSchema = z.discriminatedUnion('userType', [
+  localUserFileShapeSchema.strict(),
+  cloudUserFileShapeSchema.strict(),
+]);
 export type SetUserProps = z.infer<typeof setUserSchema>;

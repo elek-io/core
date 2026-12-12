@@ -1,6 +1,10 @@
 import slugify from '@sindresorhus/slugify';
 import { v4 as generateUuid } from 'uuid';
 import { type Uuid } from '../schema/baseSchema.js';
+import type {
+  CoreErrorReason,
+  CoreErrorType,
+} from '../schema/serviceSchema.js';
 
 // Framework-agnostic mdast rendering primitive, surfaced on the main
 // @elek-io/core entry for both node and browser. Framework bindings such as
@@ -66,18 +70,6 @@ export function slug(string: string, options?: SlugOptions): string {
 
 // --- Error types ---
 
-export type CoreErrorType =
-  | 'NotFound'
-  | 'BadRequest'
-  | 'Unauthorized'
-  | 'Conflict'
-  | 'PreconditionFailed'
-  | 'UpgradeFailed'
-  | 'VersionSkew'
-  | 'QuotaExceeded'
-  | 'RateLimited'
-  | 'Internal';
-
 const statusCodes: Record<CoreErrorType, number> = {
   NotFound: 404,
   BadRequest: 400,
@@ -90,33 +82,6 @@ const statusCodes: Record<CoreErrorType, number> = {
   RateLimited: 429,
   Internal: 500,
 };
-
-/**
- * What Core refused for, beside the `type` saying that it refused.
- *
- * A closed list an app maps to a sentence per value, with the compiler
- * naming the value it misses. Every `PreconditionFailed` of
- * `projects.synchronize()` carries one. Each value names the state rather
- * than the call, so it also reaches every other call that can meet it.
- *
- * @see ../../docs/git-and-sync.md
- */
-export type CoreErrorReason =
-  | 'uncommitted_changes'
-  | 'remote_holds_something_else'
-  | 'remote_main_without_draft'
-  | 'remote_without_atomic_push'
-  | 'git_lfs_endpoint_unusable'
-  | 'textual_conflict'
-  | 'remote_advanced'
-  | 'read_only_mode'
-  | 'provisioned_copy'
-  | 'not_on_draft'
-  | 'git_library_missing'
-  | 'remote_names_no_project'
-  | 'project_on_another_host'
-  | 'cloud_unreachable'
-  | 'git_host_unreachable';
 
 /**
  * The only error a service method throws, so `error instanceof CoreError` is

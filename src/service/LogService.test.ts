@@ -1,13 +1,14 @@
 import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { transports as winstonTransports } from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import { LogService } from './LogService.js';
 import type { ElekIoCoreOptions } from '../schema/index.js';
 import { createPathTo } from '../util/node.js';
-import { finishesWithin } from '../util/teardown.js';
-import { hungTeardownMs } from '../test/budgets.js';
+import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
+import { cleanupTimeoutMs, hungTeardownMs } from '../test/budgets.js';
 import { uuid } from '../util/shared.js';
 
 const options: ElekIoCoreOptions = {
@@ -19,9 +20,140 @@ const options: ElekIoCoreOptions = {
 };
 const pathTo = createPathTo(options.dataDir);
 
+/**
+ * By when a close Core gave up on has to have resolved.
+ *
+ * The bound itself plus the margin the suite's own cleanup measurement
+ * carries, because what is read here is the give-up rather than a wait for
+ * something hung. `hungTeardownMs` is three times the bound, so a bound that
+ * regressed to twice it would pass that.
+ */
+const gaveUpByMs = TEARDOWN_BOUND_MS + cleanupTimeoutMs;
+
 afterAll(async function () {
   await Fs.remove(options.dataDir);
 });
+
+/**
+ * A LogService and the rotating file it writes through, which is where an
+ * `fs` error on a log file arrives.
+ *
+ * A stuck transport never emits `finish`, which is what winston waits for on
+ * every transport before it emits its own. A stuck file is ended for real
+ * once the test is done, so removing the data directory cannot meet a file
+ * another handle still holds.
+ */
+function logServiceWithItsFile(props?: {
+  isFileStuck?: boolean;
+  isConsoleStuck?: boolean;
+}): {
+  log: LogService;
+  rotatingFile: DailyRotateFile;
+} {
+  const createTransports = LogService.createTransports.bind(LogService);
+  let built: DailyRotateFile | undefined;
+  vi.spyOn(LogService, 'createTransports').mockImplementation(
+    (logOptions, logPathTo) => {
+      const transports = createTransports(logOptions, logPathTo);
+      built = transports.rotatingFile;
+      if (props?.isFileStuck === true) {
+        vi.spyOn(transports.rotatingFile, 'end').mockImplementation(
+          () => transports.rotatingFile
+        );
+      }
+      const consoleTransport = transports.transportsByPart.get('console');
+      if (props?.isConsoleStuck === true && consoleTransport !== undefined) {
+        vi.spyOn(consoleTransport, 'end').mockImplementation(
+          () => consoleTransport
+        );
+      }
+      return transports;
+    }
+  );
+  onTestFinished(async () => {
+    vi.restoreAllMocks();
+    const file = built;
+    if (props?.isFileStuck !== true || file === undefined) {
+      return;
+    }
+    await finishesWithin(
+      new Promise<void>((resolve) => {
+        file.once('finish', () => resolve());
+        file.end();
+      }),
+      hungTeardownMs
+    );
+  });
+
+  const log = new LogService(options, pathTo);
+  if (built === undefined) {
+    throw new Error('the LogService built no rotating file to hand back');
+  }
+
+  return { log, rotatingFile: built };
+}
+
+/**
+ * A LogService whose logger also holds a transport that never ends and no
+ * part of a close names, so both of Core's own transports finish and
+ * winston's own `finish` never comes.
+ */
+function logServiceWhoseLoggerNeverFinishes(): LogService {
+  const createTransports = LogService.createTransports.bind(LogService);
+  const stuck = new winstonTransports.Console({ silent: true });
+  vi.spyOn(stuck, 'end').mockImplementation(() => stuck);
+  vi.spyOn(LogService, 'createTransports').mockImplementation(
+    (logOptions, logPathTo) => {
+      const transports = createTransports(logOptions, logPathTo);
+      return { ...transports, transports: [...transports.transports, stuck] };
+    }
+  );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  return new LogService(options, pathTo);
+}
+
+/**
+ * Raises an error on the log file, the way a failed rotation does.
+ *
+ * Node unpipes a transport that raised, which closes the rotating file, and
+ * winston bubbles the error onto a logger carrying no listener of its own.
+ * So the emit throws, once Core has recorded what it was.
+ */
+function raise(transport: DailyRotateFile, error: Error): void {
+  try {
+    transport.emit('error', error);
+  } catch {
+    // What the logger rethrew, which is not what any of this asserts
+  }
+}
+
+/**
+ * Raises a rotation error on the log file and waits for the end that error
+ * causes, so what follows reads a part that ended before the close.
+ */
+function raiseAndAwaitTheFilesEnd(
+  transport: DailyRotateFile
+): Promise<boolean> {
+  const ended = new Promise<void>((resolve) => {
+    transport.once('finish', () => resolve());
+  });
+  raise(transport, archiveFailed());
+
+  return finishesWithin(ended, hungTeardownMs);
+}
+
+/** A rotation error naming the log file it could not archive. */
+function archiveFailed(): Error {
+  return Object.assign(
+    new Error(
+      `Error occurred while writing ${Path.join(pathTo.logs, '2026-12-03.log')}.gz: no space left on device`
+    ),
+    { code: 'ENOSPC' }
+  );
+}
 
 // Other test files share this worker process, so assert on deltas, not
 // absolute process listener counts.
@@ -65,7 +197,7 @@ describe('LogService double close', function () {
       await finishesWithin(second, hungTeardownMs),
       'close() never resolved'
     ).toBe(true);
-    expect(await second).toBe(true);
+    expect((await second).isFinished).toBe(true);
   });
 
   it('resolves both when two closes are in flight at once', async function () {
@@ -76,7 +208,149 @@ describe('LogService double close', function () {
       await finishesWithin(both, hungTeardownMs),
       'close() never resolved'
     ).toBe(true);
-    expect(await both).toEqual([true, true]);
+    expect((await both).map((result) => result.isFinished)).toEqual([
+      true,
+      true,
+    ]);
+  });
+});
+
+describe('a close that finishes', function () {
+  it('reports no part as stalled and no error', async function () {
+    const log = new LogService(options, pathTo);
+
+    expect(await log.close()).toEqual({
+      isFinished: true,
+      waitingFor: [],
+      errors: [],
+    });
+  });
+});
+
+describe('a close that never finishes', function () {
+  it('names every part whose end never came, and gives up on its own', async function () {
+    const { log } = logServiceWithItsFile({ isFileStuck: true });
+
+    const startedAt = Date.now();
+    const closed = await log.close();
+
+    expect(closed).toEqual({
+      isFinished: false,
+      // The console ends with the pipe and is left out, so what is named is
+      // the transport that stopped coming back and winston waiting on it
+      waitingFor: ['file', 'logger'],
+      errors: [],
+    });
+    expect(
+      Date.now() - startedAt,
+      'close() has to give up at the bound Core states, or a host waits longer on a handle nothing gives back than Core says it will.'
+    ).toBeLessThan(gaveUpByMs);
+  });
+
+  it('names the console where that is the end nothing came back from', async function () {
+    const { log } = logServiceWithItsFile({ isConsoleStuck: true });
+
+    expect(await log.close()).toEqual({
+      isFinished: false,
+      waitingFor: ['console', 'logger'],
+      errors: [],
+    });
+  });
+
+  it('names winston alone once both transports have finished', async function () {
+    const log = logServiceWhoseLoggerNeverFinishes();
+
+    expect(await log.close()).toEqual({
+      isFinished: false,
+      waitingFor: ['logger'],
+      errors: [],
+    });
+  });
+});
+
+describe('an error the log file raised', function () {
+  it('reaches the close as its code, and as its name where it has none', async function () {
+    // The close itself finishes, because Node unpipes a transport that
+    // raised and winston then has nothing left to wait for on it
+    const { log, rotatingFile } = logServiceWithItsFile();
+
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, new TypeError('cb is not a function'));
+
+    const closed = await log.close();
+
+    expect(closed).toEqual({
+      isFinished: true,
+      waitingFor: [],
+      errors: ['ENOSPC', 'TypeError'],
+    });
+    expect(
+      closed.errors.join(' '),
+      'The report carries the code rather than the message, which names the log file.'
+    ).not.toContain(pathTo.logs);
+  });
+
+  it('reaches a close given up on, naming only the parts that never ended', async function () {
+    // What a report of a stall is for: a rotation that failed while Core
+    // ran, hours before the shutdown something else stalls
+    const { log, rotatingFile } = logServiceWithItsFile({
+      isConsoleStuck: true,
+    });
+
+    expect(
+      await raiseAndAwaitTheFilesEnd(rotatingFile),
+      'The error has to end the log file, or the part that ended before the close is not what this reads.'
+    ).toBe(true);
+
+    expect(await log.close()).toEqual({
+      isFinished: false,
+      // The log file had ended on the unpipe its error caused, so naming it
+      // would point at the transport that raised rather than at the end
+      // nothing came back from
+      waitingFor: ['console', 'logger'],
+      errors: ['ENOSPC'],
+    });
+  });
+});
+
+describe('LogService payload', function () {
+  it('refuses a key it does not know, naming it', function () {
+    // TypeScript does not check a key in a spread, which is how a
+    // misspelled one reaches a log call at all. Dropped, `mta` wrote a
+    // record without the attributes it was given
+    const log = new LogService(options, pathTo);
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    expect(() =>
+      log.info({
+        source: 'core',
+        message: 'A record with a misspelled meta',
+        // @ts-expect-error the key the schema is there to catch
+        mta: { 'elek.project.id': uuid() },
+      })
+    ).toThrow('mta');
+  });
+
+  it('still formats the console line of a record it took', function () {
+    // The console formatter reads the record back through the same schema,
+    // so a key it does not know would print the plain fallback rather than
+    // the formatted line
+    const { transportsByPart } = LogService.createTransports(options, pathTo);
+
+    const formatted = transportsByPart.get('console')?.format?.transform({
+      level: 'info',
+      message: 'A console record',
+      timestamp: '10:11:12',
+      [Symbol.for('level')]: 'info',
+      [Symbol.for('splat')]: [{ source: 'core', meta: undefined }],
+    });
+
+    expect(String(Reflect.get(formatted ?? {}, Symbol.for('message')))).toMatch(
+      /\[core\].*info.*: A console record/
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 # Testing
 
-Run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
+Run `pnpm build` before the suite, because [`src/api/reference.test.ts`](../src/api/reference.test.ts) and [`src/index.cli.test.ts`](../src/index.cli.test.ts) read `dist/`. Then run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
 
 The suite is integration heavy. Most service tests create real Projects, which means real git repositories. A full run spawns several thousand git subprocesses and writes tens of thousands of small files.
 
@@ -19,7 +19,7 @@ The exception is behavior a sync cannot show:
 
 - Which logger a line takes, and at which level. A build writes Core's logger and Astro's to the same console, so only a test that hands the loader its own `LoaderContext` can tell the two apart. The logger tests of [`src/astro/loaders.test.ts`](../src/astro/loaders.test.ts) run in process for that reason, not to move a number.
 
-What a loader test can reach differs from what it cannot. `sync()` calls `load()` once, with no watcher, so anything on the dev reload path is out of reach from a test, see the hand-verified list below.
+What a loader test can reach differs from what it cannot. `sync()` calls `load()` once, with no watcher, so a sync-based test never reaches the dev reload path. The in-process tests of [`src/astro/loaders.test.ts`](../src/astro/loaders.test.ts) drive it with a watcher of their own, and a real `astro dev` is in the hand-verified list below.
 
 Everything a repeated build does is in reach, by syncing twice into the same root with an explicit `cacheDir` so the store survives between the two, which is how the cleaned-directory and store-pruning tests work.
 
@@ -130,8 +130,9 @@ So every step of a cleanup is bounded, and none of the bounds is a test's or a h
 | `cleanupTimeoutMs`, 1,512ms | removing a test Core's data directory | [`src/test/budgets.ts`](../src/test/budgets.ts) |
 | `hungTeardownMs`, 15,000ms | how long a test waits for a bounded teardown before reading it as hung | [`src/test/budgets.ts`](../src/test/budgets.ts) |
 
-- Core bounds its own three steps. A stalled one is named in what `dispose()` hands back and in a `warn` record, except the logger, whose stream has ended by the time it is known.
-- `cleanUpTmpCore` in [`src/test/util.ts`](../src/test/util.ts) bounds the step left to it and throws naming every step that stalled, so a step that stops coming back says which one it is in seconds.
+- Core bounds its own three steps. A stalled one is named in what `dispose()` hands back and in a `warn` record, except the logger, whose stream has ended by the time it is known, so `loggerStall` names the parts of its close instead, see [`logging.md`](./logging.md#closing-the-logger).
+- `cleanUpTmpCore` in [`src/test/util.ts`](../src/test/util.ts) bounds the step left to it and throws naming every step that stalled, and for the logger what Core said its close was waiting for, so a step that stops coming back says which one it is in seconds.
+- The failure says only what Core measured. It used to add that what the stalled step waited for was still waiting, which nothing here reads.
 - The removal retries, through `removeTree` in [`src/test/sweep.ts`](../src/test/sweep.ts), and so does the one [`tmpDirPath`](../src/test/util.ts) registers. On `windows-2025` on 2026-11-02 one cleanup failed with `ENOTEMPTY` on the `rmdir` of its own `logs`, right after the logger closed. What held the directory that once was never recorded, which is why nothing reads the error here either.
 - The bound caps the whole step, the retries included, so retries outlasting it read as a stall and name the data directory.
 - The cleanup budget is measured like the others, 504ms times the multiple. Nothing in CI reports a cleanup duration, so that measurement is a Linux one scaled to the slowest runner rather than the windows-only set, see [`budgets.ts`](../src/test/budgets.ts).

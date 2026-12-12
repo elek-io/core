@@ -99,6 +99,8 @@ delete an Asset / Entry / Collection
 
 Core scans every Entry in the Project. If a surviving Entry still references the target, the delete is blocked. An Entry that references only itself does not block its own deletion, because that reference disappears together with the Entry.
 
+An Entry Core cannot read fails the delete, unless the target is an Entry Core cannot read either, which skips it. So two Entries a sync refuses as unreadable never block each other's delete, see [`git-and-sync.md`](./git-and-sync.md#a-file-core-cannot-read).
+
 ### Deleting a Collection
 
 A Collection delete removes the Collection and every Entry inside it at once. The hazard is only the references that point **into** the Collection from Entries that **survive**. References between Entries that are all being deleted together vanish cleanly and must not block. This is the same idea as the self-reference rule, widened from one Entry to the whole Collection.

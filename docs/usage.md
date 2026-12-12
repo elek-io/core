@@ -62,21 +62,24 @@ The resolved options are exposed on `core.options`, and the running Core version
   - It must be a semantic version. A value that is not one throws a `CoreError` rather than writing something the log file's own read contract would reject. See [log files](#log-files) for what a record carries.
 - **`cache`** decides whether Core keeps what it reads from a Project's files in memory between calls: parsed JSON files and the index that resolves Collection and Component slugs. It defaults to `true`, and everything kept is dropped whenever git changes a Project's working tree.
   - Set it to `false` when another application writes the same files while this Core runs. The Astro loaders do that for you during `astro dev`.
-- **`isReadOnly`** puts Core into read-only mode, meant for environments that only consume content, such as CI builds. It takes precedence over the `ELEK_IO_READ_ONLY` environment variable, which counts as true only when set to `true`.
+- **`isReadOnly`** puts Core into read-only mode, meant for environments that only consume content, such as CI builds. It takes precedence over the `ELEK_IO_READ_ONLY` environment variable, which takes `true` and `false`.
   - Every operation that would mutate a Project or its remote (create, update, delete, synchronize, setting a remote, releasing, upgrading) throws a `CoreError` of type `PreconditionFailed`.
+  - A value that is neither of the two throws a `CoreError`, so a typo says so instead of leaving Core writing where it was meant to only read.
 
 ### Environment variables
 
-Core reads its environment variables once at construction, never at import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
+Core reads an environment variable when it needs it, never at module import. All of them use the `ELEK_IO_` prefix with SCREAMING_SNAKE_CASE names. An empty or whitespace-only value counts as unset. When a constructor option covers the same setting, the option wins over the environment.
+
+The constructor reads every variable once, except `ELEK_IO_CHANNEL`, which Core reads each time it resolves the ref of a Project. An unusable value throws a `CoreError` of type `BadRequest` where Core reads it, and the constructor names every unusable value it read in one message.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `ELEK_IO_DATA_DIR` | The directory Core reads and writes data in | `~/elek.io` |
 | `ELEK_IO_LOG_LEVEL` | The lowest level Core logs | `info` |
-| `ELEK_IO_READ_ONLY` | Set to `true` to put Core into read-only mode | unset |
+| `ELEK_IO_READ_ONLY` | `true` puts Core into read-only mode, `false` leaves it off | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN` | Token git presents to a private remote | unset |
 | `ELEK_IO_REMOTE_ACCESS_TOKEN_USER` | The username presented alongside `ELEK_IO_REMOTE_ACCESS_TOKEN` | `x-access-token` |
-| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs | unset |
+| `ELEK_IO_CHANNEL` | The channel provisioning follows, overrides configured refs. While it names `release` or `preview`, a loader refuses a copy another application manages | unset |
 
 Core also reads `ELEK_IO_CLOUD_URL`, `ELEK_IO_CLOUD_TOKEN` and `ELEK_IO_CLOUD_GIT_URL`. They configure calls to elek.io Cloud:
 
@@ -90,7 +93,8 @@ Core also reads `ELEK_IO_CLOUD_URL`, `ELEK_IO_CLOUD_TOKEN` and `ELEK_IO_CLOUD_GI
 - It never becomes part of a command line, a remote URL, the repository config or git's environment, so it cannot leak into logs or caches.
 - Prompts and askpass programs are disabled, `SSH_ASKPASS` included. A missing token fails the operation with a `CoreError` of type `Unauthorized` instead of hanging it.
 - A token the remote refuses fails the operation with `Unauthorized` after one attempt, a Git LFS transfer included.
-- While the token is set, configured git credential helpers are bypassed, so the token is authoritative. Without a token, ambient credential helpers keep working as before.
+- While the token is set, configured git credential helpers are bypassed for a Project's remote, so the token is authoritative there. Without a token, ambient credential helpers keep working as before.
+- A theme's git address never gets it. That one read installs no helper of Core's, so your own helpers and SSH keys answer for it, see [reading an address with your own git access](./git-and-sync.md#reading-an-address-with-your-own-git-access).
 - It applies to HTTP(S) remotes only. SSH remotes authenticate through the ambient SSH setup like ssh-agent.
 
 On Windows, keep the data directory short. Windows resolves paths against a 260 character limit unless long paths are enabled, and Core needs about 137 characters below the data directory for its deepest file, so a data directory beyond roughly 120 characters runs out of room.
@@ -254,6 +258,7 @@ const asset = await core.assets.create({
   projectId: project.id,
   filePath: Path.resolve('./logo.png'),
   name: 'Logo',
+  slug: 'logo',
   description: 'The company logo',
 });
 ```
@@ -317,6 +322,16 @@ const collection = await core.collections.create({
 });
 ```
 
+Passing `isSingleEntry: true` to `create()` limits the Collection to one Entry, a Single Entry, which is where one-off content such as contact details belongs. Left out, the Collection holds a list, which is what every Collection created before this option did.
+
+- `core.entries.create()` throws `Conflict` naming the Entry the Single Entry already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
+- That count is a scan-then-write, the assumption uniqueness makes as well, see [`fields.md`](./fields.md#uniqueness). Two `create()` calls at once can both pass it, so a caller that writes in parallel serializes them itself.
+- A Single Entry can therefore end up holding two, and so can another writer. Core refuses a third, and an Astro site stops its build with `Conflict`, naming the Collection and the ids of its Entries.
+  - Two Project copies that each filled the same empty one meet in a sync, which refuses with `Conflict` before it pushes, see [synchronizing](./git-and-sync.md#synchronizing).
+  - A site reading through a Contract stops its build there too, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
+- `core.collections.update()` throws `Conflict` for any other value than the one the Collection was created with. It takes that value, so sending back a Collection you read changes nothing.
+- A Collection never turns into a Single Entry or back. Create the Collection you need and add its Entries there.
+
 Field-definition `id`s are caller-supplied (hence the `uuid()` calls) - Core does not generate them. Each `id` is the stable identity Core uses to match field definitions when you update the Collection later, so reuse the same `id` for a field rather than minting a new one. See [`schema-changes.md`](./schema-changes.md#the-golden-rule-field-definitions-are-matched-by-id).
 
 `entryTitleFieldDefinitionId` names the field definition whose Value titles an Entry of this Collection, which is why the `name` field's `id` is held in a variable above. It is required on `create` and on `update`, and only a one-line field type can carry it. See [Titling an Entry](./fields.md#titling-an-entry).
@@ -359,8 +374,8 @@ const one = await core.entries.read({
   id: entry.id,
 });
 
-// List returns { list, total }. Pass limit: 0 to return everything.
-const { list, total } = await core.entries.list({
+// List returns { list, total, unreadable }. Pass limit: 0 to return everything.
+const { list, total, unreadable } = await core.entries.list({
   projectId: project.id,
   collectionId: collection.id,
   limit: 0,
@@ -371,6 +386,11 @@ const count = await core.entries.count({
   collectionId: collection.id,
 });
 ```
+
+Every `list()` answers what it could not read in `unreadable`, beside the page, rather than failing the call. Each item is an `UnreadableObject`, the object's `id` with the `type`, `reason` and `message` of the `CoreError` reading it raised. `count()` counts those too.
+
+- The Assets, Collections, Components, Entries and Projects lists name the unreadable objects of the page they cut.
+- The Contracts and Destinations lists read every object before they sort and cut, so they name every unreadable one, whichever page is asked for.
 
 ### Reading from history
 
@@ -416,7 +436,7 @@ See [`error-handling.md`](./error-handling.md) for the full list of error types 
 `dispose()` stops the local API if running, closes the loopback listener git's credential helper reaches, and closes the logger, removing the process-level exception handlers.
 
 ```typescript
-const { stalledSteps } = await core.dispose();
+const { stalledSteps, loggerStall } = await core.dispose();
 ```
 
 Each step gets 5,000ms, so a step that never finishes, such as a log file a platform does not let go of, costs seconds rather than your whole shutdown. `dispose()` resolves either way.
@@ -425,8 +445,15 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 - `disposeStepNames` holds the words Core itself uses for each step, so what you show a person reads like Core's own log record.
 - A stalled step leaves a `warn` record naming it in the log file, except the logger, whose own stream has ended by the time Core knows.
 - A stalled step is given up on rather than undone. `api` and `relay` stop accepting, which releases their port, and then wait for the connections still open. `api` first waits for a start still in progress, so one given up on there closes its listener only once that start finishes.
-- A stalled `logger` means winston never confirmed its flush, so a record still in a transport's buffer never reaches the log file.
+- A stalled `logger` means winston did not confirm its flush within its 5,000ms, so the last records may not have reached the log file when `dispose()` resolved.
 - So read a step in `stalledSteps` as something to report rather than to retry.
+
+`loggerStall` says what that close never got through, because no record of Core's own can name it. It is `null` when the logger closed.
+
+- `waitingFor` names the parts whose own end never came, `file` for the log file, `console` for the console and `logger` for winston confirming both. `logClosePartNames` holds the words for them.
+- `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which names the log file's own path. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
+- Both are what the close reached at its deadline. A host that disposes again reads that same report back, rather than a part that ended or an error that was raised after it, because the close itself runs once.
+- `core.logger.close()` answers the same three as `{ isFinished, waitingFor, errors }`, for a host that closes the logger on its own.
 
 ## The local API
 
@@ -446,6 +473,28 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
 
 - `elek generate:client [outDir] [language] [format] [target]` - generate a JS/TS API client. `--watch` regenerates on content changes.
 - `elek generate:types [outDir] [language] [projects]` - generate TypeScript type definitions from Project content models. `--watch` supported. Both generators emit TypeScript by default. Passing `js` compiles it, which needs `tsdown` and `typescript` installed as dev dependencies of your project, see [compiling to JavaScript](./api-clients.md#compiling-to-javascript).
+- `elek export:contract --project <id> [outDir]` - write a theme's `elek.contract.json` from a Project's Collections and Components, into `outDir`, which defaults to the current directory.
+  - `--name` is kept from the Contract already in the directory when left out, so a rerun after the Project changed follows it without repeating it. The first run has no file to read it from and needs it.
+  - `--contract-version` is required on every run, because a Project never rewrites the copy of a version it keeps, so a changed Contract is a new version. It is not `--version`, which answers with the CLI's own version.
+  - See [`destinations.md`](./destinations.md#a-contract).
+- `elek import:contract [dir] --default-language <code>` - make a new Project from the `elek.contract.json` in `dir`, which defaults to the current directory, under the Contract's own Collection and Component ids, and print its id.
+  - `--name` defaults to the Contract's name and `--description` to its name and version.
+  - It commits, so it needs a User set with [`core.user.set()`](#setting-the-user-required-before-writing), which no `elek` command does.
+  - See [changing a theme's Contract](./destinations.md#changing-a-themes-contract).
+- `elek website:add --project <id> --name <website> --theme <address>` - add a website to a Project from its theme's git address, at the newest version tagged there, and print what the website cannot take yet.
+  - `--theme-version` pins a version instead. It is not `--version`, which answers with the CLI's own version.
+  - It commits, so it needs a User set with [`core.user.set()`](#setting-the-user-required-before-writing), which no `elek` command does, and a Project that is a working copy in the data directory rather than a provisioned copy. elek.io Desktop is both.
+  - It writes and commits in the Project of the data directory, on its `draft` branch, and refuses a Project off it, see [the branch model](./git-and-sync.md#the-branch-model). Synchronize the Project to take it to its remote.
+  - It exits non-zero while anything is unmapped or any Entry does not fit, naming each. The website stays, so you can map the rest.
+  - Core reads the address with your own git access, see [reading an address with your own git access](./git-and-sync.md#reading-an-address-with-your-own-git-access).
+- `elek website:update --project <id> --name <website>` - bring the theme's newest version to a website and switch to it. `<website>` is the name the website was given, or its ID. A website of the Project that Core cannot read refuses it with `PreconditionFailed`, reason `unreadable_objects`.
+  - `--theme-version` switches to that version instead of the newest tagged one. It is not `--version`, which answers with the CLI's own version.
+  - `--replace-waiting <version>` names the version that waits, which keeping another version replaces along with its Mapping. Another version is refused while one waits and this does not name it.
+  - A name two websites of the Project share refuses with `Conflict` naming both ids, so name the website by its id or rename one.
+  - It keeps the version beside the one in use first, so a run that cannot switch leaves it waiting with whatever is mapped for it.
+  - A run keeping that version again fills what the Project has gained under an id the version in use does not hold, so a field definition carrying the id the new version's Contract names covers what an earlier run left unmapped. Anything else the editor maps, in elek.io Desktop or through `core.destinations.update()`.
+  - It exits non-zero while anything the new version needs is unmapped or any Entry does not fit, naming each. The website keeps the version it uses, so the site goes on building.
+  - A website already on the version asked for is left alone. It writes and commits in the data directory and reads the theme's address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#following-a-themes-new-version).
 - `elek api:start [port]` - start the local REST API (default port `31310`).
 - `elek export [outDir] [projects] [template]` - export Projects to JSON (`nested` or `separate` template). `--watch` supported.
 - `elek provision --project <id> --url <url>` - provision a copy of a Project from its remote into the data directory, for example in CI. It runs read-only, so no User is required, and private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.
@@ -509,8 +558,11 @@ A Project aliased `website` with a `products` and a `blog-posts` Collection prod
 
 - Keys are always alias-prefixed, also when a single Project is declared, so adding a second Project later never renames the first one's collections.
 - Two Collections that would derive the same key fail the build naming both sides rather than one silently winning.
+- An Asset, Collection, Component, Entry or Destination of a declared Project that Core cannot read stops the build rather than building the site without it. What a loader lists stops it with `PreconditionFailed`, reason `unreadable_objects`, naming each by its id.
 
 Called like that, with no second argument, it derives **everything** and says so in a warning. That is the shape to start with, before you know what a Project holds. Replace it with a selection before you ship, see [Choosing what to derive](#choosing-what-to-derive).
+
+A Project that holds no Collection yet fails instead, because its Assets collection would copy nothing: there is no content to reference an Asset. Add the Collection the site reads to the Project first, in elek.io Desktop.
 
 Nothing discovers `elek.config.ts` automatically, the filename is a convention and the imports are what connect the three files. Put it wherever you like as long as both sides can import it.
 
@@ -528,7 +580,7 @@ entry.data.related.en; // Array<{ id: string; objectType: 'entry'; collectionId:
 
 A `reference` field is an array, empty rather than null when nothing is referenced. The field definition decides what it points at, so the type does too: an Asset reference carries an id, an Entry reference carries the id and the `collectionId` of the Collection the Entry lives in.
 
-That id is also the Astro store id, so following a reference is a `getEntry` away. An Asset resolves against the Project's Assets collection:
+That id is also the Astro store id, outside a Single Entry, so following a reference is a `getEntry` away. An Asset resolves against the Project's Assets collection:
 
 ```typescript
 const cover = await getEntry('websiteAssets', entry.data.cover.en[0].id);
@@ -541,6 +593,21 @@ const post = await getEntry('websitePosts', entry.data.related.en[0].id);
 ```
 
 An Entry carries no `body` and no rendered HTML, so Astro's `render()` and `<Content />` produce an empty page rather than an error. A `markdown` field arrives on `entry.data` as a tree, which [`markdown-content.md`](./markdown-content.md#rendering-markdown-content-in-astro) renders with `mdastRender`.
+
+### Reading a Single Entry
+
+A Collection limited to one Entry, a Single Entry, derives its Astro collection like every other one, under the alias plus its plural slug. Its one Entry is stored under the id `single`, so the site reads it as one item without knowing which Entry it is:
+
+```typescript
+import { getEntry } from 'astro:content';
+
+const contact = await getEntry('websiteContactDetails', 'single');
+const phone = contact?.data.phone.en ?? null;
+```
+
+`getEntry` answers `undefined` while the Single Entry holds no Entry yet, which is what it answers for a Project whose editor has not filled it in. The build runs either way, so the page decides what an empty one shows, as the `??` above does.
+
+A reference pointing into a Single Entry carries the referenced Entry's own id, which is no store id there, so read it with `single` too. Nothing outside the loaders changes: `core.entries.list()` answers a Single Entry with a list of one, as it does for every other Collection, and so do the local API and the generated client that read through it.
 
 ### Rendering a dynamic field
 
@@ -651,13 +718,87 @@ One rule covers both keys. **A key you leave out contributes nothing, and so doe
 - Name Collections by their plural slug or their id, the same two a loader's `collectionIdOrSlug` takes.
 - Under `assets`, `true` takes the default directories, and an object sets `imageDir` for image binaries and `publicDir` for every other file.
 
-Deriving less is worth doing. An unread Collection costs a file read and a schema validation per Entry on every sync, and an unread Assets collection copies every binary of its Project into the site each time.
+Deriving less is worth doing. An unread Collection costs a file read and a schema validation per Entry on every sync, and it decides what an Assets collection publishes: a build copies the Assets the Collections you name reference, and nothing else, see [Assets and astro:assets](#assets-and-astroassets).
 
-Three mistakes fail the build rather than passing quietly, because each would otherwise produce exactly what success produces:
+These mistakes fail the build rather than passing quietly, because each would otherwise produce exactly what success produces:
 
 - A name that matches no Collection of the Project it is listed under. The error names the alias and lists what that Project does have, so a typo is obvious.
 - A selection that derives nothing at all, including `elekCollections(config, {})`.
 - A derived Collection that can reference Assets, through a reference field or a markdown field with `assetReferences` enabled, while that Project's Assets are left out. Following such a reference is `getEntry('websiteAssets', ref.id)`, so without the collection it would break while a page renders, far from the config that caused it.
+- A Project named under `assets` while none of its Collections are named under `collections`. Its Assets collection would copy nothing at all, since nothing the site reads references an Asset.
+
+A site whose theme states a Contract takes its Collections from that instead, see [building on the site's own Contract](#building-on-the-sites-own-contract).
+
+### Building on the site's own Contract
+
+A theme states what it needs as a Contract, the `elek.contract.json` of its own repository, see [`destinations.md`](./destinations.md). Name the website that follows it and the site reads every Entry in the shape of that Contract, whatever the Project's own Collections and fields are called:
+
+```typescript
+// elek.config.ts
+import { defineElekConfig } from '@elek-io/core/astro';
+import contract from './elek.contract.json';
+
+export const config = defineElekConfig({
+  projects: {
+    website: {
+      id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+      destination: 'autohaus-ebersfelde.de',
+    },
+  },
+  contract,
+});
+```
+
+- `destination` is the website's own name, the one the editor gave it, or its id.
+- `contract` is this site's own `elek.contract.json`, imported rather than discovered, so the file the theme ships is the one the build reads.
+- The two go together. Either one alone fails the config where you wrote it.
+
+`elekCollections()` then derives one collection per Collection of the Contract, so a Project aliased `website` on a Contract with a `posts` Collection produces `websitePosts`, however that Project's own Collection is named. Under `collections` a Collection is named by the Contract's plural slug or its id, the same two as before.
+
+```typescript
+import { getCollection } from 'astro:content';
+
+const posts = await getCollection('websitePosts');
+posts[0]?.data.title.en; // the Contract's own field slug
+```
+
+Everything else reads as it does without a Contract. Values are keyed by the Project's languages, an Entry reference carries the `collectionId` of the Contract Collection it landed in, and a Single Entry of the Contract is read under `single`.
+
+- An optional field of the Contract the Mapping leaves out is empty, `null` in every language or an empty list, which is what a field the editor left empty holds too. A required one stops the build, and so does any field the Mapping fills from a field definition that is gone, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
+- A Value of the Project the Contract does not ask for is left out, so a site one Contract version behind builds what its own Contract names.
+- Mapping a Project's content onto a Contract is the editor's work in elek.io Desktop. The build reads that Mapping and never guesses.
+- The build takes the Entries the Mapping's conditions let through and reads each Value the way the Mapping fills it, be that one field, a fixed Value, several fields joined or matched options. An Entry the website does not take reaches no page, and one that is taken while pointing at it stops the build.
+
+### What a build on a Contract receives
+
+The build stops on everything the website cannot fill. The Mapping comes first, naming every Collection and every required field of the Contract the Project leaves unfilled in one error:
+
+```text
+Destination "autohaus-ebersfelde.de" of Project "website" does not fill the
+Contract "@acme/dealer-site" at version 1.1.0 while the website uses 1.0.0:
+- No Collection of the Project fills "pages"
+- No field of the Project fills the required field "author" of "posts"
+```
+
+The same error names a field the Mapping fills in a way that cannot work, an option of the Project's field that becomes none of the Contract's, and a Single Entry of the Contract filled from a Collection holding a list, see [what a Mapping can do](./destinations.md#what-a-mapping-can-do).
+
+Then every Entry a Collection of the Contract refuses, naming the Entry, the field and the language:
+
+```text
+Collection "posts" of the Contract "@acme/dealer-site" at version 1.0.0 is not
+filled by Project "website" through Destination "autohaus-ebersfelde.de":
+- Entry "0b1f...", field "title" in "en": Too big: expected string to have <=10 characters
+```
+
+Nothing of that collection is stored while it does not fit, so no page renders half a Collection. Astro loads its collections together and stops on the first one that fails, so the Entries of one Collection are named at a time.
+
+A Single Entry of the Contract filled from a Collection of the Project holding several Entries is named there too, with the ids of its Entries, because which of them the site would read is arbitrary.
+
+A pipeline of your own needs this site's repository and read access to the Project's content remote, and nothing else:
+
+- The Contract comes from this site's own file and its name from the Project's own copy, never from the theme's git address, so no build needs access to the theme.
+- The version in use is the Project's, and the build reads the Project against this site's own Contract whatever its version. A site behind or ahead of the version in use builds what its Contract names as long as the Mapping fills every Collection and required field of it, and otherwise stops naming what the Project does not fill yet.
+- No elek.io Cloud takes part. [`provisioning.md`](./provisioning.md) covers fetching the Project itself, and [`elek()`](#provisioning-in-ci-with-elek) does it in the build.
 
 ### Declaring collections explicitly
 
@@ -666,7 +807,11 @@ Three mistakes fail the build rather than passing quietly, because each would ot
 ```typescript
 // src/content.config.ts
 import { defineCollection } from 'astro:content';
-import { elekCollections, elekEntriesLoader } from '@elek-io/core/astro';
+import {
+  elekAssetsLoader,
+  elekCollections,
+  elekEntriesLoader,
+} from '@elek-io/core/astro';
 import { config } from '../elek.config';
 
 export const collections = {
@@ -678,14 +823,23 @@ export const collections = {
       collectionIdOrSlug: 'blog-posts',
     }),
   }),
+  websiteAssets: defineCollection({
+    loader: elekAssetsLoader({
+      config,
+      project: 'website',
+      collections: ['pages', 'blog-posts'],
+    }),
+  }),
 };
 ```
+
+An Assets loader takes every Collection the site reads, because those decide which Assets it copies, see [which Assets a build takes](#which-assets-a-build-takes). Name them the same way as under `collections`, by plural slug or id, and name all of them: one you leave out publishes nothing, and an empty list fails where you declared the loader.
 
 The `project` of a loader and the aliases in `elekCollections()`'s options accept only the aliases the config declares, so a typo is a TypeScript error rather than a failing build.
 
 ### Routing by slug
 
-Entries are keyed by their UUID in Astro's store, which is what `getEntry()` and every reference between Entries uses. For public URLs you usually want a [`slug` field](./fields.md) instead, and `elekSlugPaths()` turns a collection into the paths `getStaticPaths` expects:
+Entries are keyed by their UUID in Astro's store, outside a Single Entry, which is what `getEntry()` and every reference between Entries uses. A Single Entry uses `single`, see [reading a Single Entry](#reading-a-single-entry). For public URLs you usually want a [`slug` field](./fields.md) instead, and `elekSlugPaths()` turns a collection into the paths `getStaticPaths` expects:
 
 ```astro
 ---
@@ -727,7 +881,29 @@ const assets = await getCollection('websiteAssets');
 )}
 ```
 
-Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart.
+Every other Asset, a PDF or a ZIP for example, is served as it is and carries its URL on `data.href` instead. Each Asset has exactly one of the two, the other is `null`, so the check above is also how you tell them apart. `getCollection('websiteAssets')` answers the Assets the content this site reads references, which is what the build copies.
+
+#### Which Assets a build takes
+
+**A build copies the Assets the content it reads references, and no others.** A reference counts wherever it sits:
+
+- A reference field of an Entry.
+- A field of a Component item inside a `dynamic` field.
+- An `assetReference` node of a markdown field.
+
+On a site [built on its own Contract](#building-on-the-sites-own-contract) the Entries are the ones the website takes and the Values are the ones its Mapping fills. So an Asset only an Entry the website leaves out points at stays out as well.
+
+So a build copies no Asset an editor keeps in the Project for another reason, and `getEntry('websiteAssets', id)` answers `undefined` for it. On a checkout that no earlier version of Core built, such an Asset never reaches the site. A theme that wants every Asset of a Project, a gallery for example, reads a Collection that references them.
+
+- The Collections a build reads are the ones under `collections`, so one left out publishes nothing. A loader you declare yourself takes them as `collections`, see [declaring collections explicitly](#declaring-collections-explicitly).
+- An Asset whose last reference an editor removed leaves the site with the next build, also on a checkout an earlier build already wrote into, as long as that build kept the record. A build removes only files a build of that Project wrote, which it keeps a record of in `src/elek/<alias>/copied-assets.json`. Delete that file together with both directories to start over.
+- A checkout built before that record existed holds none, so the first build in it removes nothing an earlier one copied and keeps serving those files. It says so in a warning naming both directories. Delete the files an earlier build copied there once, then build again, and a file of your own in a directory you point at is none of them.
+- A reference to an Asset the Project does not hold stops the build with `Conflict`, naming every Entry and field slug that holds one. A field of a Component item is named by its slug in the Component, and the build names each Entry and slug once per Asset, so the same field in two Component items of one Entry is named once.
+- **Every file below the public directory can be downloaded and indexed by a search engine**, whether a page links it or not. So a build lists each file it made public by its address on the site, as `[elek-assets]` lines of the build output. An image is not among them: it reaches the output only where a page imports it.
+
+#### Where the binaries are saved
+
+Each file is saved as `<slug>.<extension>`, so an Asset's slug is what the URL of a served file carries, and a changed slug moves that URL at the next build.
 
 The two kinds are saved in different places, because that is what makes each work. Images go to `src/elek/<alias>/images`, below `src/` where Astro can process them. Everything else goes to `public/elek/<alias>/assets`, because only the public directory is served. Override either per Project:
 
@@ -740,7 +916,15 @@ await elekCollections(config, {
 });
 ```
 
-`shop` is not named under `assets` there, so its Assets are not derived at all, see [Choosing what to derive](#choosing-what-to-derive). Relative paths resolve against the Astro project root. `imageDir` has to stay inside the project and `publicDir` inside Astro's own `publicDir`, otherwise the Asset cannot be processed or served, and the build says so.
+`shop` is not named under `assets` there, so its Assets are not derived at all, see [Choosing what to derive](#choosing-what-to-derive). Relative paths resolve against the Astro project root.
+
+A directory Astro cannot use fails the build with `BadRequest` before anything is copied, naming each setting:
+
+- `imageDir` has to stay inside the Astro project, which is what lets Astro process an image at all.
+- `imageDir` has to stay outside Astro's own `publicDir`, which is published as it is, so an image there would be public unprocessed beside its processed copy.
+- `publicDir` has to stay inside Astro's own `publicDir`, which is what serves a file.
+
+So a site that renames Astro's own `publicDir` names a `publicDir` inside it. Where Astro's own `publicDir` lies outside the Astro project, a build warns and keeps publishing what an earlier build copied there, because nothing tells those files from the site's own.
 
 These binaries are derived from the Project, so they do not belong in your site's repository:
 
@@ -768,8 +952,8 @@ All loaders share one Core instance, and the loaders themselves take no options 
 - **Every warning Core raises goes with them**, and that list is open too.
   - A build that uses `elek()` reaches one for every `project.json` provisioning reads before it has validated it, which is how it migrates a Project an older Core wrote.
   - A build also reaches the one `elekCollections()` raises when it is called without a selection.
-- Three more of those warnings are about content Core dropped rather than read: an Entry Core could not read, which is why a loader can report more Entries than it stored, a Collection skipped while the slug index is rebuilt, and a file or folder skipped because its name does not parse.
-  - The last two name what they skipped. The first carries only what the read failed with, which names the file when the JSON is broken and names the failing field alone when the file parses but does not validate.
+- Three more of those warnings are about content Core did not read: the objects a list could not read, before the loader stops the build on them, a Collection skipped while the slug index is rebuilt, and a file or folder skipped because its name does not parse.
+  - The last two name what they skipped. The first names ids and error types only, and the error that stops the build carries what each read failed with on its `cause`.
 - The level governs Core's [log files](#log-files) too, so at `error` the log file holds nothing about the build but what failed.
 - The `[elek]`, `[elek-assets]` and `[elek-entries]` lines stay, because the integration and the loaders report through Astro's logger. That covers what each one provisioned, read and wrote, the line [every loader logs about the content state it read](#provisioning-in-ci-with-elek), and their own warnings.
 - [`astro build --silent`](https://docs.astro.build/en/reference/cli-reference/#--silent) silences those lines, and everything else Astro's own logger writes with them. It does not reach Core's logger, so a build that prints nothing needs `ELEK_IO_LOG_LEVEL=error` as well.
@@ -779,9 +963,11 @@ See [Environment variables](#environment-variables) for the full list, and note 
 
 ### Local development
 
-While `astro dev` runs, the loaders watch the Projects they read. Editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
+While `astro dev` runs, the loaders watch the Projects they read. Where they read the copy the Desktop app keeps, editing an Entry or an Asset in the Desktop app updates the open page a moment later, without restarting the dev server.
 
-Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes and Assets reload on their own. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
+- They read that copy while `ELEK_IO_CHANNEL` is unset or names `draft`. A Project declared with a `remoteUrl` also needs `ref: 'draft'` while that variable is unset, see [Provisioning in CI with elek()](#provisioning-in-ci-with-elek).
+
+Each loader watches only what it reads, so a Collection reloads when one of its own Entries changes. An Assets collection follows the Project's Assets and the Entries of the Collections it was named, so an Asset comes in as soon as an Entry the site reads references it. The Project's git history is not watched, so committing in the Desktop app does not trigger a reload by itself.
 
 **Content edits are live, model edits need a restart.** Astro builds a collection's schema and its TypeScript types once, when it loads the content config, and offers no way to rebuild them while the server runs. So changing the content model means restarting `astro dev`:
 
@@ -789,6 +975,7 @@ Each loader watches only what it reads, so a Collection reloads when one of its 
 - Adding, removing or editing a **Component**, or the fields of one
 - Changing a Project's **supported languages**, which every translatable Value is keyed by
 - Renaming a **Collection's plural slug**, which Astro names the collection after
+- Changing the **Mapping** of a website the site reads through, or the **Collection of the Project** that fills one of its Contract's, both of which decide which Value arrives under which field of the Contract
 - Adding or removing a **Collection or Project**, which changes the set of collections `elekCollections()` returns
 
 The loaders notice all but the last and stop rather than pretend. Instead of reloading Entries against a schema that no longer describes them, which would silently drop a new field or fail on a removed one, the build log says what happened:
@@ -799,6 +986,8 @@ Astro builds a collection's schema and types once, when it loads the content con
 so restart the dev server to pick them up. Entries are not reloaded until then.
 ```
 
+A site reading through a Contract is named by it, `Collection "posts" of the Contract "@acme/dealer-site" of Project "website"`, because that Collection is the one its own code reads and the Project holds none of that name.
+
 Content editing carries on as normal after the restart. Adding or removing a whole Collection is not detected, because the set of collections is decided before any loader runs.
 
 ### Provisioning in CI with elek()
@@ -807,8 +996,13 @@ The loaders read from the local data directory, which is empty on a CI runner. T
 
 Each declaration takes an optional `ref`, a channel (`release`, `preview` or `draft`, default `release`) or an exact Release version. The `ELEK_IO_CHANNEL` environment variable overrides it and accepts channels only. Private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.
 
+A `ref` beside no `remoteUrl` fails the config where you declared it, naming the alias. Only `elek()` reads the ref, and it provisions from the remote, so such a Project would be read from the data directory whatever its ref says.
+
 - The integration runs on its own short-lived read-only Core, so no User is required and nothing is mutated.
-- A locally existing Project managed by the Desktop app is left untouched, so `astro dev` keeps reading the live working copy while CI builds Released content.
+- A locally existing Project managed by the Desktop app is read as it is for the drafts, so `astro dev` keeps reading the live working copy with `ELEK_IO_CHANNEL=draft` or `ref: 'draft'`, while CI builds Released content.
+- Asking that copy for anything but `draft`, the default `release` included, fails the build instead, naming the ways out, and so does `ELEK_IO_CHANNEL` naming `release` or `preview` while a loader reads such a copy.
+- A remote the integration cannot reach fails the build as well, rather than building the copy a run before left in the data directory. What builds without the network is an exact Release version the copy already holds, or `draft` of a copy another application manages, which is never fetched.
+- The drafts of a provisioned copy are fetched on every run, so they have no offline way at all.
 - Without the integration, a missing Project fails the build with an error pointing here. The underlying behavior is documented in [`git-and-sync.md`](./git-and-sync.md#provisioning-a-copy-for-builds).
 
 `elek()` provisions every declared Project that has a `remoteUrl`. A Project that only ever comes from the local data directory, for example one the Desktop app manages, is declared without one. The integration skips it, says so in the build log and leaves it to the loaders.
@@ -836,4 +1030,5 @@ For rendering `markdown` field Values (including the required `html`, `assetRefe
 - [`api-clients.md`](./api-clients.md) - generating typed clients and TypeScript types
 - [`export.md`](./export.md) - exporting Projects to JSON
 - [`error-handling.md`](./error-handling.md) - `CoreError` and error patterns
+- [`destinations.md`](./destinations.md) - Contracts, websites and what a Destination can take
 - [`markdown-content.md`](./markdown-content.md) - rendering rich `markdown` Values

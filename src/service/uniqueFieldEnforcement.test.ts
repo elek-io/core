@@ -7,7 +7,7 @@ import core, {
   type Project,
   type Value,
 } from '../test/setup.js';
-import { createProject } from '../test/util.js';
+import { collectionUpdateProps, createProject } from '../test/util.js';
 
 /**
  * Builds a Collection with an optional unique `sku` text field and an optional
@@ -143,13 +143,13 @@ describe('Unique field enforcement', function () {
     const conflicts = (error as CoreError).cause as Array<{
       fieldSlug: string;
       language: string;
-      conflictingEntryId: string;
+      conflictingEntryIds: string[];
     }>;
     expect(conflicts).toEqual([
       expect.objectContaining({
         fieldSlug: 'sku',
         language: 'en',
-        conflictingEntryId: first.id,
+        conflictingEntryIds: [first.id],
       }),
     ]);
   });
@@ -464,54 +464,66 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).rejects.toThrow(CoreError);
   });
 
-  it('surfaces the colliding value, language and conflicting Entry on the unique_collision issue', async function () {
+  it('flags every holder of a clashing value, naming all the others and keeping none', async function () {
     const codeId = uuid();
     const collection = await createCodeCollection(project.id, {
       unique: false,
       fieldId: codeId,
     });
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: collection.id,
-      values: codeValues('X'),
-    });
-    await core.entries.create({
-      projectId: project.id,
-      collectionId: collection.id,
-      values: codeValues('X'),
-    });
+    const holders: string[] = [];
+    for (let index = 0; index < 3; index++) {
+      holders.push(
+        (
+          await core.entries.create({
+            projectId: project.id,
+            collectionId: collection.id,
+            values: codeValues('X'),
+          })
+        ).id
+      );
+    }
 
-    // The thrown Conflict carries the uniqueness detail an editor needs to
-    // render the clash. Which holder is kept vs flagged is on-disk-order
-    // dependent, so assert both ids are present rather than pinning each.
-    await expect(
-      core.collections.update({
-        ...collection,
-        projectId: project.id,
+    const error = await core.collections
+      .update({
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
-    ).rejects.toMatchObject({
-      type: 'Conflict',
-      /* eslint-disable @typescript-eslint/no-unsafe-assignment -- vitest matchers are typed as any */
-      cause: expect.arrayContaining([
-        expect.objectContaining({
-          issue: 'unique_collision',
-          fieldSlug: 'code',
-          value: 'X',
-          language: 'en',
-          entryId: expect.any(String),
-          conflictingEntryId: expect.any(String),
-        }),
-      ]),
-      /* eslint-enable @typescript-eslint/no-unsafe-assignment */
-    });
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+    expect(error).toMatchObject({ type: 'Conflict' });
+    const issues = (error as CoreError).cause as Array<{
+      issue: string;
+      entryId: string;
+      value: string;
+      language: string;
+      conflictingEntryIds: string[];
+    }>;
+    const collisions = issues
+      .filter((issue) => issue.issue === 'unique_collision')
+      .map(({ entryId, value, language, conflictingEntryIds }) => ({
+        entryId,
+        value,
+        language,
+        conflictingEntryIds: conflictingEntryIds.toSorted(),
+      }))
+      .toSorted((a, b) => a.entryId.localeCompare(b.entryId));
+    expect(collisions).toEqual(
+      holders.toSorted().map((entryId) => ({
+        entryId,
+        value: 'X',
+        language: 'en',
+        conflictingEntryIds: holders.filter((id) => id !== entryId).toSorted(),
+      }))
+    );
   });
 
   it('allows the flip when there are no collisions, and enforces afterwards', async function () {
@@ -533,8 +545,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
       })
     ).resolves.toBeDefined();
@@ -568,8 +579,7 @@ describe('Making a field unique via Collection update', function () {
 
     await expect(
       core.collections.update({
-        ...collection,
-        projectId: project.id,
+        ...collectionUpdateProps(project.id, collection),
         fieldDefinitions: [codeFieldDef(codeId, true)],
         resolutions: {
           [second.id]: {

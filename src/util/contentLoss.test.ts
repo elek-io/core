@@ -79,7 +79,7 @@ function issueAt(fieldDefinitionId: string, issue: EntryIssueType): EntryIssue {
       issue,
       value: 'Hello',
       language: 'en',
-      conflictingEntryId: uuid(),
+      conflictingEntryIds: [uuid()],
       transformedValues: {},
     };
   }

@@ -31,6 +31,13 @@ const collectionFileShapeSchema = baseFileSchema.extend({
   }),
   description: partialTranslatableStringSchema,
   icon: supportedIconSchema,
+  /**
+   * Whether the Collection is limited to one Entry, a Single Entry, which is
+   * what one-off content such as contact details is kept in.
+   *
+   * Set when the Collection is created and never changed afterwards.
+   */
+  isSingleEntry: z.boolean(),
   fieldDefinitions: z
     .array(fieldDefinitionOrGroupSchema)
     .superRefine(fieldDefinitionSlugUniquenessSuperRefinement)
@@ -50,7 +57,7 @@ export type CollectionFile = z.infer<typeof collectionFileSchema>;
 export const collectionSchema = collectionFileSchema.openapi('Collection');
 export type Collection = z.infer<typeof collectionSchema>;
 
-export const collectionHistorySchema = z.object({
+export const collectionHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
 });
@@ -71,18 +78,24 @@ export const createCollectionSchema = collectionFileShapeSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
+    /**
+     * Limits the Collection to one Entry. Left out, it holds a list, which
+     * is what every Collection was before Single Entries existed.
+     */
+    isSingleEntry: z.boolean().optional(),
   })
-  .superRefine(entryTitleFieldDefinitionSuperRefinement);
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type CreateCollectionProps = z.infer<typeof createCollectionSchema>;
 
-export const readCollectionSchema = z.object({
+export const readCollectionSchema = z.strictObject({
   id: uuidSchema.readonly(),
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
 });
 export type ReadCollectionProps = z.infer<typeof readCollectionSchema>;
 
-export const readBySlugCollectionSchema = z.object({
+export const readBySlugCollectionSchema = z.strictObject({
   slug: slugSchema,
   projectId: uuidSchema.readonly(),
   commitHash: z.string().optional().readonly(),
@@ -103,18 +116,25 @@ export const updateCollectionSchema = collectionFileShapeSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
+    /**
+     * Whether the Collection is a Single Entry, which `update` can only
+     * repeat. Another value than the one it was created with throws
+     * `Conflict`, and leaving it out keeps what the Collection holds.
+     */
+    isSingleEntry: z.boolean().optional(),
     resolutions: z
       .record(uuidSchema, z.record(slugSchema, valueSchema))
       .optional(),
     acceptedContentLoss: z.array(uuidSchema).optional(),
   })
-  .superRefine(entryTitleFieldDefinitionSuperRefinement);
+  .superRefine(entryTitleFieldDefinitionSuperRefinement)
+  .strict();
 export type UpdateCollectionProps = z.infer<typeof updateCollectionSchema>;
 
 export const deleteCollectionSchema = readCollectionSchema.extend({});
 export type DeleteCollectionProps = z.infer<typeof deleteCollectionSchema>;
 
-export const countCollectionsSchema = z.object({
+export const countCollectionsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountCollectionsProps = z.infer<typeof countCollectionsSchema>;
@@ -124,7 +144,7 @@ export const migrateCollectionSchema = z.looseObject(
 );
 export type MigrateCollectionProps = z.infer<typeof migrateCollectionSchema>;
 
-export const resolveCollectionIdSchema = z.object({
+export const resolveCollectionIdSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   idOrSlug: z.string(),
 });
