@@ -16,6 +16,7 @@ import { uuid } from '../util/shared.js';
  * place a successful call is seen.
  */
 
+const listRoute = 'GET /management/v1/plans';
 const changeRoute = 'POST /api/auth/subscription/upgrade';
 const billingPageRoute = 'POST /api/auth/subscription/billing-portal';
 const keepRoute = 'POST /api/auth/subscription/restore';
@@ -27,6 +28,34 @@ const billingUrl = 'https://billing.example.test/p/session/live_a1';
 const invoiceUrl = 'https://invoice.example.test/i/acct_1/test_a1';
 
 const change = { organizationId, plan: 'business' } as const;
+
+/** A plan as elek.io Cloud answers one, before any change a test makes */
+function offer(overrides: Record<string, unknown> = {}) {
+  return {
+    plan: 'pro',
+    projects: { limit: 1 },
+    prices: {
+      month: { amount: 2000, currency: 'eur' },
+      year: { amount: 20000, currency: 'eur' },
+    },
+    ...overrides,
+  };
+}
+
+const business = offer({
+  plan: 'business',
+  projects: { limit: 5 },
+  prices: {
+    month: { amount: 10000, currency: 'eur' },
+    year: { amount: 100000, currency: 'eur' },
+  },
+});
+
+async function signedInForList(respond: Respond) {
+  const cloud = await startFakeCloud({ [listRoute]: respond });
+  const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
+  return { cloud, core };
+}
 
 async function signedIn(respond: Respond) {
   const cloud = await startFakeCloud({ [changeRoute]: respond });
@@ -45,6 +74,121 @@ async function signedInForKeep(respond: Respond) {
   const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
   return { cloud, core };
 }
+
+describe('listing the plans elek.io Cloud sells', function () {
+  it('answers each plan with its room and both prices, carrying the session', async function () {
+    const { cloud, core } = await signedInForList(() =>
+      Response.json({ plans: [offer(), business] })
+    );
+
+    expect(await core.cloud.plans.list()).toEqual([offer(), business]);
+    expect(cloud.received[0]?.headers['authorization']).toBe(`Bearer ${token}`);
+  });
+
+  it('answers an empty list for a deployment that does not bill', async function () {
+    const { core } = await signedInForList(() => Response.json({ plans: [] }));
+
+    expect(await core.cloud.plans.list()).toEqual([]);
+  });
+
+  it('leaves out a plan Core does not know, rather than failing the list', async function () {
+    const { core } = await signedInForList(() =>
+      Response.json({ plans: [offer({ plan: 'galactic' }), business] })
+    );
+
+    expect(await core.cloud.plans.list()).toEqual([business]);
+  });
+
+  it.each([
+    ['a plan that is not a string', { plan: 7 }],
+    [
+      'an amount that is no whole number',
+      {
+        prices: {
+          month: { amount: 20.5, currency: 'eur' },
+          year: { amount: 20000, currency: 'eur' },
+        },
+      },
+    ],
+    [
+      'a price with no currency',
+      {
+        prices: {
+          month: { amount: 2000 },
+          year: { amount: 20000, currency: 'eur' },
+        },
+      },
+    ],
+    ['no limit at all', { projects: {} }],
+  ])(
+    'throws Internal for %s, which is an answer Core cannot read',
+    async function (_what, broken) {
+      const { core } = await signedInForList(() =>
+        Response.json({ plans: [offer(broken)] })
+      );
+
+      const error = await caughtCoreError(core.cloud.plans.list());
+
+      expect(error.type).toBe('Internal');
+      expect(error.message).toContain('the plan list');
+    }
+  );
+
+  it('throws Internal where elek.io Cloud answers no list at all', async function () {
+    const { core } = await signedInForList(() => Response.json({}));
+
+    expect((await caughtCoreError(core.cloud.plans.list())).type).toBe(
+      'Internal'
+    );
+  });
+
+  it('throws Unauthorized without a session, sending nothing', async function () {
+    const cloud = await startFakeCloud({
+      [listRoute]: () => Response.json({ plans: [] }),
+    });
+    const { core } = createTmpCore({ cloud: { url: cloud.url } });
+
+    const error = await caughtCoreError(core.cloud.plans.list());
+
+    expect(error.type).toBe('Unauthorized');
+    expect(cloud.received).toHaveLength(0);
+  });
+
+  it('says when to try again after a 429', async function () {
+    const { core } = await signedInForList(() =>
+      refused(429, 'rate_limited', { headers: { 'Retry-After': '30' } })
+    );
+    const before = Date.now();
+
+    const error = await caughtCoreError(core.cloud.plans.list());
+
+    expect(error.type).toBe('RateLimited');
+    expect(error.retryAt).toBeGreaterThanOrEqual(before + 30_000);
+  });
+
+  it('throws Internal where a price cannot be shown truly', async function () {
+    // elek.io Cloud answers 502 rather than leaving the plan out, so a host
+    // never offers a price nobody can pay, see ../../contributing/cloud.md
+    const { core } = await signedInForList(() =>
+      refused(502, 'price_not_sellable')
+    );
+
+    const error = await caughtCoreError(core.cloud.plans.list());
+
+    expect(error.type).toBe('Internal');
+    expect(error.message).not.toContain('price_not_sellable');
+  });
+
+  it('throws PreconditionFailed when elek.io Cloud cannot be reached', async function () {
+    const cloud = await startFakeCloud({});
+    const { core } = createTmpCore({ cloud: { url: cloud.url, token } });
+    await cloud.close();
+
+    expect((await caughtCoreError(core.cloud.plans.list())).type).toBe(
+      'PreconditionFailed'
+    );
+  });
+});
 
 describe('changing a plan', function () {
   it.each(['pro', 'business'] as const)(

@@ -14,6 +14,56 @@ export const cloudPlanSchema = z.enum([
 ]);
 export type CloudPlan = z.infer<typeof cloudPlanSchema>;
 
+/**
+ * What a plan costs for one period on elek.io Cloud, before VAT
+ *
+ * `amount` is in the smallest unit of `currency`, so 2000 with `eur` is
+ * 20.00 EUR. `currency` is lower case, as elek.io Cloud answers it
+ */
+export const cloudPlanPriceSchema = z.object({
+  amount: z.number().int().min(0),
+  currency: z.string().min(1),
+});
+export type CloudPlanPrice = z.infer<typeof cloudPlanPriceSchema>;
+
+/**
+ * A plan elek.io Cloud sells now, with how many Projects it holds and what it
+ * costs by the month and by the year
+ *
+ * What a plan holds beside Projects, such as Asset storage and support, is
+ * the host's own copy, because elek.io Cloud answers neither
+ *
+ * @see ../../contributing/cloud-projects.md
+ */
+export const cloudPlanOfferSchema = z.object({
+  plan: cloudPlanSchema,
+  projects: z.object({ limit: z.number().int().min(0) }),
+  prices: z.object({
+    month: cloudPlanPriceSchema,
+    year: cloudPlanPriceSchema,
+  }),
+});
+export type CloudPlanOffer = z.infer<typeof cloudPlanOfferSchema>;
+
+/**
+ * What `GET /management/v1/plans` answers. A plan Core does not know is left
+ * out, rather than failing the list for every host released before elek.io
+ * Cloud added it, as the organization list does
+ *
+ * @see ../../contributing/cloud-projects.md
+ */
+export const cloudPlanListResponseSchema = z.object({
+  plans: z
+    .array(cloudPlanOfferSchema.extend({ plan: z.string() }))
+    .transform(function (plans) {
+      return plans.flatMap(function (offer) {
+        const known = cloudPlanSchema.safeParse(offer.plan);
+        return known.success ? [{ ...offer, plan: known.data }] : [];
+      });
+    }),
+});
+export type CloudPlanListResponse = z.infer<typeof cloudPlanListResponseSchema>;
+
 export const changeCloudPlanSchema = z.strictObject({
   organizationId: uuidSchema,
   plan: cloudPlanSchema,

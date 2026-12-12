@@ -2,6 +2,7 @@ import {
   billingPageCloudPlanSchema,
   changeCloudPlanResponseSchema,
   changeCloudPlanSchema,
+  cloudPlanListResponseSchema,
   cloudPlanPageSchema,
   keepCloudPlanSchema,
   serviceTypeSchema,
@@ -9,6 +10,7 @@ import {
   type BillingPageCloudPlanProps,
   type ChangeCloudPlanProps,
   type ChangeCloudPlanResult,
+  type CloudPlanOffer,
   type CloudPlanPage,
   type ElekIoCoreOptions,
   type KeepCloudPlanProps,
@@ -28,6 +30,7 @@ import type { LogService } from './LogService.js';
 export class PlanService extends AbstractService {
   /** Appended to the configured Cloud URL, which never ends in a slash */
   private static readonly paths = {
+    list: '/management/v1/plans',
     change: '/api/auth/subscription/upgrade',
     billingPage: '/api/auth/subscription/billing-portal',
     keep: '/api/auth/subscription/restore',
@@ -44,6 +47,35 @@ export class PlanService extends AbstractService {
     super(serviceTypeSchema.enum.Plan, options, pathTo, logService);
 
     this.cloudClient = cloudClient;
+  }
+
+  /**
+   * Every plan elek.io Cloud sells now, with how many Projects each one holds
+   * and what it costs by the month and by the year, before VAT. A plan this
+   * version of Core does not know is left out, and a deployment of elek.io
+   * Cloud that does not bill answers an empty list.
+   *
+   * Any role may call it, and it throws as `change()` does apart from the
+   * role refusals, which it has none of.
+   *
+   * @see ../../contributing/cloud-projects.md
+   */
+  public async list(): Promise<CloudPlanOffer[]> {
+    return this.guarded('list', async () => {
+      const subject = 'the plan list';
+      const response = await this.cloudClient.request({
+        method: 'GET',
+        path: PlanService.paths.list,
+        subject,
+        isSessionRequired: true,
+      });
+      const answer = await this.cloudClient.parse(
+        response,
+        cloudPlanListResponseSchema,
+        subject
+      );
+      return answer.plans;
+    });
   }
 
   /**
