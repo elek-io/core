@@ -107,10 +107,13 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   readGitTagSchema: {},
 
   createCloudOrganizationSchema: {},
+  isSlugAvailableCloudOrganizationSchema: {},
   readCloudProjectSchema: {},
   createCloudProjectSchema: {},
   updateCloudProjectSchema: {},
   deleteCloudProjectSchema: {},
+  billingPageCloudPlanSchema: {},
+  changeCloudPlanSchema: {},
   keepCloudPlanSchema: {},
 
   createReportSchema: { type: 'bug' },
@@ -150,7 +153,11 @@ const notPropsOfACall: Record<string, string> = {
   signUpResultSchema: 'what Core answers a sign up with',
 };
 
-/** The names this file judges, which is every schema named after a call */
+/**
+ * The names this file looks for, so a schema named after a call is never left
+ * unjudged. A call the pattern does not reach, such as `plans.change()`, is
+ * judged by its name above instead
+ */
 const namedAfterACall =
   /^(check|count|create|delete|keep|list|migrate|prepare|provision|read|resolve|save|search|set|sign|switch|synchronize|update|upgrade)[A-Z][A-Za-z]*Schema$/;
 
