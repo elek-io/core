@@ -218,7 +218,7 @@ describe('published documentation', function () {
  */
 const licenseFile = 'LICENSE';
 
-/** The SPDX id of that license, which is the only form npm resolves. */
+/** The SPDX id of that license, which is what npm shows beside it. */
 const licenseId = 'FSL-1.1-MIT';
 
 /** What `package.json` answers, reduced to the field npm reads. */

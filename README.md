@@ -256,6 +256,6 @@ What that allows you to build for a client:
 - **Core running for a client**, as part of the professional services you provide to them, while that client follows the license too.
 - **Core inside your own company**, and for non-commercial education and research.
 
-What it does not allow is a Competing Use: making Core available to others in a commercial product or service that substitutes for Core or for another product or service elek.io offers with it, or that offers the same or substantially similar functionality. A hosted CMS built on Core is the example to think of, and the license itself is what decides.
+What it does not allow is a Competing Use: making Core available to others in a commercial product or service that substitutes for Core, or for another product elek.io offered with it on the day that release came out, or that offers the same or substantially similar functionality. A hosted CMS built on Core is the example to think of, and the license itself is what decides.
 
 The license covers elek.io Core. elek.io Desktop and elek.io Cloud get their own licenses with their releases.
