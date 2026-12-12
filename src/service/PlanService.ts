@@ -51,7 +51,7 @@ export class PlanService extends AbstractService {
 
   /**
    * Every plan elek.io Cloud sells now, with how many Projects each one holds
-   * and what it costs by the month and by the year, before VAT. A plan this
+   * and what it costs by the month and by the year, before tax. A plan this
    * version of Core does not know is left out, and a deployment of elek.io
    * Cloud that does not bill answers an empty list.
    *

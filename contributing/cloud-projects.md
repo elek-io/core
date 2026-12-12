@@ -94,7 +94,7 @@ It is a field on every `CoreError` rather than a subclass, so `error.type === 'R
 - `successUrl` and `cancelUrl` are gone from the props. elek.io Cloud sends a payer back to a page of its own whatever the caller asks for, so a prop it replaces would only mislead whoever passed it.
 - A plan change answers the plan and the period elek.io Cloud named, not the ones that were asked for, so a host shows what was booked rather than what it hoped for.
 - A name read back, a Project's or an organization's, is any string. The caps hold what Core sends, and a read never fails over a name.
-- A plan's prices are elek.io Cloud's, read on every `plans.list()` rather than kept here, so a price elek.io Cloud changes needs no new Core. `amount` is in the smallest unit of `currency`, as elek.io Cloud answers it, and it is the amount before VAT.
+- A plan's prices are elek.io Cloud's, read on every `plans.list()` rather than kept here, so a price elek.io Cloud changes needs no new Core. `amount` is in the smallest unit of `currency`, as elek.io Cloud answers it, and it is the amount before tax.
 
 ### No plan, or a plan or role Core does not know
 

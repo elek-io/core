@@ -120,6 +120,11 @@ describe('listing the plans elek.io Cloud sells', function () {
       },
     ],
     ['no limit at all', { projects: {} }],
+    ['no Projects at all', { projects: undefined }],
+    [
+      'only one of the two prices',
+      { prices: { year: { amount: 20000, currency: 'eur' } } },
+    ],
   ])(
     'throws Internal for %s, which is an answer Core cannot read',
     async function (_what, broken) {

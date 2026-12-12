@@ -15,7 +15,7 @@ export const cloudPlanSchema = z.enum([
 export type CloudPlan = z.infer<typeof cloudPlanSchema>;
 
 /**
- * What a plan costs for one period on elek.io Cloud, before VAT
+ * What a plan costs for one period on elek.io Cloud, before tax
  *
  * `amount` is in the smallest unit of `currency`, so 2000 with `eur` is
  * 20.00 EUR. `currency` is lower case, as elek.io Cloud answers it
