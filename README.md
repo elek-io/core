@@ -4,6 +4,8 @@
 
 Handles core functionality of elek.io Projects like file IO and version control as well as providing schemas, types and a local REST API.
 
+> **elek.io Core is in Alpha and not ready for production use.** [See what doesn't work yet.](https://elek.io/en/core#what-doesnt-work-yet) We'd love you to try it and tell us in [GitHub Discussions](https://github.com/orgs/elek-io/discussions) what you find, so we can make it better.
+
 ## Features
 
 - **Own your content** - every Project is a git repository of plain JSON files. No proprietary database, no lock-in, readable and diffable on disk.
@@ -243,3 +245,17 @@ pnpm check-types   # Type check
 pnpm check-format  # Check formatting
 pnpm format        # Format code
 ```
+
+## License
+
+elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT two years after it was made available.
+
+What that allows you to build for a client:
+
+- **A website, an app or a portal you build with Core, and the work you sell with it.** You may charge for that work and keep it closed.
+- **Core running for a client**, as part of the professional services you provide to them, while that client follows the license too.
+- **Core inside your own company**, and for non-commercial education and research.
+
+What it does not allow is a Competing Use: making Core available to others in a commercial product or service that substitutes for Core or for another product or service elek.io offers with it, or that offers the same or substantially similar functionality. A hosted CMS built on Core is the example to think of, and the license itself is what decides.
+
+The license covers elek.io Core. elek.io Desktop and elek.io Cloud get their own licenses with their releases.

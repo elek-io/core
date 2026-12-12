@@ -94,15 +94,20 @@ function documentationPaths(): string[] {
     .toSorted();
 }
 
+/** The paths of one pack, which every test of this file reads. */
+let published: string[];
+
+beforeAll(function () {
+  published = publishedPaths();
+});
+
 describe('published documentation', function () {
-  let published: string[];
   let pages: string[];
   let installDir: string;
   let consumerDir: string;
   let scriptPath: string;
 
   beforeAll(async function () {
-    published = publishedPaths();
     pages = documentationPaths();
 
     // Node answers with the real path of the script it spawns, so without this
@@ -203,5 +208,60 @@ describe('published documentation', function () {
     expect(
       published.filter((path) => path.startsWith('docs/')).toSorted()
     ).toEqual(pages);
+  });
+});
+
+/**
+ * Guards what says under which terms Core may be used, where a reader looks
+ * for it: the license file in the package, the `license` field npm shows and
+ * the warning above the README's install command.
+ */
+const licenseFile = 'LICENSE';
+
+/** The SPDX id of that license, which is the only form npm resolves. */
+const licenseId = 'FSL-1.1-MIT';
+
+/** What `package.json` answers, reduced to the field npm reads. */
+const manifestLicenseSchema = z.object({ license: z.string() });
+
+/** The sentence of the README's alpha warning, which says the state. */
+const alphaWarning =
+  'elek.io Core is in Alpha and not ready for production use.';
+
+/** Where that warning sends a reader, both of them on its own line. */
+const alphaLinks = [
+  'https://elek.io/en/core#what-doesnt-work-yet',
+  'https://github.com/orgs/elek-io/discussions',
+];
+
+/** The install command the warning stands above. */
+const installCommand = 'npm install @elek-io/core';
+
+describe('the license', function () {
+  it('publishes the license file', function () {
+    expect(published).toContain(licenseFile);
+  });
+
+  it('names the license by its SPDX id', async function () {
+    const manifest = manifestLicenseSchema.parse(
+      await Fs.readJson(Path.join(packageRoot, 'package.json'))
+    );
+
+    expect(manifest.license).toEqual(licenseId);
+  });
+
+  it('warns above the install command that Core is in Alpha', function () {
+    const readme = Fs.readFileSync(Path.join(packageRoot, 'README.md'), 'utf8');
+    const warning = readme
+      .split('\n')
+      .find((line) => line.includes(alphaWarning));
+
+    expect(warning).toBeDefined();
+    for (const link of alphaLinks) {
+      expect(warning).toContain(link);
+    }
+    expect(readme.indexOf(alphaWarning)).toBeLessThan(
+      readme.indexOf(installCommand)
+    );
   });
 });
