@@ -14,7 +14,7 @@ export const cloudPlanSchema = z.enum([
 ]);
 export type CloudPlan = z.infer<typeof cloudPlanSchema>;
 
-export const changeCloudPlanSchema = z.object({
+export const changeCloudPlanSchema = z.strictObject({
   organizationId: uuidSchema,
   plan: cloudPlanSchema,
   /** Paid for by the year rather than by the month, which is the default */
@@ -22,14 +22,14 @@ export const changeCloudPlanSchema = z.object({
 });
 export type ChangeCloudPlanProps = z.infer<typeof changeCloudPlanSchema>;
 
-export const billingPageCloudPlanSchema = z.object({
+export const billingPageCloudPlanSchema = z.strictObject({
   organizationId: uuidSchema,
 });
 export type BillingPageCloudPlanProps = z.infer<
   typeof billingPageCloudPlanSchema
 >;
 
-export const keepCloudPlanSchema = z.object({
+export const keepCloudPlanSchema = z.strictObject({
   organizationId: uuidSchema,
 });
 export type KeepCloudPlanProps = z.infer<typeof keepCloudPlanSchema>;

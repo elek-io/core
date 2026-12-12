@@ -38,7 +38,7 @@ export const cloudProjectSchema = z.object({
 });
 export type CloudProject = z.infer<typeof cloudProjectSchema>;
 
-export const readCloudProjectSchema = z.object({
+export const readCloudProjectSchema = z.strictObject({
   organizationId: uuidSchema,
   id: uuidSchema,
 });

@@ -106,6 +106,13 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   listGitTagsSchema: {},
   readGitTagSchema: {},
 
+  createCloudOrganizationSchema: {},
+  readCloudProjectSchema: {},
+  createCloudProjectSchema: {},
+  updateCloudProjectSchema: {},
+  deleteCloudProjectSchema: {},
+  keepCloudPlanSchema: {},
+
   createReportSchema: { type: 'bug' },
   signInSchema: {},
   signUpSchema: {},

@@ -68,7 +68,7 @@ export type CreatedCloudOrganization = z.infer<
   typeof createdCloudOrganizationSchema
 >;
 
-export const createCloudOrganizationSchema = z.object({
+export const createCloudOrganizationSchema = z.strictObject({
   name: cloudOrganizationNameSchema,
   slug: cloudOrganizationSlugSchema,
 });
@@ -76,7 +76,7 @@ export type CreateCloudOrganizationProps = z.infer<
   typeof createCloudOrganizationSchema
 >;
 
-export const isSlugAvailableCloudOrganizationSchema = z.object({
+export const isSlugAvailableCloudOrganizationSchema = z.strictObject({
   slug: cloudOrganizationSlugSchema,
 });
 export type IsSlugAvailableCloudOrganizationProps = z.infer<
