@@ -93,6 +93,19 @@ async function writeProject(props: {
   return root;
 }
 
+/**
+ * The environment variable the page sets in front of `npm run dev`, with the
+ * value it gives it, so the step that shows a reader their own content is
+ * driven by the words the page tells them to type.
+ */
+function devEnvironmentOf(markdown: string): [string, string] {
+  const [, name, value] = /^(\w+)=(\S+) npm run dev$/m.exec(markdown) ?? [];
+  if (name === undefined || value === undefined) {
+    throw new Error('The page sets no variable in front of "npm run dev"');
+  }
+  return [name, value];
+}
+
 /** A copy of a seeded remote outside the data directory a Core empties. */
 async function remoteOutsideTheDataDir(remotePath: string): Promise<string> {
   const copy = Path.join(Os.tmpdir(), `elek-io-core-test-remote-${uuid()}`);
@@ -117,7 +130,8 @@ function textOf(entry: { values: Record<string, unknown> }, slug: string) {
 }
 
 describe('the path docs/getting-started.md leads', function () {
-  const files = filesOf(Fs.readFileSync(page, 'utf8'));
+  const markdown = Fs.readFileSync(page, 'utf8');
+  const files = filesOf(markdown);
 
   it('shows a code block for every file the path writes', function () {
     // A block the page loses, renames or stops naming takes the reader's
@@ -160,7 +174,7 @@ describe('the path docs/getting-started.md leads', function () {
     // into an address would teach the reader to commit a credential
     const inAnAddress = /https?:\/\/[^\s"'`)]*(?:TOKEN|token)[^\s"'`)]*@/g;
 
-    expect(Fs.readFileSync(page, 'utf8').match(inAnAddress)).toBeNull();
+    expect(markdown.match(inAnAddress)).toBeNull();
   });
 
   describe('the site it builds', function () {
@@ -246,11 +260,12 @@ describe('the path docs/getting-started.md leads', function () {
       remoteUrl,
     });
 
-    vi.stubEnv('ELEK_IO_CHANNEL', 'draft');
+    const [variable, channel] = devEnvironmentOf(markdown);
+    vi.stubEnv(variable, channel);
     try {
       await build({ root, logLevel: 'error' });
     } finally {
-      vi.stubEnv('ELEK_IO_CHANNEL', undefined);
+      vi.stubEnv(variable, undefined);
     }
 
     const html = await Fs.readFile(

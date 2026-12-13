@@ -8,7 +8,7 @@ Each step says what you see once it worked. For the terms it uses, see [`concept
 
 | What | Why |
 | --- | --- |
-| Node 22 or newer, with npm | Astro and Core run on it |
+| Node 22.23 or newer, with npm | What Astro asks for, and Core runs on it |
 | elek.io Desktop | It makes the Project, its content and its Releases |
 | An empty repository on a Git host that supports Git LFS | Asset binaries are tracked with Git LFS |
 | An SSH key that host accepts | elek.io Desktop pushes over SSH |
@@ -57,8 +57,8 @@ Choose "Product name" as the field that names an Entry, then save. The Collectio
 
 ## Add an Asset and an Entry
 
-- Open Assets, press "Add to Assets" and choose an image.
-- Open the Collection, create an Entry, type a product name, choose the image and save.
+- Open Assets, press "Add Asset" and choose an image.
+- Open the Collection, press the plus above its Entries, type a product name, choose the image and save.
 
 The Entry appears in the Collection under the name you typed. Everything you write is saved on your machine first, and Sync is what sends it to the repository.
 
@@ -181,7 +181,7 @@ In PowerShell on Windows:
 $env:ELEK_IO_CHANNEL = 'draft'; npm run dev
 ```
 
-The page lists the Entry and shows its image, and each loader reports the content state it read, as `[elek-entries] Reading Project "My site" draft`. Editing the Entry in elek.io Desktop updates the open page a moment later. Editing the content model, a field definition for example, needs a restart of the dev server, see [local development](./usage.md#local-development).
+The page lists the Entry and shows its image. Each loader says what it read before it reads, as a line of the shape `[elek-entries] Reading Project "My site" version 0.0.1 (draft) from "<the data directory>"`. Editing the Entry in elek.io Desktop updates the open page a moment later. Editing the content model, a field definition for example, needs a restart of the dev server, see [local development](./usage.md#local-development).
 
 Without that channel the build stops with a `PreconditionFailed`, because the copy elek.io Desktop manages holds drafts rather than a Release, see [how provisioning behaves](./provisioning.md#how-provisioning-behaves).
 
