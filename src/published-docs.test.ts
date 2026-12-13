@@ -296,9 +296,27 @@ const licenseTable = [
   ],
 ];
 
+/**
+ * What the license section says around the table, paragraph by paragraph: which
+ * license it is and when a release becomes MIT, what the table answers, which of
+ * the two decides, and where the other products' terms are. A dropped or
+ * reworded paragraph turns this file red, as a changed cell does.
+ */
+const licenseSentences = [
+  'elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT 2 years after it was made available.',
+  'Common cases and what the license says about each:',
+  'If this table and the license differ, the license decides.',
+  'elek.io Desktop has its own license, and elek.io Cloud gets its own terms with its release.',
+];
+
 /** Reads the cells of every table row of the README's license section. */
 function licenseTableOfReadme(readme: string) {
   const heading = readme.indexOf(licenseHeading);
+  // Without this, a renamed heading leaves an empty section behind, and every
+  // assertion below reads nothing rather than naming the heading it misses
+  if (heading === -1) {
+    throw new Error(`README.md holds no "${licenseHeading}" section`);
+  }
   const next = readme.indexOf('\n## ', heading + 1);
   const section =
     next === -1 ? readme.slice(heading) : readme.slice(heading, next);
@@ -351,6 +369,9 @@ describe('the license', function () {
     const { section, rows } = licenseTableOfReadme(readme);
 
     expect(section).toContain(`(./${licenseFile})`);
+    for (const sentence of licenseSentences) {
+      expect(section).toContain(sentence);
+    }
     expect(rows).toEqual(licenseTable);
   });
 });
