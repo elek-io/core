@@ -1,6 +1,6 @@
 # Testing
 
-Run `pnpm build` before the suite, because [`src/api/reference.test.ts`](../src/api/reference.test.ts) and [`src/index.cli.test.ts`](../src/index.cli.test.ts) read `dist/`. Then run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
+Run `pnpm build` before the suite, because [`src/api/reference.test.ts`](../src/api/reference.test.ts), [`src/index.cli.test.ts`](../src/index.cli.test.ts) and [`src/index.astro.gettingStarted.test.ts`](../src/index.astro.gettingStarted.test.ts) read `dist/`. Then run the suite with `pnpm test`, watch mode with `pnpm dev`, coverage with `pnpm coverage`.
 
 The suite is integration heavy. Most service tests create real Projects, which means real git repositories. A full run spawns several thousand git subprocesses and writes tens of thousands of small files.
 
@@ -279,15 +279,18 @@ Every `sync()` builds a full Astro pipeline inside the worker process, and the m
 - [`.collections`](../src/index.astro.collections.test.ts)
 - [`.assets`](../src/index.astro.assets.test.ts)
 - [`.components`](../src/index.astro.components.test.ts)
+- [`.contract`](../src/index.astro.contract.test.ts)
+- [`.gettingStarted`](../src/index.astro.gettingStarted.test.ts)
 
 Add a new file rather than a sixth sync to an existing one. The `.integration` file sits at four syncs and is the one that hit the wall, a fifth sync in it exhausts the heap again.
 
 Two related limits, both found the hard way:
 
-- **`build()` does not work from a test.** Astro stages its prerender output in `<cwd>/.astro` whenever the site root sits outside the current working directory, then renames it into place. Test roots live under the OS temp directory, so that rename crosses filesystems and fails wherever `/tmp` is a separate mount.
+- **`build()` needs a root inside the current working directory.** Astro stages its prerender output in `<cwd>/.astro` whenever the site root sits outside it, then renames it into place. A root under the OS temp directory makes that rename cross devices, which fails with `EXDEV` wherever `/tmp` is a mount of its own.
+  - `.gettingStarted` builds from a root under this run's directory in the repository root instead. That also lets a bare `@elek-io/core/astro` resolve by Node self-reference, so what it builds against is `dist/`.
 - **`dev()` does not work from a test either.** A dev server started inside a vitest worker accepts connections but never routes, vite inside vite. It is fine in a standalone script, which is how the Astro assets behavior was verified by hand.
 
-So Astro suites assert what `sync()` produces: the generated types, the files on disk and the content store. Anything that needs a rendered page has to be checked manually and written down instead.
+So a sync-based Astro suite asserts what `sync()` produces: the generated types, the files on disk and the content store. A suite that needs the rendered page builds from a root inside the checkout, as `.gettingStarted` does for the files [`../docs/getting-started.md`](../docs/getting-started.md) shows.
 
 ### What was verified by hand
 

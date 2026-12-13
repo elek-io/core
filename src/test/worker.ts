@@ -128,9 +128,10 @@ export function currentDataDirBase(): string {
 }
 
 /**
- * Name of the directory the CLI tests write in the repository root.
+ * Name of the directory a test writes in the repository root.
  *
- * It cannot move under the data directory base: the generated client imports
+ * It cannot move under the data directory base: the generated client of the
+ * CLI tests and the Astro project of the getting started suite both import
  * `@elek-io/core`, which resolves only by Node self-reference from inside the
  * checkout, see contributing/testing.md.
  */
