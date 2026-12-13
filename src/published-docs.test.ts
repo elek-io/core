@@ -375,3 +375,24 @@ describe('the license', function () {
     expect(rows).toEqual(licenseTable);
   });
 });
+
+/**
+ * The paths GitHub reads a repository's own security policy from. core carries
+ * none of them on purpose, so GitHub answers with the organization's policy and
+ * a reporter reaches the private path that file names.
+ */
+const securityPolicyPaths = [
+  'SECURITY.md',
+  '.github/SECURITY.md',
+  'docs/SECURITY.md',
+];
+
+describe('the security policy', function () {
+  it('leaves the reporting path to the organization', function () {
+    expect(
+      securityPolicyPaths.filter((path) =>
+        Fs.existsSync(Path.join(packageRoot, path))
+      )
+    ).toEqual([]);
+  });
+});
