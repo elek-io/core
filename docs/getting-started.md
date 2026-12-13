@@ -181,7 +181,13 @@ In PowerShell on Windows:
 $env:ELEK_IO_CHANNEL = 'draft'; npm run dev
 ```
 
-The page lists the Entry and shows its image. Each loader says what it read before it reads, as a line of the shape `[elek-entries] Reading Project "My site" version 0.0.1 (draft) from "<the data directory>"`. Editing the Entry in elek.io Desktop updates the open page a moment later. Editing the content model, a field definition for example, needs a restart of the dev server, see [local development](./usage.md#local-development).
+The page lists the Entry and shows its image, and each loader says what it read before it reads it:
+
+```text
+[elek-entries] Reading Project "My site" version 0.0.1 (draft) from "/home/you/elek.io"
+```
+
+Editing the Entry in elek.io Desktop updates the open page a moment later. Editing the content model, a field definition for example, needs a restart of the dev server, see [local development](./usage.md#local-development).
 
 Without that channel the build stops with a `PreconditionFailed`, because the copy elek.io Desktop manages holds drafts rather than a Release, see [how provisioning behaves](./provisioning.md#how-provisioning-behaves).
 
