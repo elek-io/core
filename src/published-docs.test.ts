@@ -213,8 +213,9 @@ describe('published documentation', function () {
 
 /**
  * Guards what says under which terms Core may be used, where a reader looks
- * for it: the license file in the package, the `license` field npm shows and
- * the warning above the README's install command.
+ * for it: the license file in the package, the `license` field npm shows, the
+ * table beside the license in the README and the warning above its install
+ * command.
  */
 const licenseFile = 'LICENSE';
 
@@ -236,6 +237,86 @@ const alphaLinks = [
 
 /** The install command the warning stands above. */
 const installCommand = 'npm install @elek-io/core';
+
+/** The heading of the README section that answers under which terms Core may be used. */
+const licenseHeading = '## License';
+
+/**
+ * What the table beside the license answers, case by case, cell by cell. These
+ * are the words elek.io stands behind, so a reworded, dropped or added cell
+ * turns this file red rather than reaching a reader unnoticed.
+ */
+const licenseTable = [
+  ['Who', 'What you want to do', 'Does the license allow it?'],
+  [
+    'Agency or freelancer',
+    "Build a client's website, app or portal with Core, and charge for that work",
+    'Yes',
+  ],
+  [
+    'Agency or freelancer',
+    'Keep the code that you write for a client closed',
+    'Yes, the license covers Core, not your code or your content',
+  ],
+  [
+    'Agency or freelancer',
+    "Use the API client and the types that Core generates in a client's closed website or app",
+    'Yes, if you ship this license and the copyright notice with the API client, because it includes parts of Core',
+  ],
+  [
+    'Agency or freelancer',
+    "Run Core on your own servers or a client's, to build and publish the client's websites and apps, as part of your services",
+    'Yes, if each client follows the license too',
+  ],
+  [
+    'Developer',
+    "Use Core for your own or your company's websites and tools, in a company of any size",
+    'Yes',
+  ],
+  [
+    'Developer',
+    'Read, change and build the source code for your own use',
+    'Yes',
+  ],
+  [
+    'Developer',
+    'Give a changed copy to somebody else',
+    'Yes, if it keeps this license and the copyright notice and is not a Competing Use',
+  ],
+  ['Anyone', 'Use Core without paying us', 'Yes, Core costs nothing'],
+  [
+    'Anyone',
+    "Offer a commercial product or service built on Core's code that replaces Core, does much the same as Core, or replaces an elek.io product built on Core, such as a hosted CMS, a hosted service that keeps Projects for others like elek.io Cloud, or an editor app like elek.io Desktop",
+    'No, that is a Competing Use',
+  ],
+  [
+    'Anyone',
+    'Use the elek.io name or logo for your own product',
+    'No, but you can say that it is built on elek.io Core',
+  ],
+];
+
+/** Reads the cells of every table row of the README's license section. */
+function licenseTableOfReadme(readme: string) {
+  const heading = readme.indexOf(licenseHeading);
+  const next = readme.indexOf('\n## ', heading + 1);
+  const section =
+    next === -1 ? readme.slice(heading) : readme.slice(heading, next);
+
+  return {
+    section,
+    rows: section
+      .split('\n')
+      .filter((line) => line.startsWith('|'))
+      .map((line) =>
+        line
+          .split('|')
+          .slice(1, -1)
+          .map((cell) => cell.trim())
+      )
+      .filter((cells) => cells.some((cell) => !/^-+$/.test(cell))),
+  };
+}
 
 describe('the license', function () {
   it('publishes the license file', function () {
@@ -263,5 +344,13 @@ describe('the license', function () {
     expect(readme.indexOf(alphaWarning)).toBeLessThan(
       readme.indexOf(installCommand)
     );
+  });
+
+  it('answers in a table beside the license what it allows and what it does not', function () {
+    const readme = Fs.readFileSync(Path.join(packageRoot, 'README.md'), 'utf8');
+    const { section, rows } = licenseTableOfReadme(readme);
+
+    expect(section).toContain(`(./${licenseFile})`);
+    expect(rows).toEqual(licenseTable);
   });
 });

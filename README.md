@@ -248,14 +248,23 @@ pnpm format        # Format code
 
 ## License
 
-elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT two years after it was made available.
+elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT 2 years after it was made available.
 
-What that allows you to build for a client:
+Common cases and what the license says about each:
 
-- **A website, an app or a portal you build with Core, and the work you sell with it.** You may charge for that work and keep it closed.
-- **Core running for a client**, as part of the professional services you provide to them, while that client follows the license too.
-- **Core inside your own company**, and for non-commercial education and research.
+| Who | What you want to do | Does the license allow it? |
+| --- | --- | --- |
+| Agency or freelancer | Build a client's website, app or portal with Core, and charge for that work | Yes |
+| Agency or freelancer | Keep the code that you write for a client closed | Yes, the license covers Core, not your code or your content |
+| Agency or freelancer | Use the API client and the types that Core generates in a client's closed website or app | Yes, if you ship this license and the copyright notice with the API client, because it includes parts of Core |
+| Agency or freelancer | Run Core on your own servers or a client's, to build and publish the client's websites and apps, as part of your services | Yes, if each client follows the license too |
+| Developer | Use Core for your own or your company's websites and tools, in a company of any size | Yes |
+| Developer | Read, change and build the source code for your own use | Yes |
+| Developer | Give a changed copy to somebody else | Yes, if it keeps this license and the copyright notice and is not a Competing Use |
+| Anyone | Use Core without paying us | Yes, Core costs nothing |
+| Anyone | Offer a commercial product or service built on Core's code that replaces Core, does much the same as Core, or replaces an elek.io product built on Core, such as a hosted CMS, a hosted service that keeps Projects for others like elek.io Cloud, or an editor app like elek.io Desktop | No, that is a Competing Use |
+| Anyone | Use the elek.io name or logo for your own product | No, but you can say that it is built on elek.io Core |
 
-What it does not allow is a Competing Use: making Core available to others in a commercial product or service that substitutes for Core, or for another product elek.io offered with it on the day that release came out, or that offers the same or substantially similar functionality. A hosted CMS built on Core is the example to think of, and the license itself is what decides.
+If this table and the license differ, the license decides.
 
-The license covers elek.io Core. elek.io Desktop and elek.io Cloud get their own licenses with their releases.
+elek.io Desktop has its own license, and elek.io Cloud gets its own terms with its release.
