@@ -27,7 +27,8 @@ const page = 'docs/getting-started.md';
 const exampleProjectId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
 /** The remote the page shows, which every reader replaces with their own. */
-const exampleRemoteUrl = 'https://github.com/acme/website-content.git';
+const exampleRemoteUrl =
+  'https://github.com/autohaus-ebersfelde/website-content.git';
 
 /** The files the page tells the reader to write, in the order it shows them. */
 const expectedFiles = [

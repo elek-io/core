@@ -8,13 +8,13 @@ Each step says what you see once it worked. For the terms it uses, see [`concept
 
 | What | Why |
 | --- | --- |
-| Node 22.23 or newer, with npm | What Astro asks for, and Core runs on it |
+| Node 24 or newer, with npm | What Core runs on |
 | elek.io Desktop | It makes the Project, its content and its Releases |
 | An empty repository on a Git host that supports Git LFS | Asset binaries are tracked with Git LFS |
 | An SSH key that host accepts | elek.io Desktop pushes over SSH |
 
 - Create the repository without a README, a license or a `.gitignore`. Each of them gives the repository a history of its own, which Core refuses, see [connecting a remote](./git-and-sync.md#connecting-a-remote).
-- A host whose Git LFS is off, or whose LFS endpoint cannot be reached, refuses the first push with a `PreconditionFailed` naming the remote. The Project stays on your machine, so point it at a host with Git LFS and sync again, see [Git LFS](./git-and-sync.md#git-lfs).
+- elek.io Desktop answers a first push it cannot make with "The Git repository may already hold something, or it may not be able to store the Assets. Ask whoever set it up." That covers both causes, a history of its own and Git LFS off or unreachable. The Project stays on your machine, so point it at another repository and sync again, see [Git LFS](./git-and-sync.md#git-lfs).
 
 ## Create the Astro project
 
@@ -24,14 +24,14 @@ cd my-site
 npm install @elek-io/core
 ```
 
-Choose the empty template and TypeScript. `npm run dev` serves Astro's own starter page at `http://localhost:4321`, which the steps below replace with your content.
+Choose "Use minimal (empty) template", and answer yes to "Install dependencies?" and to "Initialize a new git repository?". `npm run dev` serves Astro's own starter page at `http://localhost:4321`, which the steps below replace with your content.
 
 ## Make the Project in elek.io Desktop
 
 Open elek.io Desktop and press Create Project.
 
-- Under "Where to keep it", choose "Another Git host" and paste the SSH address of your empty repository, such as `git@github.com:acme/website-content.git`.
-- Give the Project a name, and keep `en` as its language or add your own.
+- Under "Where to keep it", choose "Another Git host" and paste the SSH address of your empty repository, such as `git@github.com:autohaus-ebersfelde/website-content.git`.
+- Give the Project a name and a description, and keep `en` as its language or add your own.
 
 Desktop creates the Project, then pushes it to the repository and opens its Dashboard. The repository holds a `main` and a `draft` branch afterwards, see [the branch model](./git-and-sync.md#the-branch-model).
 
@@ -45,6 +45,7 @@ Press the plus beside Collections in the sidebar, and fill in the Collection:
 | Entry name      | `Product`    |
 | Collection slug | `products`   |
 | Entry slug      | `product`    |
+| Description     | `Our range`  |
 
 Add two fields, and keep the slug Desktop writes from each label:
 
@@ -57,7 +58,7 @@ Choose "Product name" as the field that names an Entry, then save. The Collectio
 
 ## Add an Asset and an Entry
 
-- Open Assets, press "Add Asset" and choose an image.
+- Open Assets, press "Add Asset", choose an image and give it a description. Desktop writes its name and its slug from the file.
 - Open the Collection, press the plus above its Entries, type a product name, choose the image and save.
 
 The Entry appears in the Collection under the name you typed. Everything you write is saved on your machine first, and Sync is what sends it to the repository.
@@ -83,7 +84,7 @@ export const config = defineElekConfig({
   projects: {
     website: {
       id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
-      remoteUrl: 'https://github.com/acme/website-content.git',
+      remoteUrl: 'https://github.com/autohaus-ebersfelde/website-content.git',
     },
   },
 });
@@ -111,7 +112,7 @@ export const collections = {
 
 A Project aliased `website` with a `products` Collection gives the collections `websiteProducts` and `websiteAssets`. Name every Collection this site reads, because one you leave out is not derived and because those Collections decide which Assets a build copies, see [choosing what to derive](./usage.md#choosing-what-to-derive).
 
-The binaries a build copies come from the Project, so keep them out of the site's repository:
+The binaries a build copies come from the Project, so keep them out of the site's repository. Add these two entries to the `.gitignore` the template wrote, which already covers `dist/`, `.astro/` and `node_modules/`:
 
 ```
 # .gitignore
@@ -169,7 +170,7 @@ const cards = await Promise.all(
 
 ## See it on your machine
 
-A build reads the latest Release of a Project, which the working copy elek.io Desktop keeps does not hold. So ask for the drafts while you develop:
+Astro reads the Project where elek.io Desktop keeps it, and that copy holds your drafts rather than a Release. Ask for those drafts by name:
 
 ```bash
 ELEK_IO_CHANNEL=draft npm run dev
@@ -177,7 +178,7 @@ ELEK_IO_CHANNEL=draft npm run dev
 
 In PowerShell on Windows:
 
-```bash
+```powershell
 $env:ELEK_IO_CHANNEL = 'draft'; npm run dev
 ```
 
@@ -189,7 +190,7 @@ The page lists the Entry and shows its image, and each loader says what it read 
 
 Editing the Entry in elek.io Desktop updates the open page a moment later. Editing the content model, a field definition for example, needs a restart of the dev server, see [local development](./usage.md#local-development).
 
-Without that channel the build stops with a `PreconditionFailed`, because the copy elek.io Desktop manages holds drafts rather than a Release, see [how provisioning behaves](./provisioning.md#how-provisioning-behaves).
+Keep that channel once `elek()` is in `astro.config.mjs`, which the pipeline step below adds. Without it Core asks for the latest Release, which the copy elek.io Desktop manages does not hold, so it refuses with a `PreconditionFailed`, see [how provisioning behaves](./provisioning.md#how-provisioning-behaves).
 
 ## Publish a Release
 
@@ -226,10 +227,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci
       - run: npm run build
         env:
