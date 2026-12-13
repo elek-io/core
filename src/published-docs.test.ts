@@ -311,20 +311,23 @@ const licenseSentences = [
 
 /** Reads the cells of every table row of the README's license section. */
 function licenseTableOfReadme(readme: string) {
-  const heading = readme.indexOf(licenseHeading);
+  const lines = readme.split('\n');
+  // A whole line, because a heading demoted to `### License` holds `## License`
+  // too, and because the section ends at the next heading of any level
+  const heading = lines.indexOf(licenseHeading);
   // Without this, a renamed heading leaves an empty section behind, and every
   // assertion below reads nothing rather than naming the heading it misses
   if (heading === -1) {
     throw new Error(`README.md holds no "${licenseHeading}" section`);
   }
-  const next = readme.indexOf('\n## ', heading + 1);
-  const section =
-    next === -1 ? readme.slice(heading) : readme.slice(heading, next);
+  const next = lines.findIndex(
+    (line, index) => index > heading && /^#{1,6}\s/.test(line)
+  );
+  const sectionLines = lines.slice(heading, next === -1 ? undefined : next);
 
   return {
-    section,
-    rows: section
-      .split('\n')
+    section: sectionLines.join('\n'),
+    rows: sectionLines
       .filter((line) => line.startsWith('|'))
       .map((line) =>
         line
