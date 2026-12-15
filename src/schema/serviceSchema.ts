@@ -68,6 +68,8 @@ export const coreErrorReasonSchema = z.enum([
   'git_host_unreachable',
   'theme_without_version',
   'unreadable_objects',
+  'older_core_version',
+  'newer_core_version',
 ]);
 export type CoreErrorReason = z.infer<typeof coreErrorReasonSchema>;
 

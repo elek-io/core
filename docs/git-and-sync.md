@@ -373,6 +373,8 @@ A `synchronize()` refused for one of these states names it in `reason`, so an ap
 | elek.io Cloud could not reach its git host | `git_host_unreachable` | synchronize again later |
 | The remote on Cloud's git host names no Project | `remote_names_no_project` | set the remote's path to `projects/<id>.git` |
 | Cloud keeps the Project on another git host | `project_on_another_host` | set the remote to the address the message names |
+| An older Core wrote the Project | `older_core_version` | upgrade the Project, see [`schema-changes.md`](./schema-changes.md) |
+| A newer Core wrote the Project, here or on the remote | `newer_core_version` | update the `@elek-io/core` dependency |
 
 Each value names the state rather than the call, so the ones git and elek.io Cloud raise reach every other call that runs git or asks Cloud for a credential, and read-only mode and a provisioned copy reach every other refused write.
 

@@ -14,7 +14,7 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take, an Asset a site's content references that the Project does not hold, or a Single Entry a site's build finds holding more than one Entry |
 | `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, or an object a site's build, an export or a Release needs that cannot be read |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
-| `VersionSkew` | 422 | Content written by a newer Core than installed |
+| `VersionSkew` | 422 | Content written by a Core of another major and minor than the one installed |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
 | `Internal` | 500 | Git errors, FS errors, unexpected failures |
 
@@ -66,6 +66,8 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 | `git_host_unreachable` | elek.io Cloud could not reach its git host |
 | `theme_without_version` | the theme's address has tagged no version to read its Contract from |
 | `unreadable_objects` | an object the call needs cannot be read, so going on would leave it out. The `cause` holds each as a `list()` answers it in `unreadable` |
+| `older_core_version` | an older Core wrote the Project, so it opens again after an upgrade |
+| `newer_core_version` | a newer Core wrote the Project or the Contract, so the installed Core does not read it |
 
 Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
 
