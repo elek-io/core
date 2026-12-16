@@ -1484,13 +1484,10 @@ export class ProjectService
      *
      * Throws `PreconditionFailed` on a provisioned copy, and git fails on
      * uncommitted changes unless `options.discardChanges` is set, which
-     * throws that work away. Not blocked in read-only mode, and not by the
-     * branch the Project is on, which is what gets it back to `draft`.
-     *
-     * A switch back to `draft` is not blocked by the Core version either,
-     * because it writes no file of the Project and `draft` is the branch an
-     * upgrade needs. Every other branch is refused with `VersionSkew` while
-     * the Project does not open.
+     * throws that work away. Not blocked in read-only mode, nor by the
+     * branch the Project is on, nor, for a switch to `draft`, by the Core
+     * version, because that switch writes no file and is what gets a
+     * Project back to the branch its upgrade needs.
      */
     switch: (props: SwitchBranchProjectProps): Promise<void> => {
       return this.validated(
@@ -1852,10 +1849,8 @@ export class ProjectService
    * several Entries, a unique Value two Entries hold, a field naming a
    * Component that is not there, Components in a ring, a Mapping row the
    * Contract does not hold, or two Collections, Components, Assets or
-   * Destinations under one slug or name. Ids are on the cause.
-   *
-   * `refusal` words every message for the call that integrated the tree, so
-   * an upgrade never tells the editor about a sync that did not run.
+   * Destinations under one slug or name. Ids are on the cause. `refusal`
+   * words every message for the call that integrated the tree.
    *
    * @see ../../contributing/reference-integrity.md
    */

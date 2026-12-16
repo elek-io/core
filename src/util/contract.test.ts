@@ -415,6 +415,17 @@ describe('parseContract', function () {
     );
   });
 
+  it('leaves JSON that is no object at all to the full parse', function () {
+    // Nothing to read a Core version off, so the version check steps aside
+    // and the Contract's own schema says what the file is not
+    expect(() => parseContract('"@acme/site"', where)).toThrow(
+      `${where} is no Contract:`
+    );
+    expect(() => parseContract('null', where)).toThrow(
+      `${where} is no Contract:`
+    );
+  });
+
   it('refuses a Contract a newer Core exported, naming both versions', function () {
     const contract = contractOf({});
     const newer = `${Semver.major(installedCoreVersion)}.${

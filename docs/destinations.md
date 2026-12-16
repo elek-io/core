@@ -26,7 +26,10 @@ const contract = await core.contracts.export({
 });
 ```
 
-- `coreVersion` at its top is the exact version of the Core that exported the Contract, and the one version a published Contract carries. Wherever Core reads a published Contract, a theme's `elek.contract.json` and the one you pass to `import()` included, one a newer major or minor exported is refused with `VersionSkew` and one that names no version at all with the step that writes one. One an older Core exported is read, see [`schema-changes.md`](./schema-changes.md#which-core-opens-a-project). The copy a Project keeps of a version it uses carries no version of its own and follows the Project's `project.json`, so every copy written before this release is read.
+- `coreVersion` at its top is the exact version of the Core that exported the Contract, and the one version a published Contract carries.
+  - Wherever Core reads a published Contract, a theme's `elek.contract.json` and the one you pass to `import()` included, one a newer major or minor exported is refused with `VersionSkew`.
+  - One that names no version at all is refused with the step that writes one. One an older Core exported is read, see [`schema-changes.md`](./schema-changes.md#which-core-opens-a-project).
+  - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`, so every copy written before this release is read.
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.
 - So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.

@@ -131,18 +131,14 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
-   * Reads an Entry file, fast-pathing a current-version file (which also
-   * populates the cache) and falling back to `migrateEntryFile(unsafeRead)`
-   * only on a Zod shape mismatch. Older Entries, such as those a pull brought
-   * in, are upgraded through the migration chain instead of throwing. Any
-   * other read error is a real failure and propagates.
+   * Reads an Entry file, fast-pathing a current-version file and falling back
+   * to `migrateEntryFile(unsafeRead)` only on a Zod shape mismatch, so an
+   * Entry a pull brought in is migrated rather than refused. Any other read
+   * error is a real failure and propagates.
    *
-   * The migration starts from the Core version of the Project's own
-   * `project.json`, read on that fallback alone.
-   *
-   * It carries no version guard, because every scan that calls it in a loop
-   * guards its Project once at its own entry point. Nothing of a Project
-   * this Core does not open reaches it that way.
+   * The migration starts from the Core version of `project.json`, read on
+   * that fallback alone. It carries no version guard, because every scan
+   * that calls it in a loop guards its Project once at its entry point.
    */
   protected async readMigratedEntryFile(
     projectId: Uuid,

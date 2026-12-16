@@ -280,30 +280,61 @@ describe('a project.json the version guard cannot read at all', function () {
     const project = await createProject();
     blockedId = project.id;
     blocked = project.destroy;
-    // A path that is a folder rather than a file, so the read of it fails
-    // with neither a missing file nor JSON that does not parse
-    const filePath = core.util.pathTo.projectFile(blockedId);
-    await Fs.remove(filePath);
-    await Fs.ensureDir(filePath);
   });
 
   afterAll(async function () {
-    await Fs.remove(core.util.pathTo.projectFile(blockedId));
     await blocked();
   });
 
+  /** What the guard meets instead of a readable `project.json` */
+  async function wroteInstead(write: (path: string) => Promise<void>) {
+    const filePath = core.util.pathTo.projectFile(blockedId);
+    const kept: unknown = await Fs.readJson(filePath).catch(() => null);
+    await Fs.remove(filePath);
+    await write(filePath);
+    return async () => {
+      await Fs.remove(filePath);
+      await Fs.writeJson(filePath, kept);
+    };
+  }
+
   it('fails with a CoreError for a call that parses its props in two stages', async function () {
-    // The guard of this call runs before the boundary that turns whatever a
-    // body throws into a CoreError, so it carries the read's own error
+    // A path that is a folder rather than a file, so the read of it fails
+    // with neither a missing file nor JSON that does not parse. The guard of
+    // this call runs before the boundary that turns whatever a body throws
+    // into a CoreError, so it carries the read's own error
+    const restore = await wroteInstead((path) => Fs.ensureDir(path));
+
     const error = await rejection(() =>
       core.collections.resolveCollectionId({
         projectId: blockedId,
         idOrSlug: 'a',
       })
     );
+    await restore();
 
     expect(error).toBeInstanceOf(CoreError);
     expect((error as CoreError).type).toEqual('Internal');
     expect((error as CoreError).statusCode).toEqual(500);
+  });
+
+  it('names the version it cannot read while the file holds none', async function () {
+    const restore = await wroteInstead((path) => {
+      return Fs.writeJson(path, { objectType: 'project', id: blockedId });
+    });
+
+    const error = await rejection(() =>
+      core.collections.resolveCollectionId({
+        projectId: blockedId,
+        idOrSlug: 'a',
+      })
+    );
+    await restore();
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).type).toEqual('BadRequest');
+    expect((error as CoreError).message).toContain(
+      'names no Core version this Core can read'
+    );
   });
 });

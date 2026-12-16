@@ -40,6 +40,7 @@ describe('Migrating a malformed file', function () {
     ],
     ['Entry', (file: unknown) => core.entries.migrate(coreVersion, file)],
     ['Asset', (file: unknown) => core.assets.migrate(coreVersion, file)],
+    ['Contract', (file: unknown) => core.contracts.migrate(coreVersion, file)],
   ] as const;
 
   for (const [name, migrate] of services) {

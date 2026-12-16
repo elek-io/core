@@ -709,6 +709,7 @@ describe('A Project of another Core version', function () {
 
   describe('the guard in a scan of every Entry', function () {
     let scanned: Project & { destroy: () => Promise<void> };
+    let collectionId = '';
 
     beforeAll(async function () {
       scanned = await createProject('Scanned');
@@ -725,6 +726,7 @@ describe('A Project of another Core version', function () {
         entryTitleFieldDefinitionId: titleId,
         fieldDefinitions: [titleFieldDefinition(titleId)],
       });
+      collectionId = collection.id;
       for (const content of ['One', 'Two', 'Three']) {
         await core.entries.create({
           projectId: scanned.id,
@@ -742,6 +744,36 @@ describe('A Project of another Core version', function () {
 
     afterAll(async function () {
       await scanned.destroy();
+    });
+
+    it('reads an Entry through the public method, which guards once', async function () {
+      const [reference] = await core.entries
+        .list({
+          projectId: scanned.id,
+          collectionId,
+          limit: 1,
+        })
+        .then(({ list }) => list);
+
+      const read = await core.references.readEntryFileMigrating(
+        scanned.id,
+        core.util.pathTo.entryFile(
+          scanned.id,
+          collectionId,
+          reference?.id ?? ''
+        )
+      );
+
+      expect(read.id).toEqual(reference?.id);
+      // A read that fails with anything but a shape mismatch is a real
+      // failure and reaches the caller as it is
+      await expectCoreError(
+        core.references.readEntryFileMigrating(
+          scanned.id,
+          core.util.pathTo.entryFile(scanned.id, collectionId, uuid())
+        ),
+        'NotFound'
+      );
     });
 
     it('reads project.json once rather than once per Entry', async function () {

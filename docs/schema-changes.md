@@ -31,7 +31,9 @@ What each call does with a Project of another major or minor:
 `core.projects.upgrade()` brings a Project of an older major or minor to the installed one, in one commit with an `upgrade` tag beside it:
 
 1. It reads every file of the Project with the installed schemas, the migrations of the Project's own version applied, and throws `Conflict` naming each file it cannot read. Nothing is changed then.
-2. With a remote it fetches, refuses a remote `project.json` of a newer major or minor with `VersionSkew` before it integrates anything, and then integrates the remote's `draft`, so two teammates never upgrade one Project apart. It reads every file of the integrated tree again, and a refusal there puts `draft` back on the commit it found, so nothing was changed. A teammate's upgrade that comes in this way is the upgrade, and nothing of its own is written.
+2. With a remote it fetches, refuses a remote `project.json` of a newer major or minor with `VersionSkew` before it integrates anything, and then integrates the remote's `draft`, so two teammates never upgrade one Project apart.
+   - It reads every file of the integrated tree again. A refusal there puts `draft` back on the commit it found, so nothing was changed.
+   - A teammate's upgrade that comes in this way is the upgrade, and nothing of its own is written.
 3. It writes `project.json` and the files a migration changes, and no other file, so a teammate's edit of any other file meets no conflict at the next synchronization.
 4. Then it checks the result the way a synchronization does and pushes it. A rule that breaks there, such as a reference that leads nowhere, keeps the upgraded Project without sharing it. The refusal says that the upgrade is in place and names what to fix. Fix it in the Project, which this Core now opens, and synchronize.
 

@@ -11,7 +11,11 @@ import { CoreError } from '../util/shared.js';
 import {
   createCollection,
   createLocalRemoteRepository,
+  createProject,
+  createRefCollection,
+  execGit,
   expectCoreError,
+  titleValue,
 } from '../test/util.js';
 
 /**
@@ -353,6 +357,93 @@ describe('A Project two teammates share', function () {
     expect(await core.git.revParse(path, 'HEAD')).not.toEqual(
       await core.git.revParse(remotePath ?? '', 'draft')
     );
+  });
+
+  it('shares its upgrade with the first push while the remote holds no draft', async function () {
+    const project = await createProject('Upgraded before its first push');
+    projectId = project.id;
+    const path = core.util.pathTo.project(project.id);
+    remotePath = Path.join(core.util.pathTo.tmp, uuid());
+    await Fs.ensureDir(remotePath);
+    await execGit(remotePath, ['init', '--bare', '--initial-branch=main']);
+    await core.projects.setRemoteOriginUrl({ id: project.id, url: remotePath });
+    await wroteCoreVersion(path, '0.0.1');
+
+    await core.projects.upgrade({ id: project.id });
+
+    // The first push lands `main` and `draft` together, so an upgrade made
+    // before the Project ever reached its remote is shared in that step
+    expect(await coreVersionOf(path)).toEqual(core.coreVersion);
+    expect(await core.git.revParse(remotePath, 'draft')).toEqual(
+      await core.git.revParse(path, 'HEAD')
+    );
+  });
+
+  it('keeps its upgrade without sharing it while a reference leads nowhere', async function () {
+    const project = await clonedProject();
+    const path = core.util.pathTo.project(project.id);
+    const collection = await createRefCollection(project.id);
+    const emptyRef = {
+      objectType: 'value' as const,
+      valueType: 'reference' as const,
+      content: { en: [], de: [] },
+    };
+    const target = await core.entries.create({
+      projectId: project.id,
+      collectionId: collection.id,
+      values: { ...titleValue(), image: emptyRef, related: emptyRef },
+    });
+    await core.projects.synchronize({ id: project.id });
+    // The other teammate removes what this copy is about to point at, which
+    // is a write each of them makes on its own and only the merge breaks
+    await pushedByTheOther(async (copyId) => {
+      await core.entries.delete({
+        projectId: copyId,
+        collectionId: collection.id,
+        id: target.id,
+      });
+    });
+    const referrer = await core.entries.create({
+      projectId: project.id,
+      collectionId: collection.id,
+      values: {
+        ...titleValue(),
+        image: emptyRef,
+        related: {
+          objectType: 'value',
+          valueType: 'reference',
+          content: {
+            en: [
+              {
+                objectType: 'entry',
+                id: target.id,
+                collectionId: collection.id,
+              },
+            ],
+            de: [],
+          },
+        },
+      },
+    });
+    await wroteCoreVersion(path, '0.0.1');
+
+    const refusal = await core.projects.upgrade({ id: project.id }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(refusal).toBeInstanceOf(CoreError);
+    expect(refusal instanceof CoreError && refusal.type).toEqual('Conflict');
+    expect(refusal instanceof CoreError && refusal.message).toEqual(
+      `The upgrade of Project "${project.id}" is in place and sharing it would leave references that lead nowhere. Repair each, then synchronize.`
+    );
+    expect(
+      refusal instanceof CoreError &&
+        Array.isArray(refusal.cause) &&
+        refusal.cause.map((item) => (item as { entryId: string }).entryId)
+    ).toEqual([referrer.id]);
+    // The Project opens in this version, so the editor repairs it here
+    expect(await coreVersionOf(path)).toEqual(core.coreVersion);
   });
 
   it('stops a sync that would take in what a newer Core saved', async function () {
