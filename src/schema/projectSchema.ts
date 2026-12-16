@@ -64,6 +64,15 @@ export type ProjectBranch = z.infer<typeof projectBranchSchema>;
 
 export const projectFileSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.project).readonly(),
+  /**
+   * The exact version of the Core that created or last upgraded the Project,
+   * which `create()` and `upgrade()` set and no save changes.
+   *
+   * A Core opens the Project while its own major and minor match, whichever
+   * patch is newer. It is the one Core version a Project holds, so every
+   * file in a commit has the shape this names in that commit.
+   */
+  coreVersion: versionSchema.readonly(),
   name: z.string().trim().min(1),
   description: z.string().trim().min(1),
   version: versionSchema,

@@ -394,7 +394,6 @@ describe('getEntrySchemaFromFieldDefinitions', () => {
     const valid = {
       objectType: 'entry',
       id: uuid(),
-      coreVersion: '0.16.0',
       created: new Date().toISOString(),
       updated: null,
       values: {
@@ -422,7 +421,6 @@ describe('getEntrySchemaFromFieldDefinitions', () => {
     const parsed = schema.parse({
       objectType: 'entry',
       id: uuid(),
-      coreVersion: '0.16.0',
       created: new Date().toISOString(),
       updated: null,
       values: { title: value, subtitle: value },

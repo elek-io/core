@@ -26,7 +26,7 @@ const contract = await core.contracts.export({
 });
 ```
 
-- `collections` and `components` hold `collection.json` and `component.json` files as they are, ids and `coreVersion` included. Field definition ids are the identity a Mapping binds to.
+- `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.
 - So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.

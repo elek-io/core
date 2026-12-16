@@ -1,16 +1,16 @@
 import { z } from '@hono/zod-openapi';
-import type { Version } from './baseSchema.js';
+import { versionSchema, type Version } from './baseSchema.js';
 
 /**
- * The least a file has to satisfy to be considered for an upgrade, a Core
+ * The least `project.json` has to satisfy for its Core version to be read, a
  * version to compare.
  *
- * The upgrade reads a file before any current schema applies to it, because
- * one an older Core wrote may not satisfy it. That is the point of the
- * upgrade. Every other key passes through untouched for the migrations.
+ * The guard and the upgrade read it before any current schema applies to it,
+ * because one an older Core wrote may not satisfy that schema. That is the
+ * point of the upgrade. Every other key passes through untouched.
  */
 export const upgradeableFileSchema = z.looseObject({
-  coreVersion: z.string(),
+  coreVersion: versionSchema,
 });
 export type UpgradeableFile = z.infer<typeof upgradeableFileSchema>;
 
@@ -21,7 +21,8 @@ export interface Migration {
   to: Version;
   /**
    * Pure function: receives loose-parsed data, returns a new transformed object.
-   * Must NOT mutate the input. Must NOT set `coreVersion`, which is handled by `applyMigrations`.
+   * Must NOT mutate the input. Must NOT set `coreVersion`, which only
+   * `project.json` carries.
    */
   run: (data: Record<string, unknown>) => Record<string, unknown>;
 }

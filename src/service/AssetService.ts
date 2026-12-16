@@ -25,6 +25,7 @@ import {
   type UpdateAssetProps,
   type AssetHistoryProps,
   type GitCommit,
+  type Version,
   assetHistorySchema,
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
@@ -45,7 +46,6 @@ import type { LogService } from './LogService.js';
  * @see ../../docs/asset-management.md
  */
 export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
-  private readonly coreVersion: string;
   private readonly referenceService: ReferenceService;
 
   protected entityFileSchema = assetFileSchema;
@@ -64,7 +64,6 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
   }
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -83,7 +82,6 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
       gitService
     );
 
-    this.coreVersion = coreVersion;
     this.referenceService = referenceService;
   }
 
@@ -138,7 +136,6 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
           ...validatedAssetProps,
           objectType: 'asset',
           id,
-          coreVersion: this.coreVersion,
           created: datetime(),
           updated: null,
           extension: fileType.extension,
@@ -190,7 +187,13 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
           this.pathTo.assetFile(props.projectId, props.id),
           props.commitHash
         );
-        const assetFile = this.migrate(JSON.parse(content));
+        const assetFile = this.migrate(
+          await this.readProjectVersionAtCommit(
+            props.projectId,
+            props.commitHash
+          ),
+          JSON.parse(content)
+        );
         const assetPath = this.pathTo.asset(
           props.projectId,
           props.id,
@@ -555,13 +558,14 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
   }
 
   /**
-   * Migrates a potentially outdated Asset file to the current schema.
+   * Migrates a potentially outdated Asset file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedAssetFile: unknown) {
-    return migrateAssetFile(this.coreVersion, potentiallyOutdatedAssetFile);
+  public migrate(fromVersion: Version, potentiallyOutdatedAssetFile: unknown) {
+    return migrateAssetFile(fromVersion, potentiallyOutdatedAssetFile);
   }
 }

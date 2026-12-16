@@ -1,45 +1,43 @@
-import Semver from 'semver';
 import type { Migration } from '../../schema/migrationSchema.js';
 import type { Version } from '../../schema/baseSchema.js';
-import { CoreError } from '../../util/shared.js';
+import {
+  compareCoreVersion,
+  versionSkewError,
+} from '../../util/coreVersion.js';
 
 /**
- * Walks `data` forward to `targetVersion`, one registered migration at a time.
- * It clones its input and reads no disk.
+ * Walks `data` forward from `fromVersion`, one registered migration at a
+ * time. It clones its input and reads no disk.
  *
- * Two decisions the loop does not explain: data whose `coreVersion` is newer
- * than `targetVersion` throws `VersionSkew` naming both versions rather than
- * being stamped down, and an older version with no migration whose `from`
- * matches is assumed backward-compatible and simply stamped to the target.
+ * `fromVersion` is the Core version of the `project.json` the data belongs
+ * to, because no other file carries one. Data a newer major or minor wrote
+ * throws `VersionSkew` naming both versions rather than being migrated, and
+ * an older version with no migration whose `from` matches is assumed
+ * backward-compatible and handed back as it is.
  */
 export function applyMigrations(
   data: Record<string, unknown>,
   migrations: Migration[],
-  targetVersion: Version
+  fromVersion: Version
 ): Record<string, unknown> {
-  let current = structuredClone(data);
-
-  while (current['coreVersion'] !== targetVersion) {
-    const currentVersion = current['coreVersion'];
-    if (
-      typeof currentVersion === 'string' &&
-      Semver.valid(currentVersion) !== null &&
-      Semver.gt(currentVersion, targetVersion)
-    ) {
-      throw CoreError.versionSkew(
-        `The data was written by @elek-io/core "${currentVersion}" but "${targetVersion}" is installed. Update the "@elek-io/core" dependency to "${currentVersion}" or newer.`
-      );
-    }
-
-    const migration = migrations.find((m) => m.from === current['coreVersion']);
-    if (!migration) {
-      // No migration registered for this older version = assume backward-compatible
-      current['coreVersion'] = targetVersion;
-      break;
-    }
-    current = migration.run(current);
-    current['coreVersion'] = migration.to;
+  if (compareCoreVersion(fromVersion) === 'newer') {
+    throw versionSkewError({
+      what: 'The data',
+      version: fromVersion,
+      comparison: 'newer',
+    });
   }
 
-  return current;
+  let current = structuredClone(data);
+  let version = fromVersion;
+  for (;;) {
+    const migration = migrations.find((candidate) => {
+      return candidate.from === version;
+    });
+    if (migration === undefined) {
+      return current;
+    }
+    current = migration.run(current);
+    version = migration.to;
+  }
 }

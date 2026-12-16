@@ -39,6 +39,7 @@ import {
   type FieldDefinition,
   type ProjectLanguages,
   type Uuid,
+  type Version,
   type Value,
   projectScopeSchema,
 } from '../schema/index.js';
@@ -85,7 +86,6 @@ export class CollectionService
   extends AbstractSlugIndexedEntityService<CollectionFile>
   implements CrudServiceWithListCount<Collection>
 {
-  private coreVersion: string;
   private referenceService: ReferenceService;
 
   protected entityFileSchema = collectionFileSchema;
@@ -102,7 +102,6 @@ export class CollectionService
   }
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -121,7 +120,6 @@ export class CollectionService
       gitService
     );
 
-    this.coreVersion = coreVersion;
     this.referenceService = referenceService;
   }
 
@@ -187,7 +185,6 @@ export class CollectionService
           ...validatedCollectionProps,
           objectType: 'collection',
           id,
-          coreVersion: this.coreVersion,
           isSingleEntry: validatedProps.isSingleEntry ?? false,
           slug: {
             singular: slug(validatedProps.slug.singular),
@@ -242,7 +239,13 @@ export class CollectionService
             ),
             validatedProps.commitHash
           );
-          const collectionFile = this.migrate(JSON.parse(content));
+          const collectionFile = this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          );
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the caller's narrowing claim, see contributing/linting.md
           return this.toCollection(collectionFile) as T;
         }
@@ -817,15 +820,19 @@ export class CollectionService
   }
 
   /**
-   * Migrates a potentially outdated Collection file to the current schema.
+   * Migrates a potentially outdated Collection file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedCollectionFile: unknown) {
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedCollectionFile: unknown
+  ) {
     return migrateCollectionFile(
-      this.coreVersion,
+      fromVersion,
       potentiallyOutdatedCollectionFile
     );
   }

@@ -34,6 +34,7 @@ import {
   type ThemeContract,
   type ThemeVersionsProps,
   type Uuid,
+  type Version,
 } from '../schema/index.js';
 import {
   classifyContractDuplicates,
@@ -100,7 +101,8 @@ export class ContractService extends AbstractEntityService {
 
   /**
    * The Project's Collections and Components as a Contract, under the given
-   * name and version. Nothing is written, the caller decides where it goes.
+   * name and version and with the version of this Core at its top. Nothing
+   * is written, the caller decides where it goes.
    *
    * Throws `BadRequest` naming every Collection and Component a field
    * definition points at that the Project does not hold, because a Contract
@@ -128,6 +130,7 @@ export class ContractService extends AbstractEntityService {
         }
 
         return contractSchema.parse({
+          coreVersion: this.coreVersion,
           name: validatedProps.name,
           version: validatedProps.version,
           collections,
@@ -403,17 +406,18 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
-   * Migrates a potentially outdated `contract.json` to the current schema.
+   * Migrates a potentially outdated `contract.json` to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedContractFile: unknown) {
-    return migrateContractFile(
-      this.coreVersion,
-      potentiallyOutdatedContractFile
-    );
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedContractFile: unknown
+  ) {
+    return migrateContractFile(fromVersion, potentiallyOutdatedContractFile);
   }
 
   /**
@@ -508,7 +512,6 @@ export class ContractService extends AbstractEntityService {
   /** What a file this Core creates now carries, whatever Core wrote it before */
   private createdNow() {
     return {
-      coreVersion: this.coreVersion,
       created: datetime(),
       updated: null,
     };

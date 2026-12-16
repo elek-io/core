@@ -476,11 +476,10 @@ describe('DestinationService', function () {
     });
 
     it('migrates a Destination file an older Core wrote', async function () {
-      const { website } = await websiteOf('migrated-from.example');
+      await websiteOf('migrated-from.example');
       const file = {
         objectType: 'destination',
         id: uuid(),
-        coreVersion: '0.1.0',
         created: '2026-01-01T00:00:00.000Z',
         updated: null,
         name: 'migrated.example',
@@ -491,15 +490,12 @@ describe('DestinationService', function () {
         createdFromTheme: { collectionIds: [], componentIds: [] },
       };
 
-      // Stamped with the version of the Core that migrated it, which is
-      // the one it writes a Destination under
-      expect(core.destinations.migrate(file)).toEqual({
-        ...file,
-        coreVersion: website.coreVersion,
-      });
-      expect(() => core.destinations.migrate({ ...file, kind: 'ftp' })).toThrow(
-        'cannot be migrated'
-      );
+      // Migrated from the version of the Project's own project.json, and
+      // the file carries none of its own
+      expect(core.destinations.migrate('0.1.0', file)).toEqual(file);
+      expect(() =>
+        core.destinations.migrate('0.1.0', { ...file, kind: 'ftp' })
+      ).toThrow('cannot be migrated');
     });
   });
 

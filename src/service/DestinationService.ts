@@ -34,6 +34,7 @@ import {
   type CollectionMapping,
   type ComponentFile,
   type Contract,
+  type ContractCopy,
   type ContractFile,
   type ContractOrigin,
   type ContractVersionFile,
@@ -63,6 +64,7 @@ import {
   type SwitchDestinationVersionProps,
   type UpdateDestinationProps,
   type Uuid,
+  type Version,
   type Value,
 } from '../schema/index.js';
 import { collectionUpdateProps } from '../util/collection.js';
@@ -118,13 +120,11 @@ export class DestinationService
   extends AbstractEntityService
   implements CrudServiceWithListCount<Destination>
 {
-  private coreVersion: string;
   private contractService: ContractService;
   private collectionService: CollectionService;
   private componentService: ComponentService;
 
   public constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -144,7 +144,6 @@ export class DestinationService
       jsonFileService,
       cacheService
     );
-    this.coreVersion = coreVersion;
     this.contractService = contractService;
     this.collectionService = collectionService;
     this.componentService = componentService;
@@ -200,7 +199,6 @@ export class DestinationService
         const destinationFile: DestinationFile = {
           objectType: 'destination',
           id,
-          coreVersion: this.coreVersion,
           created: datetime(),
           updated: null,
           name: validatedProps.name,
@@ -251,7 +249,15 @@ export class DestinationService
           destinationFilePath,
           validatedProps.commitHash
         );
-        return this.toDestination(this.migrate(JSON.parse(content)));
+        return this.toDestination(
+          this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          )
+        );
       }
     );
   }
@@ -485,15 +491,19 @@ export class DestinationService
   }
 
   /**
-   * Migrates a potentially outdated Destination file to the current schema.
+   * Migrates a potentially outdated Destination file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedDestinationFile: unknown) {
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedDestinationFile: unknown
+  ) {
     return migrateDestinationFile(
-      this.coreVersion,
+      fromVersion,
       potentiallyOutdatedDestinationFile
     );
   }
@@ -1378,7 +1388,7 @@ export class DestinationService
     projectId: Uuid,
     through: {
       destination: DestinationFile;
-      contract: Contract;
+      contract: ContractCopy;
       mapping: Mapping;
     }
   ): Promise<DestinationIssue[]> {
@@ -1556,7 +1566,6 @@ export class DestinationService
           file: {
             objectType: 'contract',
             id,
-            coreVersion: this.coreVersion,
             created: datetime(),
             updated: null,
             name: contract.name,
@@ -1630,7 +1639,7 @@ export class DestinationService
     isWaitingVersion = false
   ): Promise<{
     destination: DestinationFile;
-    contract: Contract;
+    contract: ContractCopy;
     mapping: Mapping;
   }> {
     const destination = await this.read({ projectId, id });
@@ -1839,7 +1848,7 @@ export class DestinationService
   private async planComponents(props: {
     projectId: Uuid;
     destination: DestinationFile;
-    contract: Contract;
+    contract: ContractCopy;
     fieldDefinitions: readonly FieldDefinitionOrGroup[];
   }): Promise<{ held: Map<Uuid, Uuid>; toCreate: ComponentFile[] }> {
     const needed = contractComponentsNeeded({
@@ -2104,7 +2113,10 @@ function withoutVersions(kept: KeptContract): ContractFile {
  * Collection of the Contract nothing names is one no Mapping, Value or
  * create can be about.
  */
-function contractCollectionOf(contract: Contract, id: Uuid): CollectionFile {
+function contractCollectionOf(
+  contract: ContractCopy,
+  id: Uuid
+): CollectionFile {
   const collection = contract.collections.find((candidate) => {
     return candidate.id === id;
   });

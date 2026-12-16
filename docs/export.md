@@ -30,7 +30,7 @@ Each Project is exported with its content inlined as `assets`, `components` and 
 
 The `separate` template writes the same content as arrays in its own files instead, see below.
 
-References inside Entry values are kept as **ids, not resolved** - a consumer cross-references them against the exported Assets and Entries. Every object keeps its full metadata envelope (`id`, `coreVersion`, `created`, `updated`, and so on).
+References inside Entry values are kept as **ids, not resolved** - a consumer cross-references them against the exported Assets and Entries. Every object keeps its full metadata envelope (`id`, `created`, `updated`, and so on).
 
 Whether the actual Asset **binaries** are included depends on the template.
 

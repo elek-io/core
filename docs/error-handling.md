@@ -91,7 +91,7 @@ Two surfaces parse no props, so each one drops a key it does not know:
 | `core.git`, its options objects and the props of `core.git.readFileAtRemoteTag()` | `core.git.init(path, { initalBranch: 'draft' })` makes a repository on git's own default branch rather than on `draft`. `core.git.tags` is not part of this and refuses an unknown key |
 | `core.references.findEntriesReferencing()` | `{ projectId, collectionId, entryIdd }` scans for what references the whole Collection rather than the Entry, because the key that is spelled right is what says which target it is |
 
-So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `coreVersion`, `created` and `updated`, which no call takes. A Project also carries `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take:
+So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `created` and `updated`, which no call takes. A Project also carries `coreVersion`, `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take:
 
 ```typescript
 const collection = await core.collections.read({ projectId, id });

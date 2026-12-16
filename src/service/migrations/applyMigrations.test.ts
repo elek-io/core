@@ -1,31 +1,35 @@
+import Semver from 'semver';
 import { describe, expect, it } from 'vitest';
 import type { Migration } from '../../schema/migrationSchema.js';
+import { installedCoreVersion } from '../../util/coreVersion.js';
 import { CoreError } from '../../util/shared.js';
 import { applyMigrations } from './applyMigrations.js';
 
-describe('applyMigrations', () => {
-  it('stamps version and leaves data unchanged when migration array is empty', () => {
-    const data = { coreVersion: '1.0.0', name: 'test' };
-    const result = applyMigrations(data, [], '2.0.0');
+/**
+ * Every version below is older than any Core that was ever released, or is
+ * derived from the installed one, because the chain starts at the version of
+ * the Project's own `project.json` and anything newer is refused.
+ */
 
-    expect(result['coreVersion']).toBe('2.0.0');
-    expect(result['name']).toBe('test');
-    // Original must not be mutated
-    expect(data.coreVersion).toBe('1.0.0');
+describe('applyMigrations', () => {
+  it('leaves data unchanged when the migration array is empty', () => {
+    const data = { name: 'test' };
+    const result = applyMigrations(data, [], '0.1.0');
+
+    expect(result).toStrictEqual({ name: 'test' });
   });
 
-  it('applies a single migration step', () => {
+  it('writes no Core version into the data it migrates', () => {
     const migrations: Migration[] = [
       {
-        from: '1.0.0',
-        to: '2.0.0',
+        from: '0.1.0',
+        to: '0.2.0',
         run: (data) => ({ ...data, newField: 'added' }),
       },
     ];
-    const data = { coreVersion: '1.0.0', name: 'test' };
-    const result = applyMigrations(data, migrations, '2.0.0');
+    const result = applyMigrations({ name: 'test' }, migrations, '0.1.0');
 
-    expect(result['coreVersion']).toBe('2.0.0');
+    expect(result['coreVersion']).toBeUndefined();
     expect(result['newField']).toBe('added');
     expect(result['name']).toBe('test');
   });
@@ -33,37 +37,32 @@ describe('applyMigrations', () => {
   it('applies a multi-step chain sequentially', () => {
     const migrations: Migration[] = [
       {
-        from: '1.0.0',
-        to: '1.1.0',
+        from: '0.1.0',
+        to: '0.2.0',
         run: (data) => ({ ...data, step1: true }),
       },
       {
-        from: '1.1.0',
-        to: '2.0.0',
+        from: '0.2.0',
+        to: '0.3.0',
         run: (data) => ({ ...data, step2: true }),
       },
     ];
-    const data = { coreVersion: '1.0.0' };
-    const result = applyMigrations(data, migrations, '2.0.0');
+    const result = applyMigrations({}, migrations, '0.1.0');
 
-    expect(result['coreVersion']).toBe('2.0.0');
     expect(result['step1']).toBe(true);
     expect(result['step2']).toBe(true);
   });
 
-  it('stamps target version when no migration matches the current version', () => {
+  it('runs nothing when no migration matches the version it starts from', () => {
     const migrations: Migration[] = [
       {
-        from: '1.0.0',
-        to: '1.1.0',
+        from: '0.1.0',
+        to: '0.2.0',
         run: (data) => ({ ...data, transformed: true }),
       },
     ];
-    // Starting at 1.5.0, no migration from 1.5.0 exists
-    const data = { coreVersion: '1.5.0', name: 'test' };
-    const result = applyMigrations(data, migrations, '2.0.0');
+    const result = applyMigrations({ name: 'test' }, migrations, '0.1.5');
 
-    expect(result['coreVersion']).toBe('2.0.0');
     expect(result['name']).toBe('test');
     expect(result['transformed']).toBeUndefined();
   });
@@ -71,8 +70,8 @@ describe('applyMigrations', () => {
   it('does not mutate the original data (deep clone)', () => {
     const migrations: Migration[] = [
       {
-        from: '1.0.0',
-        to: '2.0.0',
+        from: '0.1.0',
+        to: '0.2.0',
         run: (data) => {
           const result = { ...data };
           result['nested'] = { changed: true };
@@ -80,35 +79,43 @@ describe('applyMigrations', () => {
         },
       },
     ];
-    const data = { coreVersion: '1.0.0', nested: { original: true } };
-    const result = applyMigrations(data, migrations, '2.0.0');
+    const data = { nested: { original: true } };
+    const result = applyMigrations(data, migrations, '0.1.0');
 
-    expect((data.nested as Record<string, unknown>)['original']).toBe(true);
-    expect((data.nested as Record<string, unknown>)['changed']).toBeUndefined();
+    expect(data.nested['original']).toBe(true);
     expect((result['nested'] as Record<string, unknown>)['changed']).toBe(true);
   });
 
-  it('throws a VersionSkew error when data is newer than the target version', () => {
-    const data = { coreVersion: '2.1.0', name: 'test' };
+  it('throws VersionSkew for a newer minor than the installed Core', () => {
+    const newer = `${Semver.major(installedCoreVersion)}.${
+      Semver.minor(installedCoreVersion) + 1
+    }.0`;
 
     let error: unknown = null;
     try {
-      applyMigrations(data, [], '2.0.0');
+      applyMigrations({ name: 'test' }, [], newer);
     } catch (e) {
       error = e;
     }
 
     expect(error).toBeInstanceOf(CoreError);
     expect(error instanceof CoreError && error.type).toEqual('VersionSkew');
-    expect(error instanceof CoreError && error.message).toContain('2.1.0');
-    expect(error instanceof CoreError && error.message).toContain('2.0.0');
+    expect(error instanceof CoreError && error.reason).toEqual(
+      'newer_core_version'
+    );
+    expect(error instanceof CoreError && error.message).toContain(newer);
+    expect(error instanceof CoreError && error.message).toContain(
+      installedCoreVersion
+    );
   });
 
-  it('returns data unchanged when already at target version', () => {
-    const data = { coreVersion: '2.0.0', name: 'test' };
-    const result = applyMigrations(data, [], '2.0.0');
+  it('migrates a newer patch of the installed minor, which changes nothing', () => {
+    const newerPatch = `${Semver.major(installedCoreVersion)}.${Semver.minor(
+      installedCoreVersion
+    )}.${Semver.patch(installedCoreVersion) + 1}`;
 
-    expect(result['coreVersion']).toBe('2.0.0');
-    expect(result['name']).toBe('test');
+    expect(applyMigrations({ name: 'test' }, [], newerPatch)).toStrictEqual({
+      name: 'test',
+    });
   });
 });

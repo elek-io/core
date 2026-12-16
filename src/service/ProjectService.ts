@@ -6,7 +6,7 @@ import type {
   Asset,
   Collection,
   Component,
-  Contract,
+  ContractCopy,
   DestinationFile,
   Entry,
   FileReference,
@@ -918,6 +918,7 @@ export class ProjectService
           () =>
             this.upgradeAllObjectFiles(
               props.id,
+              currentProjectFile.coreVersion,
               assetReferences,
               componentReferences,
               collectionReferences,
@@ -1049,6 +1050,7 @@ export class ProjectService
    */
   private async upgradeAllObjectFiles(
     projectId: string,
+    fromVersion: Version,
     assetReferences: FileReference[],
     componentReferences: FileReference[],
     collectionReferences: FileReference[],
@@ -1056,15 +1058,25 @@ export class ProjectService
     destinationReferences: FileReference[]
   ): Promise<void> {
     for (const reference of assetReferences) {
-      await this.upgradeObjectFile(projectId, 'asset', reference);
+      await this.upgradeObjectFile(projectId, fromVersion, 'asset', reference);
     }
 
     for (const reference of componentReferences) {
-      await this.upgradeObjectFile(projectId, 'component', reference);
+      await this.upgradeObjectFile(
+        projectId,
+        fromVersion,
+        'component',
+        reference
+      );
     }
 
     for (const reference of collectionReferences) {
-      await this.upgradeObjectFile(projectId, 'collection', reference);
+      await this.upgradeObjectFile(
+        projectId,
+        fromVersion,
+        'collection',
+        reference
+      );
     }
 
     for (const collectionReference of collectionReferences) {
@@ -1076,6 +1088,7 @@ export class ProjectService
       for (const reference of entryReferences) {
         await this.upgradeObjectFile(
           projectId,
+          fromVersion,
           'entry',
           reference,
           collectionReference.id
@@ -1086,11 +1099,21 @@ export class ProjectService
     // After the Collections, because a Destination's Mapping reads through
     // them, and after the Contracts it follows
     for (const reference of contractReferences) {
-      await this.upgradeObjectFile(projectId, 'contract', reference);
+      await this.upgradeObjectFile(
+        projectId,
+        fromVersion,
+        'contract',
+        reference
+      );
     }
 
     for (const reference of destinationReferences) {
-      await this.upgradeObjectFile(projectId, 'destination', reference);
+      await this.upgradeObjectFile(
+        projectId,
+        fromVersion,
+        'destination',
+        reference
+      );
     }
   }
 
@@ -1433,7 +1456,7 @@ export class ProjectService
     );
     // The copy of each version a website uses or waits with, which its
     // Mapping is read against
-    const copies = new Map<string, Contract>();
+    const copies = new Map<string, ContractCopy>();
     for (const destination of destinations.list) {
       for (const version of [
         destination.contract.version,
@@ -2082,6 +2105,7 @@ export class ProjectService
 
   private async upgradeObjectFile(
     projectId: string,
+    fromVersion: Version,
     objectType: ObjectType,
     reference: FileReference,
     collectionId?: string
@@ -2091,7 +2115,10 @@ export class ProjectService
         const assetFilePath = this.pathTo.assetFile(projectId, reference.id);
         const prevAssetFile =
           await this.jsonFileService.unsafeRead(assetFilePath);
-        const migratedAssetFile = this.assetService.migrate(prevAssetFile);
+        const migratedAssetFile = this.assetService.migrate(
+          fromVersion,
+          prevAssetFile
+        );
         await this.assetService.update({
           projectId,
           id: migratedAssetFile.id,
@@ -2119,8 +2146,10 @@ export class ProjectService
         );
         const prevComponentFile =
           await this.jsonFileService.unsafeRead(componentFilePath);
-        const migratedComponentFile =
-          this.componentService.migrate(prevComponentFile);
+        const migratedComponentFile = this.componentService.migrate(
+          fromVersion,
+          prevComponentFile
+        );
         await this.updateAcceptingMigrationContentLoss(
           projectId,
           objectType,
@@ -2156,8 +2185,10 @@ export class ProjectService
         );
         const prevCollectionFile =
           await this.jsonFileService.unsafeRead(collectionFilePath);
-        const migratedCollectionFile =
-          this.collectionService.migrate(prevCollectionFile);
+        const migratedCollectionFile = this.collectionService.migrate(
+          fromVersion,
+          prevCollectionFile
+        );
         await this.updateAcceptingMigrationContentLoss(
           projectId,
           objectType,
@@ -2194,7 +2225,10 @@ export class ProjectService
         );
         const prevEntryFile =
           await this.jsonFileService.unsafeRead(entryFilePath);
-        const migratedEntryFile = this.entryService.migrate(prevEntryFile);
+        const migratedEntryFile = this.entryService.migrate(
+          fromVersion,
+          prevEntryFile
+        );
         await this.entryService.update({
           projectId,
           collectionId,
@@ -2226,7 +2260,7 @@ export class ProjectService
         const prevContractFile =
           await this.jsonFileService.unsafeRead(contractFilePath);
         const migratedContractFile = migrateContractFile(
-          this.coreVersion,
+          fromVersion,
           prevContractFile
         );
         await this.writeMigratedFile(
@@ -2247,7 +2281,7 @@ export class ProjectService
         const prevDestinationFile =
           await this.jsonFileService.unsafeRead(destinationFilePath);
         const migratedDestinationFile = migrateDestinationFile(
-          this.coreVersion,
+          fromVersion,
           prevDestinationFile
         );
         await this.writeMigratedFile(
@@ -2313,5 +2347,5 @@ interface MergedProject {
   entries: Map<string, Entry[]>;
   destinations: DestinationFile[];
   /** The Contract copies the websites read, keyed `<contractId>@<version>` */
-  copies: Map<string, Contract>;
+  copies: Map<string, ContractCopy>;
 }

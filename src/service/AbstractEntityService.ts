@@ -12,6 +12,7 @@ import {
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
+  upgradeableFileSchema,
   type CollectionFile,
   type ComponentFile,
   type ContractFile,
@@ -24,6 +25,7 @@ import {
   type ServiceType,
   type UnreadableObject,
   type Uuid,
+  type Version,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
 import { unreadableOf } from '../util/unreadable.js';
@@ -152,6 +154,28 @@ export abstract class AbstractEntityService extends AbstractService {
       this.pathTo.projectFile(projectId),
       projectFileSchema
     );
+  }
+
+  /**
+   * The Core version of `project.json` as it was at `commitHash`, which
+   * every read of a file at that commit migrates from.
+   *
+   * No other file carries a Core version, so every file in a commit has the
+   * shape the `project.json` of that same commit names.
+   *
+   * @see ../../contributing/migration-and-history-flow.md
+   */
+  protected async readProjectVersionAtCommit(
+    projectId: Uuid,
+    commitHash: string
+  ): Promise<Version> {
+    const content = await this.gitService.getFileContentAtCommit(
+      this.pathTo.project(projectId),
+      this.pathTo.projectFile(projectId),
+      commitHash
+    );
+    const projectFile = upgradeableFileSchema.parse(JSON.parse(content));
+    return projectFile.coreVersion;
   }
 
   /**

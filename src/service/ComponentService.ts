@@ -39,6 +39,7 @@ import {
   type FieldDefinition,
   type ProjectLanguages,
   type Uuid,
+  type Version,
   type Value,
   projectScopeSchema,
 } from '../schema/index.js';
@@ -86,8 +87,6 @@ export class ComponentService
   extends AbstractSlugIndexedEntityService<ComponentFile>
   implements CrudServiceWithListCount<Component>
 {
-  private coreVersion: string;
-
   protected entityFileSchema = componentFileSchema;
   protected entityObjectType = objectTypeSchema.enum.component;
 
@@ -102,7 +101,6 @@ export class ComponentService
   }
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -119,8 +117,6 @@ export class ComponentService
       cacheService,
       gitService
     );
-
-    this.coreVersion = coreVersion;
   }
 
   /**
@@ -191,7 +187,6 @@ export class ComponentService
           ...validatedComponentProps,
           objectType: 'component',
           id,
-          coreVersion: this.coreVersion,
           slug: validatedProps.slug,
           created: datetime(),
           updated: null,
@@ -245,7 +240,13 @@ export class ComponentService
             ),
             validatedProps.commitHash
           );
-          const componentFile = this.migrate(JSON.parse(content));
+          const componentFile = this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          );
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the caller's narrowing claim, see contributing/linting.md
           return this.toComponent(componentFile) as T;
         }
@@ -884,17 +885,18 @@ export class ComponentService
   }
 
   /**
-   * Migrates a potentially outdated Component file to the current schema.
+   * Migrates a potentially outdated Component file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedComponentFile: unknown) {
-    return migrateComponentFile(
-      this.coreVersion,
-      potentiallyOutdatedComponentFile
-    );
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedComponentFile: unknown
+  ) {
+    return migrateComponentFile(fromVersion, potentiallyOutdatedComponentFile);
   }
 
   private toComponent(componentFile: ComponentFile): Component {

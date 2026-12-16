@@ -643,9 +643,9 @@ describe('An Asset keeps its name and carries a slug', function () {
       expect(before.list.map(({ id }) => id)).not.toContain(asset.id);
       expect(before.unreadable.map(({ id }) => id)).toContain(asset.id);
       // The path an older Project's upgrade takes refuses it too
-      expect(() => reader.assets.migrate(withoutTheSlug)).toThrow(
-        expect.objectContaining({ type: 'BadRequest' })
-      );
+      expect(() =>
+        reader.assets.migrate(project.coreVersion, withoutTheSlug)
+      ).toThrow(expect.objectContaining({ type: 'BadRequest' }));
 
       // The step the release notes name: add the key by hand, copying the
       // name the older Core had slugified

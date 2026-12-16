@@ -84,7 +84,6 @@ function collection(
   return {
     objectType: 'collection',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { singular: { en: 'Car' }, plural: { en: 'Cars' } },
@@ -104,7 +103,6 @@ function component(
   return {
     objectType: 'component',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { en: 'Hero' },
@@ -245,6 +243,7 @@ function contractOf(props: {
   components?: ComponentFile[];
 }): Contract {
   return {
+    coreVersion: '0.28.0',
     name: '@acme/dealer-site',
     version: '1.0.0',
     collections: props.collections ?? [],

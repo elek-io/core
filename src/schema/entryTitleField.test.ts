@@ -151,7 +151,6 @@ function makeCollectionFile(
   return {
     objectType: 'collection',
     id: uuid(),
-    coreVersion: '1.0.0',
     created: ISO,
     updated: null,
     name: { singular: { en: 'Product' }, plural: { en: 'Products' } },
@@ -327,7 +326,6 @@ describe('the same rule on a create and on an update', () => {
     const {
       id: _id,
       objectType: _objectType,
-      coreVersion: _coreVersion,
       created: _created,
       updated: _updated,
       ...file

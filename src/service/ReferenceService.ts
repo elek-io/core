@@ -46,10 +46,7 @@ import type { PathTo } from '../util/node.js';
  * @see ../../contributing/reference-integrity.md
  */
 export class ReferenceService extends AbstractEntityService {
-  private coreVersion: string;
-
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -66,22 +63,21 @@ export class ReferenceService extends AbstractEntityService {
       jsonFileService,
       cacheService
     );
-
-    this.coreVersion = coreVersion;
   }
 
   /**
    * Reads an Entry file, fast-pathing a current-version file (which also
    * populates the cache) and falling back to `migrateEntryFile(unsafeRead)`
-   * only on a Zod shape mismatch. Older Entries (for example brought in by a
-   * pull or merge) may predate the current schema, so they are upgraded through
-   * the migration chain instead of throwing. Any other read error (a corrupt
-   * file, a permission error or an ENOENT race) is a real failure and propagates.
+   * only on a Zod shape mismatch. Older Entries, such as those a pull brought
+   * in, are upgraded through the migration chain instead of throwing. Any
+   * other read error is a real failure and propagates.
    *
-   * Shared by every on-demand Entry scan: the reverse and sync reference gates
-   * here, plus `EntryService.findUniqueValueConflicts` (uniqueness).
+   * The migration starts from the Core version of the Project's own
+   * `project.json`, read on that fallback alone. Shared by every on-demand
+   * Entry scan, `EntryService.findUniqueValueConflicts` included.
    */
   public async readEntryFileMigrating(
+    projectId: Uuid,
     entryFilePath: string
   ): Promise<EntryFile> {
     try {
@@ -90,8 +86,9 @@ export class ReferenceService extends AbstractEntityService {
       if (!(error instanceof z.ZodError)) {
         throw error;
       }
+      const projectFile = await this.readProjectFile(projectId);
       return migrateEntryFile(
-        this.coreVersion,
+        projectFile.coreVersion,
         await this.jsonFileService.unsafeRead(entryFilePath)
       );
     }
@@ -156,7 +153,10 @@ export class ReferenceService extends AbstractEntityService {
         );
         let entryFile: EntryFile;
         try {
-          entryFile = await this.readEntryFileMigrating(entryFilePath);
+          entryFile = await this.readEntryFileMigrating(
+            target.projectId,
+            entryFilePath
+          );
         } catch (error) {
           if (isSkippingUnreadable) {
             continue;
@@ -276,6 +276,7 @@ export class ReferenceService extends AbstractEntityService {
       )) {
         const entryId = entryReference.id;
         const entryFile = await this.readEntryFileMigrating(
+          projectId,
           this.pathTo.entryFile(projectId, collectionId, entryId)
         );
 

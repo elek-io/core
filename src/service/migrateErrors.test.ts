@@ -30,10 +30,16 @@ describe('Migrating a malformed file', function () {
 
   const services = [
     ['Project', (file: unknown) => core.projects.migrate(file)],
-    ['Collection', (file: unknown) => core.collections.migrate(file)],
-    ['Component', (file: unknown) => core.components.migrate(file)],
-    ['Entry', (file: unknown) => core.entries.migrate(file)],
-    ['Asset', (file: unknown) => core.assets.migrate(file)],
+    [
+      'Collection',
+      (file: unknown) => core.collections.migrate(coreVersion, file),
+    ],
+    [
+      'Component',
+      (file: unknown) => core.components.migrate(coreVersion, file),
+    ],
+    ['Entry', (file: unknown) => core.entries.migrate(coreVersion, file)],
+    ['Asset', (file: unknown) => core.assets.migrate(coreVersion, file)],
   ] as const;
 
   for (const [name, migrate] of services) {
@@ -48,12 +54,16 @@ describe('Migrating a malformed file', function () {
     it(`throws a CoreError when a ${name} file survives migration but stays invalid`, function () {
       expectBadRequest(() => migrate({ coreVersion, id: 'not-a-uuid' }));
     });
+
+    it(`throws a CoreError when a ${name} file holds no id`, function () {
+      expectBadRequest(() => migrate({ coreVersion }));
+    });
   }
 
-  it('keeps the VersionSkew a newer file raises', function () {
+  it('keeps the VersionSkew a newer Core version raises', function () {
     let error: unknown = null;
     try {
-      core.entries.migrate({ id: uuid(), coreVersion: '999.0.0' });
+      core.entries.migrate('999.0.0', { id: uuid() });
     } catch (caught) {
       error = caught;
     }

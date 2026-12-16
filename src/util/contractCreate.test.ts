@@ -106,7 +106,6 @@ function component(id: Uuid, slug: string, fields: FieldDefinition[]) {
   const file: ComponentFile = {
     objectType: 'component',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-26T00:00:00.000Z',
     updated: null,
     name: { en: slug },
@@ -119,6 +118,7 @@ function component(id: Uuid, slug: string, fields: FieldDefinition[]) {
 
 function contractOf(components: ComponentFile[]): Contract {
   return {
+    coreVersion: '0.28.0',
     name: '@acme/dealer-site',
     version: '1.0.0',
     collections: [],

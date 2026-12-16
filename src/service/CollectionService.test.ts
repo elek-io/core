@@ -1828,9 +1828,9 @@ describe('CollectionService - the field definition that titles an Entry', functi
       expect(reader.collections.isCollection(withoutTheChoice)).toBe(false);
 
       // The path an older Project's upgrade takes refuses it too
-      expect(() => reader.collections.migrate(withoutTheChoice)).toThrow(
-        expect.objectContaining({ type: 'BadRequest' })
-      );
+      expect(() =>
+        reader.collections.migrate(project.coreVersion, withoutTheChoice)
+      ).toThrow(expect.objectContaining({ type: 'BadRequest' }));
     } finally {
       // Back to what Core wrote, so the Project is left as it was found
       await Fs.writeFile(filePath, asWritten);
