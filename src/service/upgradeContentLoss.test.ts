@@ -45,6 +45,44 @@ vi.mock('./migrations/collectionMigrations.js', () => ({
   ],
 }));
 
+/** A plain text field definition, for a Collection a migration changes */
+function textField(id: string, slug: string): FieldDefinition {
+  return {
+    id,
+    slug,
+    valueType: 'string',
+    fieldType: 'text',
+    label: { en: slug, de: slug },
+    description: null,
+    defaultValue: null,
+    isRequired: false,
+    isDisabled: false,
+    isUnique: false,
+    inputWidth: '12',
+    min: null,
+    max: null,
+  };
+}
+
+/**
+ * Writes `project.json` under the given Core version and commits, which is
+ * the state an older Core left behind and the one version every file of the
+ * Project is migrated from.
+ */
+async function wroteCoreVersion(
+  projectId: string,
+  coreVersion: string
+): Promise<void> {
+  const filePath = core.util.pathTo.projectFile(projectId);
+  const onDisk = (await Fs.readJSON(filePath)) as Record<string, unknown>;
+  await Fs.writeJSON(filePath, { ...onDisk, coreVersion }, { spaces: 2 });
+  await core.git.add(core.util.pathTo.project(projectId), [filePath]);
+  await core.git.commit(core.util.pathTo.project(projectId), {
+    method: 'update',
+    reference: { objectType: 'project', id: projectId },
+  });
+}
+
 describe('upgrading a Project whose migration deletes content', function () {
   let project: Project & { destroy: () => Promise<void> };
 
@@ -76,21 +114,6 @@ describe('upgrading a Project whose migration deletes content', function () {
     const keptId = uuid();
     const goneId = uuid();
     const suffix = uuid();
-    const textField = (id: string, slug: string): FieldDefinition => ({
-      id,
-      slug,
-      valueType: 'string',
-      fieldType: 'text',
-      label: { en: slug, de: slug },
-      description: null,
-      defaultValue: null,
-      isRequired: false,
-      isDisabled: false,
-      isUnique: false,
-      inputWidth: '12',
-      min: null,
-      max: null,
-    });
 
     const collection = await core.collections.create({
       projectId: project.id,
@@ -126,26 +149,11 @@ describe('upgrading a Project whose migration deletes content', function () {
 
     // Put the Project back on the version the migration above starts from,
     // which is the one version every file of it is migrated from
-    const projectPath = core.util.pathTo.project(project.id);
     const collectionFilePath = core.util.pathTo.collectionFile(
       project.id,
       collection.id
     );
-    const projectFilePath = core.util.pathTo.projectFile(project.id);
-    const onDisk = (await Fs.readJSON(projectFilePath)) as Record<
-      string,
-      unknown
-    >;
-    await Fs.writeJSON(
-      projectFilePath,
-      { ...onDisk, coreVersion: '0.0.1' },
-      { spaces: 2 }
-    );
-    await core.git.add(projectPath, [projectFilePath]);
-    await core.git.commit(projectPath, {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    await wroteCoreVersion(project.id, '0.0.1');
 
     const warn = vi.spyOn(core.logger, 'warn');
     await core.projects.upgrade({ id: project.id });
@@ -174,16 +182,40 @@ describe('upgrading a Project whose migration deletes content', function () {
   });
 
   it('propagates an error that is not a content loss instead of accepting it', async function () {
+    // A Collection the migration above changes, and the version it starts
+    // from, so the upgrade writes that Collection and meets the refusal
+    const titleId = uuid();
+    const suffix = uuid();
+    await core.collections.create({
+      projectId: project.id,
+      icon: 'home',
+      name: {
+        singular: { en: 'Note', de: 'Note' },
+        plural: { en: 'Notes', de: 'Notes' },
+      },
+      description: { en: 'Notes', de: 'Notes' },
+      slug: { singular: `note-${suffix}`, plural: `notes-${suffix}` },
+      entryTitleFieldDefinitionId: titleId,
+      fieldDefinitions: [
+        textField(titleId, 'title'),
+        textField(uuid(), dropped.slug),
+      ],
+    });
+    await wroteCoreVersion(project.id, '0.0.1');
     const failure = CoreError.badRequest('Refused for another reason');
     const update = vi
       .spyOn(core.collections, 'update')
       .mockRejectedValueOnce(failure);
 
-    await expect(
-      core.projects.upgrade({ id: project.id, force: true })
-    ).rejects.toBe(failure);
+    await expect(core.projects.upgrade({ id: project.id })).rejects.toBe(
+      failure
+    );
 
     expect(update).toHaveBeenCalledTimes(1);
     update.mockRestore();
+    // The refusal left the Project as it was, so the upgrade is still there
+    expect(
+      (await core.projects.listOutdated()).list.map(({ id }) => id)
+    ).toContain(project.id);
   });
 });

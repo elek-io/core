@@ -1,5 +1,6 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import Semver from 'semver';
 import type { ZodType } from 'zod';
 import type {
@@ -17,7 +18,11 @@ import type {
   Version,
 } from '../schema/index.js';
 import {
+  assetFileSchema,
   cloneProjectSchema,
+  collectionFileSchema,
+  componentFileSchema,
+  entryFileSchema,
   flattenFieldDefinitions,
   contentChannelSchema,
   contractFileSchema,
@@ -73,8 +78,12 @@ import {
 } from '../schema/index.js';
 import {
   applyMigrations,
+  migrateAssetFile,
+  migrateCollectionFile,
+  migrateComponentFile,
   migrateContractFile,
   migrateDestinationFile,
+  migrateEntryFile,
   migrating,
   projectMigrations,
 } from './migrations/index.js';
@@ -85,6 +94,7 @@ import { redactUrlCredentials } from '../util/git.js';
 import { INITIAL_PROJECT_VERSION } from '../util/release.js';
 import { componentRingOf } from '../util/componentRing.js';
 import { rowsNotOfContract } from '../util/destinationCheck.js';
+import { compareCoreVersion, versionSkewError } from '../util/coreVersion.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
 import { unreadableOf } from '../util/unreadable.js';
 import {
@@ -241,6 +251,10 @@ export class ProjectService
    * history and every LFS object, checked out on a local `draft` tracking
    * the remote's. To build from content, use `provision()` instead.
    *
+   * A Project an older Core wrote comes down and shows with its upgrade,
+   * while one a newer Core wrote throws `VersionSkew` and leaves nothing on
+   * this computer.
+   *
    * Throws `PreconditionFailed` when the remote has no `draft` branch,
    * `Unauthorized` when no User is set and `Conflict` when the Project exists
    * locally, leaving nothing behind. A read-only Core clones with no git
@@ -267,10 +281,21 @@ export class ProjectService
           branch: draft,
         });
 
-        const projectFile = await this.jsonFileService.read(
-          Path.join(tmpProjectPath, 'project.json'),
-          projectFileSchema
+        // Read loosely, so a Project an older Core wrote comes down and
+        // shows with its upgrade rather than failing the download
+        const json = await this.jsonFileService.unsafeRead(
+          Path.join(tmpProjectPath, 'project.json')
         );
+        const loose = upgradeableFileSchema.parse(json);
+        const comparison = compareCoreVersion(loose.coreVersion);
+        if (comparison === 'newer') {
+          throw versionSkewError({
+            what: `The Project at "${redactUrlCredentials(props.url)}"`,
+            version: loose.coreVersion,
+            comparison,
+          });
+        }
+        const projectFile = this.migrate(json);
 
         const projectPath = this.pathTo.project(projectFile.id);
         const alreadyExists = await Fs.pathExists(projectPath);
@@ -853,14 +878,20 @@ export class ProjectService
   }
 
   /**
-   * Migrates and commits every Asset, Component, Collection, Entry, Contract
-   * and Destination file on a temporary `upgrade/core-<from>-to-<to>` branch,
-   * squash-merges that into `draft` and records an `upgrade` tag. A failure
-   * leaves `draft` untouched.
+   * Brings the Project to the installed Core's major and minor, in one
+   * commit that writes `project.json` and the files a migration changes and
+   * no other file, with an `upgrade` tag beside it.
    *
-   * Throws `UpgradeFailed` when the Project was written by a newer Core or is
-   * already up to date without `force`, and `PreconditionFailed` in read-only
-   * mode, on a provisioned copy and while the Project is off `draft`.
+   * It reads every file with the installed schemas first and changes nothing
+   * while one does not read. With a remote it takes in what teammates shared
+   * before it upgrades, and shares its result in the same step.
+   *
+   * Throws `UpgradeFailed` for a Project of another major or minor to
+   * upgrade from, `VersionSkew` for a remote a newer Core wrote, `Conflict`
+   * for a file it cannot read, and `PreconditionFailed` in read-only mode,
+   * on a provisioned copy and off `draft`.
+   *
+   * @see ../../docs/schema-changes.md
    */
   public upgrade(props: UpgradeProjectProps): Promise<void> {
     return this.mutating('upgrade', upgradeProjectSchema, props, async () => {
@@ -869,154 +900,392 @@ export class ProjectService
 
       const projectPath = this.pathTo.project(props.id);
       const projectFilePath = this.pathTo.projectFile(props.id);
-
-      const currentProjectFile = await this.ensureProjectIsUpgradeable(
+      const fromVersion = await this.ensureProjectIsUpgradeable(
         projectFilePath,
         props.force
       );
 
-      const assetReferences = await this.listReferences('asset', props.id);
-      const componentReferences = await this.listReferences(
-        'component',
-        props.id
-      );
-      const collectionReferences = await this.listReferences(
-        'collection',
-        props.id
-      );
-      const contractReferences = await this.listReferences(
-        'contract',
-        props.id
-      );
-      const destinationReferences = await this.listReferences(
-        'destination',
-        props.id
-      );
-
       this.logService.info({
         source: 'core',
-        message: `Attempting to upgrade Project "${props.id}" from Core version ${currentProjectFile.coreVersion} to ${this.coreVersion}`,
+        message: `Attempting to upgrade Project "${props.id}" from Core version ${fromVersion} to ${this.coreVersion}`,
         meta: {
           'elek.project.id': props.id,
-          'elek.upgrade.from_version': this.coreVersionOf(currentProjectFile),
+          'elek.upgrade.from_version': fromVersion,
           'elek.upgrade.to_version': this.coreVersion,
         },
       });
 
-      const upgradeBranchName = `upgrade/core-${currentProjectFile.coreVersion}-to-${this.coreVersion}`;
-
-      try {
-        await this.gitService.branches.switch(projectPath, upgradeBranchName, {
-          create: true,
-        });
-
-        // Most files are migrated through the same public update methods a
-        // consumer writes through, which refuse a Project off `draft`, so
-        // the upgrade allows its own calls on its own branch while they run.
-        // A Contract and a Destination are written by `writeMigratedFile`
-        // instead, which commits directly and never reaches that guard
-        await AbstractEntityService.upgradingOn(
-          projectPath,
-          upgradeBranchName,
-          () =>
-            this.upgradeAllObjectFiles(
-              props.id,
-              currentProjectFile.coreVersion,
-              assetReferences,
-              componentReferences,
-              collectionReferences,
-              contractReferences,
-              destinationReferences
-            )
-        );
-
-        // Persist the migrated Project file directly. update() intentionally
-        // omits coreVersion (not a user-updatable field), so routing through it
-        // would re-write the previous version and never bump it
-        const migratedProjectFile: ProjectFile = {
-          ...this.migrate(currentProjectFile),
-          coreVersion: this.coreVersion,
-          updated: datetime(),
-        };
-        await this.jsonFileService.update(
-          migratedProjectFile,
-          projectFilePath,
-          projectFileSchema
-        );
-        await this.gitService.add(projectPath, [projectFilePath]);
-        await this.gitService.commit(projectPath, {
-          method: 'update',
-          reference: {
-            objectType: 'project',
-            id: migratedProjectFile.id,
-          },
-        });
-        await this.gitService.branches.switch(
-          projectPath,
-          projectBranchSchema.enum.draft
-        );
-        await this.gitService.merge(projectPath, upgradeBranchName, {
-          squash: true,
-        });
-        await this.gitService.commit(projectPath, {
-          method: 'upgrade',
-          reference: {
-            objectType: 'project',
-            id: migratedProjectFile.id,
-          },
-        });
-        await this.gitService.tags.create({
-          path: projectPath,
-          message: {
-            type: 'upgrade',
-            coreVersion: migratedProjectFile.coreVersion,
-          },
-        });
-        await this.gitService.branches.delete(
-          projectPath,
-          upgradeBranchName,
-          true
-        );
-
-        this.logService.info({
-          source: 'core',
-          message: `Successfully upgraded Project "${props.id}" to Core version "${this.coreVersion}"`,
-          meta: {
-            'elek.project.id': props.id,
-            'elek.upgrade.from_version': this.coreVersionOf(currentProjectFile),
-            'elek.upgrade.to_version': this.coreVersion,
-          },
-        });
-      } catch (error) {
-        await this.cleanupFailedUpgrade(projectPath, upgradeBranchName);
-        throw error;
-      }
+      // The upgrade's own calls, which read and write a Project this Core
+      // opens only to upgrade it, and write on a branch of their own
+      const upgradeBranchName = `upgrade/core-${fromVersion}-to-${this.coreVersion}`;
+      return AbstractEntityService.upgradingOn(
+        projectPath,
+        upgradeBranchName,
+        () => this.upgradeProject(props, fromVersion, upgradeBranchName)
+      );
     });
   }
 
   /**
-   * Reads the Core version out of an entity file that has not been validated
-   * against a schema yet, without asserting a shape onto it.
+   * The upgrade itself, with the calls of every step already allowed on the
+   * Project and on its own branch.
    *
-   * The upgrade path reads files that may predate the current schema, so
-   * `unsafeRead` hands back `unknown` on purpose.
+   * @see ../../docs/schema-changes.md
    */
-  private coreVersionOf(file: unknown): string | null {
-    const parsed = upgradeableFileSchema.safeParse(file);
-    return parsed.success ? parsed.data.coreVersion : null;
+  private async upgradeProject(
+    props: UpgradeProjectProps,
+    fromVersion: Version,
+    upgradeBranchName: string
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(props.id);
+    const { draft } = projectBranchSchema.enum;
+
+    // Before anything changes, so a Project this Core cannot read whole
+    // stays exactly as it was found
+    await this.migratedObjectFiles(props.id, fromVersion);
+
+    const hasOrigin = await this.gitService.remotes.hasOrigin(projectPath);
+    const integrated = hasOrigin
+      ? await this.integrateBeforeUpgrade(props.id, projectPath, draft)
+      : { coreVersion: fromVersion, firstPushRefs: null };
+    const migrated = await this.migratedObjectFiles(
+      props.id,
+      integrated.coreVersion
+    );
+
+    try {
+      await this.gitService.branches.switch(projectPath, upgradeBranchName, {
+        create: true,
+      });
+
+      // Every file a migration changes, written the way a consumer writes
+      // it, so a Collection it changed cascades into its Entries. A file no
+      // migration changed is left as it is, so a teammate's edit of it does
+      // not meet a conflict at the next sync
+      for (const file of migrated) {
+        await this.upgradeObjectFile(
+          props.id,
+          integrated.coreVersion,
+          file.objectType,
+          file.reference,
+          file.collectionId
+        );
+      }
+
+      // Persist the migrated Project file directly. update() intentionally
+      // omits coreVersion (not a user-updatable field), so routing through it
+      // would re-write the previous version and never bump it
+      const projectFilePath = this.pathTo.projectFile(props.id);
+      const migratedProjectFile: ProjectFile = {
+        ...this.migrate(await this.jsonFileService.unsafeRead(projectFilePath)),
+        coreVersion: this.coreVersion,
+        updated: datetime(),
+      };
+      await this.jsonFileService.update(
+        migratedProjectFile,
+        projectFilePath,
+        projectFileSchema
+      );
+      await this.gitService.add(projectPath, [projectFilePath]);
+      await this.gitService.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: migratedProjectFile.id },
+      });
+      await this.gitService.branches.switch(projectPath, draft);
+      await this.gitService.merge(projectPath, upgradeBranchName, {
+        squash: true,
+      });
+      await this.gitService.commit(projectPath, {
+        method: 'upgrade',
+        reference: { objectType: 'project', id: migratedProjectFile.id },
+      });
+      await this.gitService.tags.create({
+        path: projectPath,
+        message: {
+          type: 'upgrade',
+          coreVersion: migratedProjectFile.coreVersion,
+        },
+      });
+      await this.gitService.branches.delete(
+        projectPath,
+        upgradeBranchName,
+        true
+      );
+    } catch (error) {
+      await this.cleanupFailedUpgrade(projectPath, upgradeBranchName);
+      throw error;
+    }
+
+    // The upgrade is in place from here on. What a sync checks before it
+    // pushes is checked the same way, and a broken rule keeps the upgraded
+    // tree rather than undoing it, so the editor fixes it in the Project
+    // this Core now opens and synchronizes
+    if (hasOrigin) {
+      await this.assertSharable(props.id);
+      await this.gitService.push(
+        projectPath,
+        integrated.firstPushRefs === null
+          ? undefined
+          : {
+              refs: integrated.firstPushRefs,
+              atomic: true,
+              setUpstream: true,
+            }
+      );
+    }
+
+    this.logService.info({
+      source: 'core',
+      message: `Successfully upgraded Project "${props.id}" to Core version "${this.coreVersion}", writing ${migrated.length} file(s) a migration changed`,
+      meta: {
+        'elek.project.id': props.id,
+        'elek.upgrade.from_version': fromVersion,
+        'elek.upgrade.to_version': this.coreVersion,
+      },
+    });
   }
 
   /**
-   * Verifies the Project can be upgraded.
+   * Fetches the remote and integrates its `draft` into the working copy
+   * before the upgrade is written, so two teammates never upgrade one
+   * Project apart. Answers the Core version the integrated tree carries and
+   * the refs of the first push, which is null while the remote holds the
+   * Project's `draft` to integrate.
    *
-   * Throws when the Projects Core version is ahead of the current Core version,
-   * or when it is already up to date and the upgrade was not forced.
-   * Returns the current Project file so the caller can migrate it.
+   * Throws `VersionSkew` before it integrates anything when a Core of a
+   * newer major or minor wrote the remote, so an upgrade of a Project a
+   * teammate took further changes nothing here.
+   */
+  private async integrateBeforeUpgrade(
+    projectId: string,
+    projectPath: string,
+    branch: string
+  ): Promise<{ coreVersion: Version; firstPushRefs: string[] | null }> {
+    // Asked of the remote rather than read off the remote-tracking refs,
+    // which a fetch never prunes
+    const remoteRefs =
+      await this.gitService.remotes.listOriginRefs(projectPath);
+    await this.gitService.fetch(projectPath);
+    const firstPushRefs = await this.firstPushRefs(
+      projectId,
+      projectPath,
+      remoteRefs
+    );
+    if (firstPushRefs !== null) {
+      return {
+        coreVersion: await this.coreVersionOfProject(projectId),
+        firstPushRefs,
+      };
+    }
+
+    await this.assertRemoteOpens(projectId, projectPath, branch);
+    await this.gitService.rebase(projectPath, `origin/${branch}`);
+    await this.gitService.lfs.fetchAll(projectPath);
+    return {
+      coreVersion: await this.coreVersionOfProject(projectId),
+      firstPushRefs: null,
+    };
+  }
+
+  /** The Core version the Project's own `project.json` carries right now */
+  private async coreVersionOfProject(projectId: string): Promise<Version> {
+    const projectFile = upgradeableFileSchema.parse(
+      await this.jsonFileService.unsafeRead(this.pathTo.projectFile(projectId))
+    );
+    return projectFile.coreVersion;
+  }
+
+  /**
+   * Throws `Conflict` while the upgraded tree breaks a rule a sync checks,
+   * so nothing the editor has to fix first reaches the remote. The tree
+   * keeps the upgrade either way, as a sync keeps its own.
+   */
+  private async assertSharable(projectId: string): Promise<void> {
+    const merged = await this.readMerged(projectId);
+    const danglingReferences =
+      await this.referenceService.findDanglingReferences(projectId);
+    if (danglingReferences.length > 0) {
+      throw CoreError.conflict(
+        'The upgrade would share dangling references',
+        danglingReferences
+      );
+    }
+    await this.assertWriteRulesHold(merged);
+  }
+
+  /**
+   * Every object file of the Project read with the installed schemas, the
+   * migrations from `fromVersion` applied, and answers the ones a migration
+   * changes, which are the only files the upgrade writes.
+   *
+   * Throws `Conflict` naming every file it could not read, with each on the
+   * `cause`, because a Project opens whole or not at all. The copy of a
+   * Contract version is read too and never written, no migration touches
+   * one.
+   */
+  private async migratedObjectFiles(
+    projectId: string,
+    fromVersion: Version
+  ): Promise<MigratedObjectFile[]> {
+    const changed: MigratedObjectFile[] = [];
+    const unreadable: UnreadableProjectObject[] = [];
+    const { asset, collection, component, contract, destination, entry } =
+      objectTypeSchema.enum;
+
+    const read = async (
+      objectType: ObjectType,
+      reference: FileReference,
+      filePath: string,
+      schema: ZodType,
+      migrate: (file: unknown) => unknown,
+      collectionId?: string
+    ): Promise<void> => {
+      let migrated: unknown;
+      let onDisk: unknown;
+      try {
+        onDisk = await this.jsonFileService.unsafeRead(filePath);
+        migrated = migrate(onDisk);
+      } catch (error) {
+        unreadable.push({
+          objectType,
+          ...(collectionId === undefined ? {} : { collectionId }),
+          ...unreadableOf(reference.id, error),
+        });
+        return;
+      }
+      const current = schema.safeParse(onDisk);
+      if (current.success && isDeepStrictEqual(current.data, migrated)) {
+        return;
+      }
+      changed.push({
+        objectType,
+        reference,
+        ...(collectionId === undefined ? {} : { collectionId }),
+      });
+    };
+
+    for (const reference of await this.listReferences(asset, projectId)) {
+      await read(
+        asset,
+        reference,
+        this.pathTo.assetFile(projectId, reference.id),
+        assetFileSchema,
+        (file) => migrateAssetFile(fromVersion, file)
+      );
+    }
+    for (const reference of await this.listReferences(component, projectId)) {
+      await read(
+        component,
+        reference,
+        this.pathTo.componentFile(projectId, reference.id),
+        componentFileSchema,
+        (file) => migrateComponentFile(fromVersion, file)
+      );
+    }
+    const collections = await this.listReferences(collection, projectId);
+    for (const reference of collections) {
+      await read(
+        collection,
+        reference,
+        this.pathTo.collectionFile(projectId, reference.id),
+        collectionFileSchema,
+        (file) => migrateCollectionFile(fromVersion, file)
+      );
+    }
+    for (const of of collections) {
+      for (const reference of await this.listReferences(
+        entry,
+        projectId,
+        of.id
+      )) {
+        await read(
+          entry,
+          reference,
+          this.pathTo.entryFile(projectId, of.id, reference.id),
+          entryFileSchema,
+          (file) => migrateEntryFile(fromVersion, file),
+          of.id
+        );
+      }
+    }
+    for (const reference of await this.listReferences(contract, projectId)) {
+      await read(
+        contract,
+        reference,
+        this.pathTo.contractFile(projectId, reference.id),
+        contractFileSchema,
+        (file) => migrateContractFile(fromVersion, file)
+      );
+      unreadable.push(
+        ...(await this.unreadableContractCopies(projectId, reference.id))
+      );
+    }
+    for (const reference of await this.listReferences(destination, projectId)) {
+      await read(
+        destination,
+        reference,
+        this.pathTo.destinationFile(projectId, reference.id),
+        destinationFileSchema,
+        (file) => migrateDestinationFile(fromVersion, file)
+      );
+    }
+
+    if (unreadable.length > 0) {
+      const named = unreadable.map(({ objectType, id, type }) => {
+        return `the ${objectType} "${id}" (${type})`;
+      });
+      throw CoreError.conflict(
+        `Cannot upgrade Project "${projectId}", because it holds files Core cannot read: ${named.join(', ')}. Nothing was changed. Repair each by hand, or delete it through the Core that wrote it, and upgrade again.`,
+        unreadable
+      );
+    }
+    return changed;
+  }
+
+  /**
+   * Every copy of a Contract version the Project keeps that Core cannot
+   * read. A copy is no object file and no migration rewrites one, so the
+   * upgrade only reads it.
+   */
+  private async unreadableContractCopies(
+    projectId: string,
+    contractId: string
+  ): Promise<UnreadableProjectObject[]> {
+    const unreadable: UnreadableProjectObject[] = [];
+    const names = await Fs.readdir(this.pathTo.contract(projectId, contractId));
+    for (const name of names) {
+      if (name.endsWith('.json') === false || name === 'contract.json') {
+        continue;
+      }
+      const version = name.slice(0, -'.json'.length);
+      try {
+        await this.jsonFileService.read(
+          this.pathTo.contractVersionFile(projectId, contractId, version),
+          contractVersionFileSchema
+        );
+      } catch (error) {
+        unreadable.push({
+          objectType: objectTypeSchema.enum.contract,
+          version,
+          ...unreadableOf(contractId, error),
+        });
+      }
+    }
+    return unreadable;
+  }
+
+  /**
+   * Verifies the Project can be upgraded, and answers the Core version it is
+   * upgraded from.
+   *
+   * Throws `UpgradeFailed` when the Project carries no readable Core
+   * version, when a Core of a newer major or minor wrote it, and when it
+   * already holds the installed major and minor without `force`.
    */
   private async ensureProjectIsUpgradeable(
     projectFilePath: string,
     force: boolean | undefined
-  ): Promise<Record<string, unknown> & { coreVersion: string }> {
+  ): Promise<Version> {
     const readProjectFile = upgradeableFileSchema.safeParse(
       await this.jsonFileService.unsafeRead(projectFilePath)
     );
@@ -1025,100 +1294,22 @@ export class ProjectService
         `The Project file "${projectFilePath}" carries no readable Core version, so there is nothing to upgrade from.`
       );
     }
-    const currentProjectFile = readProjectFile.data;
+    const { coreVersion } = readProjectFile.data;
+    const comparison = compareCoreVersion(coreVersion);
 
-    if (Semver.gt(currentProjectFile.coreVersion, this.coreVersion)) {
+    if (comparison === 'newer') {
       throw CoreError.upgradeFailed(
-        `The Projects Core version "${currentProjectFile.coreVersion}" is higher than the current Core version "${this.coreVersion}".`
+        `The Project's Core version "${coreVersion}" is of a newer major or minor than the installed "${this.coreVersion}", so there is nothing to upgrade it to.`
       );
     }
 
-    if (
-      Semver.eq(currentProjectFile.coreVersion, this.coreVersion) &&
-      force !== true
-    ) {
+    if (comparison === 'same' && force !== true) {
       throw CoreError.upgradeFailed(
-        `The Projects Core version "${currentProjectFile.coreVersion}" is already up to date.`
+        `The Project's Core version "${coreVersion}" already holds the major and minor of the installed "${this.coreVersion}".`
       );
     }
 
-    return currentProjectFile;
-  }
-
-  /**
-   * Migrates and updates every object file referenced by the Project.
-   *
-   * Upgrades assets, components and collections, then walks each collection to
-   * upgrade its entries, and finally the Contracts the Project keeps and the
-   * Destinations that follow them.
-   */
-  private async upgradeAllObjectFiles(
-    projectId: string,
-    fromVersion: Version,
-    assetReferences: FileReference[],
-    componentReferences: FileReference[],
-    collectionReferences: FileReference[],
-    contractReferences: FileReference[],
-    destinationReferences: FileReference[]
-  ): Promise<void> {
-    for (const reference of assetReferences) {
-      await this.upgradeObjectFile(projectId, fromVersion, 'asset', reference);
-    }
-
-    for (const reference of componentReferences) {
-      await this.upgradeObjectFile(
-        projectId,
-        fromVersion,
-        'component',
-        reference
-      );
-    }
-
-    for (const reference of collectionReferences) {
-      await this.upgradeObjectFile(
-        projectId,
-        fromVersion,
-        'collection',
-        reference
-      );
-    }
-
-    for (const collectionReference of collectionReferences) {
-      const entryReferences = await this.listReferences(
-        'entry',
-        projectId,
-        collectionReference.id
-      );
-      for (const reference of entryReferences) {
-        await this.upgradeObjectFile(
-          projectId,
-          fromVersion,
-          'entry',
-          reference,
-          collectionReference.id
-        );
-      }
-    }
-
-    // After the Collections, because a Destination's Mapping reads through
-    // them, and after the Contracts it follows
-    for (const reference of contractReferences) {
-      await this.upgradeObjectFile(
-        projectId,
-        fromVersion,
-        'contract',
-        reference
-      );
-    }
-
-    for (const reference of destinationReferences) {
-      await this.upgradeObjectFile(
-        projectId,
-        fromVersion,
-        'destination',
-        reference
-      );
-    }
+    return coreVersion;
   }
 
   /**
@@ -1376,6 +1567,9 @@ export class ProjectService
           // inside `rebase` and surfaces a `PreconditionFailed`, leaving the
           // repository in a recoverable, non-mid-rebase state.
           if (firstPushRefs === null) {
+            // The remote's own `project.json` first, so a sync that would
+            // take in what a newer Core saved leaves this copy as it was
+            await this.assertRemoteOpens(props.id, projectPath, branch);
             await this.gitService.rebase(projectPath, `origin/${branch}`);
             await this.gitService.lfs.fetchAll(projectPath);
           }
@@ -1420,6 +1614,35 @@ export class ProjectService
         }
       }
     );
+  }
+
+  /**
+   * Throws `VersionSkew` while a Core of a newer major and minor wrote the
+   * remote's `project.json`, before anything of it is integrated, so the
+   * working copy and its changes stay as they were.
+   *
+   * An older remote integrates, because every file of it reads with the
+   * installed schemas or the upgrade of this copy names it.
+   */
+  private async assertRemoteOpens(
+    projectId: string,
+    projectPath: string,
+    branch: string
+  ): Promise<void> {
+    const content = await this.gitService.getFileContentAtCommit(
+      projectPath,
+      this.pathTo.projectFile(projectId),
+      `origin/${branch}`
+    );
+    const remote = upgradeableFileSchema.parse(JSON.parse(content));
+    if (compareCoreVersion(remote.coreVersion) !== 'newer') {
+      return;
+    }
+    throw versionSkewError({
+      what: `The remote of Project "${projectId}"`,
+      version: remote.coreVersion,
+      comparison: 'newer',
+    });
   }
 
   /**
@@ -1835,9 +2058,10 @@ export class ProjectService
           this.pathTo.projectFile(id)
         );
         const projectFile = migrateProjectSchema.parse(json);
-        // A Project newer than the installed Core is skewed, not outdated,
-        // so it must not be offered for an upgrade
-        if (Semver.lt(projectFile.coreVersion, this.coreVersion) === false) {
+        // A Project of the installed major and minor is up to date, and one
+        // of a newer is skewed rather than outdated, so neither is offered
+        // for an upgrade
+        if (compareCoreVersion(projectFile.coreVersion) !== 'older') {
           return null;
         }
         return this.migrate(projectFile);
@@ -2144,7 +2368,7 @@ export class ProjectService
             'elek.project.id': projectId,
             'elek.object.type': objectType,
             'file.path': assetFilePath,
-            'elek.upgrade.from_version': this.coreVersionOf(prevAssetFile),
+            'elek.upgrade.from_version': fromVersion,
             'elek.upgrade.to_version': this.coreVersion,
           },
         });
@@ -2183,7 +2407,7 @@ export class ProjectService
             'elek.project.id': projectId,
             'elek.object.type': objectType,
             'file.path': componentFilePath,
-            'elek.upgrade.from_version': this.coreVersionOf(prevComponentFile),
+            'elek.upgrade.from_version': fromVersion,
             'elek.upgrade.to_version': this.coreVersion,
           },
         });
@@ -2217,7 +2441,7 @@ export class ProjectService
             'elek.project.id': projectId,
             'elek.object.type': objectType,
             'file.path': collectionFilePath,
-            'elek.upgrade.from_version': this.coreVersionOf(prevCollectionFile),
+            'elek.upgrade.from_version': fromVersion,
             'elek.upgrade.to_version': this.coreVersion,
           },
         });
@@ -2254,7 +2478,7 @@ export class ProjectService
             'elek.collection.id': collectionId,
             'elek.object.type': objectType,
             'file.path': entryFilePath,
-            'elek.upgrade.from_version': this.coreVersionOf(prevEntryFile),
+            'elek.upgrade.from_version': fromVersion,
             'elek.upgrade.to_version': this.coreVersion,
             'elek.entry.value.count': Object.keys(migratedEntryFile.values)
               .length,
@@ -2280,7 +2504,7 @@ export class ProjectService
           contractFilePath,
           migratedContractFile,
           contractFileSchema,
-          this.coreVersionOf(prevContractFile)
+          fromVersion
         );
         return;
       }
@@ -2301,7 +2525,7 @@ export class ProjectService
           destinationFilePath,
           migratedDestinationFile,
           destinationFileSchema,
-          this.coreVersionOf(prevDestinationFile)
+          fromVersion
         );
         return;
       }
@@ -2348,6 +2572,14 @@ function quotedIds(ids: readonly string[]): string {
   return quoted.length === 0
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/** One object file of a Project a migration changes, which the upgrade writes */
+interface MigratedObjectFile {
+  objectType: ObjectType;
+  reference: FileReference;
+  /** The Collection of an Entry, which no other object is addressed by */
+  collectionId?: string;
 }
 
 /** What a sync checks before it pushes, every file of it read */
