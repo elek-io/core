@@ -37,6 +37,7 @@ import {
   type Version,
 } from '../schema/index.js';
 import {
+  assertContractOpens,
   classifyContractDuplicates,
   contractLanguages,
   missingContractReferences,
@@ -147,13 +148,20 @@ export class ContractService extends AbstractEntityService {
    * supports every language the Contract carries and `defaultLanguage`.
    *
    * Throws `BadRequest` for a duplicate id or slug, a reference the Contract
-   * does not hold or Components in a ring, `PreconditionFailed` while
-   * read-only and `Unauthorized` without a User, each leaving nothing. A
-   * write failing later removes the new Project again.
+   * does not hold, Components in a ring or a Contract naming no Core
+   * version, `VersionSkew` for one a newer Core exported,
+   * `PreconditionFailed` while read-only and `Unauthorized` without a User,
+   * each leaving nothing. A write failing later removes the new Project
+   * again.
    *
    * @see ../../docs/destinations.md
    */
   public async import(props: ProjectFromContractProps): Promise<Project> {
+    this.assertNotReadOnly('import');
+    // Before the props are parsed, so a Contract that names no Core version
+    // is refused with the step that writes one rather than with a schema's
+    // own words
+    assertContractOpens(props.contract, 'The Contract');
     return this.mutating(
       'import',
       projectFromContractSchema,

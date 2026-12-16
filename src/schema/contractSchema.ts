@@ -137,6 +137,15 @@ export const themeContractSchema = z.object({
 });
 export type ThemeContract = z.infer<typeof themeContractSchema>;
 
+/**
+ * The Core version a published Contract carries, read on its own, so a
+ * Contract that names none is refused with the step that adds it rather
+ * than with a schema's own words.
+ */
+export const contractCoreVersionSchema = z.looseObject(
+  contractSchema.pick({ coreVersion: true }).shape
+);
+
 export const migrateContractSchema = z.looseObject(
   contractFileSchema.pick({ id: true }).shape
 );
