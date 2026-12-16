@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { Contract } from '../schema/index.js';
 import { CONTRACT_FILE_NAME } from '../schema/index.js';
 import core, { uuid } from '../test/setup.js';
-import { createFakeTheme } from '../test/theme.js';
+import { createFakeTheme, writeKeptContract } from '../test/theme.js';
 import {
   collectionUpdateProps,
   createAsset,
@@ -17,17 +17,25 @@ import {
 } from '../test/util.js';
 
 /**
- * The `elek.contract.json` a theme released before the rename, whose
- * Collections carry `isSingleEntry` where this Core reads `holdsOneEntry`.
+ * The Contract a theme released before the rename, whose Collections carry
+ * `isSingleEntry` where this Core reads `holdsOneEntry`. It is no `Contract`
+ * of this Core, which is what the tests below are about.
  */
+function withTheOldKey(contract: Contract): unknown {
+  return {
+    ...contract,
+    collections: contract.collections.map(
+      ({ holdsOneEntry, ...collection }) => ({
+        ...collection,
+        isSingleEntry: holdsOneEntry,
+      })
+    ),
+  };
+}
+
+/** The `elek.contract.json` of a theme that released before the rename */
 function contractFileWithTheOldKey(contract: Contract): Record<string, string> {
-  const collections = contract.collections.map(
-    ({ holdsOneEntry, ...collection }) => ({
-      ...collection,
-      isSingleEntry: holdsOneEntry,
-    })
-  );
-  const older = { ...contract, collections };
+  const older = withTheOldKey(contract);
   return { [CONTRACT_FILE_NAME]: `${JSON.stringify(older, null, 2)}\n` };
 }
 
@@ -284,6 +292,51 @@ describe('A Collection that holds one Entry', function () {
     await expectCoreError(
       core.contracts.readFromTheme({ url: theme.url }),
       'BadRequest',
+      'holdsOneEntry'
+    );
+    // So adding the website the theme states stops there too
+    await expectCoreError(
+      core.destinations.create({
+        projectId: project.id,
+        kind: 'website',
+        name: 'one-off.example',
+        url: theme.url,
+      }),
+      'BadRequest',
+      'holdsOneEntry'
+    );
+  });
+
+  it('refuses a kept Contract copy carrying the old key, naming where it is', async function () {
+    const project = await createProject();
+    onTestFinished(project.destroy);
+    await createOneEntryCollection(project.id);
+    const contract = await core.contracts.export({
+      projectId: project.id,
+      name: '@acme/one-off-site',
+      version: '1.0.0',
+    });
+    const commit = 'a1b2c3d';
+    const id = await writeKeptContract({
+      projectId: project.id,
+      url: 'https://example.test/one-off-site.git',
+      contracts: [contract],
+      commit,
+    });
+    // The copy as a pull of an older Project's Contract lands it, written
+    // outside Core so nothing of this Core ever cached it
+    await Fs.outputJson(
+      core.util.pathTo.contractVersionFile(project.id, id, contract.version),
+      { version: contract.version, commit, contract: withTheOldKey(contract) }
+    );
+
+    await expectCoreError(
+      core.contracts.readVersion({
+        projectId: project.id,
+        id,
+        version: contract.version,
+      }),
+      'Internal',
       'holdsOneEntry'
     );
   });
