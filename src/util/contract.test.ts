@@ -439,6 +439,20 @@ describe('parseContract', function () {
     );
   });
 
+  it('reads a Contract a newer patch of this minor exported', function () {
+    const contract = contractOf({});
+    const newerPatch = `${Semver.major(installedCoreVersion)}.${Semver.minor(
+      installedCoreVersion
+    )}.${Semver.patch(installedCoreVersion) + 1}`;
+
+    expect(
+      parseContract(
+        JSON.stringify({ ...contract, coreVersion: newerPatch }),
+        where
+      )
+    ).toEqual({ ...contract, coreVersion: newerPatch });
+  });
+
   it('reads a Contract an older Core exported with the installed schemas', function () {
     const contract = contractOf({});
 

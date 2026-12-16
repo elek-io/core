@@ -579,6 +579,11 @@ describe('CLI', function () {
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.0.0');
     expect(contract).not.toHaveProperty('languages');
+    // The one Core version a Contract carries, at its top, which every
+    // reader of it compares with its own
+    expect(contract.coreVersion).toEqual(core.coreVersion);
+    expect(Object.keys(contract)[0]).toEqual('coreVersion');
+    expect(contract.collections[0]).not.toHaveProperty('coreVersion');
     expect(
       contract.collections.map((written: Collection) => written.id)
     ).toContain(collection.id);
