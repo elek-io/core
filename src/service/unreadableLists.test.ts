@@ -239,7 +239,13 @@ describe('A list says what it could not read', function () {
 
       expect(page.list.map(({ id }) => id)).toContain(project.id);
       expect(page.list.map(({ id }) => id)).not.toContain(broken.id);
-      expect(page.unreadable).toContainEqual(unreadableItem(broken.id));
+      // A Project carries more than an object inside one: its name and its
+      // Git repository, so an app names it and can delete it
+      expect(page.unreadable).toContainEqual({
+        ...unreadableItem(broken.id),
+        name: 'An unreadable Project',
+        remoteOriginUrl: null,
+      });
     } finally {
       await broken.destroy();
     }

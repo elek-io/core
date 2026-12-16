@@ -716,9 +716,12 @@ describe('An Asset keeps its name and carries a slug', function () {
         }),
         'BadRequest'
       );
+      // The upgrade reads every file first and names each one it cannot
+      // read, rather than failing somewhere inside the writes
       await expectCoreError(
         reader.projects.upgrade({ id: own.id, force: true }),
-        'BadRequest'
+        'Conflict',
+        `the asset "${asset.id}"`
       );
     } finally {
       await reader.dispose();
