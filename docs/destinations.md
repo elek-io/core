@@ -74,7 +74,7 @@ A Contract states no languages, so a theme takes every language the Project hold
 Keep the words of the theme itself, such as a button's label or a footer's heading, in a Collection of the Project rather than in the theme's code:
 
 - Give the Collection `isSingleEntry: true`, so it holds the one Entry that carries every word of that part of the site.
-- Write each word as the field definition's `defaultValue`, one per language, so the Entry the Collection starts with already reads in each of them.
+- Write each word as the field definition's `defaultValue`, one per language. `createFieldDefinition()` writes it into the Entries the Collection already holds, and an app creating an Entry reads `defaultValueOf()` for the Value to start it with.
 - An editor changes and translates them like every other Value, in every language the Project holds.
 - The Collection goes into the Contract with the others, so a website on the theme fills it like any other Collection of the Contract.
 
