@@ -2,7 +2,7 @@
 '@elek-io/core': minor
 ---
 
-**A Core opens a Project only with its own major and minor.** An older Core used to read a Project a newer one saved and drop at the next save everything it did not know, committing that. Now `project.json` carries the one Core version a Project has, and every call that reads, saves or deletes anything in that Project is refused while the major and the minor do not match the installed Core, whichever patch is newer. The calls below are the ones outside that rule.
+**A Core opens a Project only with its own major and minor.** An older Core used to read a Project a newer one saved and drop at the next save everything it did not know, committing that. Now `project.json` carries the one Core version a Project has. While its major and minor do not match the installed Core, whichever patch is newer, Core refuses to read, save or delete anything in that Project, apart from the calls below and the upgrade itself.
 
 - `VersionSkew` carries the reason `older_core_version` or `newer_core_version`, so an app says either "upgrade this Project" or "update elek.io".
 - `core.projects.list()` answers such a Project in `unreadable` with that reason, its `name` and its `remoteOriginUrl`, so an app names the Project and can delete it. `core.projects.listOutdated()` answers every Project of an older major or minor.
