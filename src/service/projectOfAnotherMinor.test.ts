@@ -683,15 +683,19 @@ describe('A Project of another Core version', function () {
       expect(await core.git.branches.current(projectPath)).toEqual('draft');
     });
 
-    it('switches back while a newer Core wrote the Project', async function () {
+    it('refuses the switch while a newer Core wrote the Project', async function () {
       await treeOnMain(nextMinor);
 
-      await core.projects.branches.switch({
-        id: project.id,
-        branch: 'draft',
-      });
-
-      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+      // Nothing of such a Project is touched, not even the files a switch
+      // would put on disk, because no upgrade takes it on this Core
+      await expectCoreError(
+        core.projects.branches.switch({ id: project.id, branch: 'draft' }),
+        'VersionSkew',
+        `was written by @elek-io/core "${nextMinor}"`,
+        'newer_core_version'
+      );
+      expect(await core.git.branches.current(projectPath)).toEqual('main');
+      await core.git.branches.switch(projectPath, 'draft');
     });
 
     it('refuses the switch to every other branch all the same', async function () {
@@ -705,6 +709,33 @@ describe('A Project of another Core version', function () {
       );
       expect(await core.git.branches.current(projectPath)).toEqual('draft');
     });
+
+    it.each([
+      ['discardChanges', { discardChanges: true }],
+      [
+        'forceCreate at a start point',
+        { forceCreate: true, startPoint: 'main' },
+      ],
+      ['detach', { detach: true }],
+      ['create', { create: true }],
+    ])(
+      'refuses a switch to draft carrying %s, which writes or discards',
+      async function (_label, options) {
+        await wroteCoreVersion(previousMinor);
+
+        await expectCoreError(
+          core.projects.branches.switch({
+            id: project.id,
+            branch: 'draft',
+            options,
+          }),
+          'VersionSkew',
+          `was written by @elek-io/core "${previousMinor}"`,
+          'older_core_version'
+        );
+        expect(await core.git.branches.current(projectPath)).toEqual('draft');
+      }
+    );
   });
 
   describe('the guard in a scan of every Entry', function () {

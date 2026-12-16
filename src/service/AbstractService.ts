@@ -178,14 +178,16 @@ export abstract class AbstractService {
    *
    * Called by every public method at the point where the Project id is first
    * known, beside `assertNotProvisioned`. A read-only Core and a provisioned
-   * copy read an older Project too, because they write nothing. A Project
-   * delete is exempt and keeps its own guards.
+   * copy read an older Project too, because they write nothing, and so does
+   * a call that passes `runsOnAnOlderProject`. A Project delete is exempt
+   * and keeps its own guards. A newer Project is refused either way.
    *
    * @see ../../docs/schema-changes.md
    */
   protected async assertProjectOpens(
     context: string,
-    projectId: string
+    projectId: string,
+    runsOnAnOlderProject = false
   ): Promise<void> {
     // The upgrade's own calls, which are what moves the Project onto this
     // Core's version, so the guard would otherwise refuse every one of them
@@ -200,7 +202,10 @@ export abstract class AbstractService {
     if (comparison === 'same') {
       return;
     }
-    if (comparison === 'older' && (await this.readsAnOlderProject(projectId))) {
+    if (
+      comparison === 'older' &&
+      (runsOnAnOlderProject || (await this.readsAnOlderProject(projectId)))
+    ) {
       return;
     }
     throw this.logged(

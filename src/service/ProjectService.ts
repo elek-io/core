@@ -1487,9 +1487,13 @@ export class ProjectService
      * Throws `PreconditionFailed` on a provisioned copy, and git fails on
      * uncommitted changes unless `options.discardChanges` is set, which
      * throws that work away. Not blocked in read-only mode, nor by the
-     * branch the Project is on, nor, for a switch to `draft`, by the Core
-     * version, because that switch writes no file and is what gets a
-     * Project back to the branch its upgrade needs.
+     * branch the Project is on.
+     *
+     * A plain switch to `draft`, with no options at all, also runs on a
+     * Project an older Core wrote, because it commits nothing and discards
+     * nothing and is what makes the upgrade reachable. Every other branch,
+     * every switch that carries options and a Project a newer Core wrote
+     * are refused with `VersionSkew`.
      */
     switch: (props: SwitchBranchProjectProps): Promise<void> => {
       return this.validated(
@@ -1498,9 +1502,18 @@ export class ProjectService
         props,
         async () => {
           await this.assertNotProvisioned('switch branches', props.id);
-          if (props.branch !== projectBranchSchema.enum.draft) {
-            await this.assertProjectOpens('switch branches', props.id);
-          }
+          // The way back to the branch an upgrade needs, which writes no
+          // file of the Project and discards nothing. Every option of a
+          // switch creates, resets or discards, so one that carries any is
+          // held to the Project's version like every other call
+          const isWayBackToDraft =
+            props.branch === projectBranchSchema.enum.draft &&
+            props.options === undefined;
+          await this.assertProjectOpens(
+            'switch branches',
+            props.id,
+            isWayBackToDraft
+          );
 
           const projectPath = this.pathTo.project(props.id);
           return await this.gitService.branches.switch(

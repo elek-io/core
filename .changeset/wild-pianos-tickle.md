@@ -6,7 +6,7 @@
 
 - `VersionSkew` carries the reason `older_core_version` or `newer_core_version`, so an app says either "upgrade this Project" or "update elek.io".
 - `core.projects.list()` answers such a Project in `unreadable` with that reason, its `name` and its `remoteOriginUrl`, so an app names the Project and can delete it. `core.projects.listOutdated()` answers every Project of an older major or minor.
-- `core.projects.delete()` keeps its own guards and removes a Project that does not open, and `core.projects.getChanges()`, which those guards ask, reads git alone. `core.projects.branches.switch({ branch: 'draft' })` runs too, because it writes no file of the Project and `draft` is the branch an upgrade needs.
+- `core.projects.delete()` keeps its own guards and removes a Project that does not open, and `core.projects.getChanges()`, which those guards ask, reads git alone. `core.projects.branches.switch({ branch: 'draft' })` runs on a Project of an older major or minor too, with no options at all, because it commits nothing and discards nothing and `draft` is the branch an upgrade needs.
 - `core.projects.clone()` keeps a Project of an older major or minor and refuses one of a newer, leaving nothing on this computer. `core.projects.synchronize()` reads the remote's own `project.json` before it integrates anything, so a sync no longer pushes back less than a teammate shared.
 - A read-only Core and a provisioned copy read a Project of an older major or minor too, because neither writes into it.
 
