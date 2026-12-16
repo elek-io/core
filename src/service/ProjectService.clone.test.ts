@@ -33,6 +33,61 @@ describe('ProjectService clone', function () {
     return { project, path: core.util.pathTo.project(project.id) };
   }
 
+  /**
+   * Writes `project.json` on the remote's `draft` under the given Core
+   * version, which is what another Core pushed. Written through a working
+   * copy and git alone, because Core writes no version but its own.
+   */
+  async function remoteWroteCoreVersion(
+    url: string,
+    coreVersion: string
+  ): Promise<void> {
+    const project = await core.projects.clone({ url });
+    const path = core.util.pathTo.project(project.id);
+    const filePath = core.util.pathTo.projectFile(project.id);
+    await Fs.writeJson(filePath, {
+      ...(await Fs.readJson(filePath)),
+      coreVersion,
+    });
+    await core.git.add(path, [filePath]);
+    await core.git.commit(path, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+    await core.git.push(path);
+    await Fs.remove(path);
+  }
+
+  it('keeps a Project an older Core saved, which shows with its upgrade', async function () {
+    const { path: remotePath } = await remote();
+    await remoteWroteCoreVersion(remotePath, '0.0.1');
+
+    const project = await core.projects.clone({ url: remotePath });
+
+    try {
+      expect(project.coreVersion).toEqual('0.0.1');
+      expect(
+        (await core.projects.listOutdated()).list.map(({ id }) => id)
+      ).toContain(project.id);
+    } finally {
+      await Fs.remove(core.util.pathTo.project(project.id));
+    }
+  });
+
+  it('refuses a Project a newer Core saved and leaves nothing behind', async function () {
+    const { id, path: remotePath } = await remote();
+    await remoteWroteCoreVersion(remotePath, '999.0.0');
+
+    await expectCoreError(
+      core.projects.clone({ url: remotePath }),
+      'VersionSkew',
+      '999.0.0',
+      'newer_core_version'
+    );
+
+    expect(await Fs.pathExists(core.util.pathTo.project(id))).toBe(false);
+  });
+
   it('should land on draft, tracking the remote draft', async function () {
     const { path: remotePath } = await remote();
     expect(await execGit(remotePath, ['symbolic-ref', 'HEAD'])).toEqual(
