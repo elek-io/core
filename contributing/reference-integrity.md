@@ -20,7 +20,7 @@ Git merges files one by one, so a rule Core checks when one object is written ca
 | --- | --- |
 | Every file parses against its schema | `ProjectService.readMerged`, through the lists |
 | A reference points at something that is there | `findDanglingReferences` |
-| A Single Entry holds one Entry | `ProjectService.assertWriteRulesHold` |
+| A Collection that holds one Entry holds no second one | `ProjectService.assertWriteRulesHold` |
 | A unique Value has one holder per Collection and language | `ProjectService.assertWriteRulesHold`, through `detectUniqueValueCollisions` |
 | A field's `ofComponents` names Components that are there | `ProjectService.assertWriteRulesHold` |
 | No Components point at each other in a ring | `ProjectService.assertWriteRulesHold`, through `componentRingOf` |

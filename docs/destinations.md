@@ -27,7 +27,7 @@ const contract = await core.contracts.export({
 ```
 
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, ids and `coreVersion` included. Field definition ids are the identity a Mapping binds to.
-- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
+- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it holds one Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
 - Every Collection and Component a field definition points at is included. A field definition naming one the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
@@ -237,7 +237,7 @@ const issues = await core.destinations.checkAll({
 | `collection_not_mapped` | No Collection of the Project fills a Collection the Contract names, or the Mapping fills it from a Collection the Project no longer holds |
 | `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills a field, required or not, from a field definition its Collection no longer holds |
 | `reference_not_mapped` | A mapped reference field points at a Collection of the Contract that nothing fills |
-| `does_not_fit` | What fills a field cannot: a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare, or a Single Entry of the Contract filled from a Collection holding a list |
+| `does_not_fit` | What fills a field cannot: a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare, or a Collection of the Contract that holds one Entry filled from a Collection holding a list |
 | `option_not_matched` | An option of the Project's field becomes no option of the Contract's, because nothing matches it, the match names an option one of the two does not hold, or the two fields are filled onto each other without matching |
 | `missing_required` | The Entry holds no Value for a required field of the Contract |
 | `constraint_violation` | The Entry's Value does not satisfy the Contract's field definition |

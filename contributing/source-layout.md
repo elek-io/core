@@ -28,7 +28,7 @@ A schema there is public. `src/schema/index.ts` re-exports every schema file and
 Which keys a schema may leave out:
 
 - A file Core writes requires every key, so none of them comes from a `.default()`.
-- A public call's props leave a key out only where it is `.optional()`, and the service writes the value itself, as `collections.create()` writes `isSingleEntry`.
+- A public call's props leave a key out only where it is `.optional()`, and the service writes the value itself, as `collections.create()` writes `holdsOneEntry`.
 - Only the CLI's options in `src/schema/cliSchema.ts` take a `.default()`, which is what a person gets for an option they leave out.
 - A `.default()` anywhere else fills a value nobody wrote, so a file that leaves a key out reads as if it held one. `layout/schema-defaults` refuses it.
 

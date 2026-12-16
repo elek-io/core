@@ -71,7 +71,7 @@ Every object file shares a common envelope (`baseFileSchema` in `src/schema/file
 On top of that envelope:
 
 - `project.json` adds `name`, `description`, `version` and `settings` (including the supported languages).
-- `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `isSingleEntry`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
+- `collection.json` adds the translatable `name` (singular / plural), `slug`, `icon`, `holdsOneEntry`, `fieldDefinitions` and `entryTitleFieldDefinitionId`.
 - `component.json` adds `name`, `slug` and `fieldDefinitions`.
 - An Entry file adds `values`, keyed by field-definition slug.
 - An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in a `separate` export. A `nested` export copies no binary and keeps each Asset's own `absolutePath`.
