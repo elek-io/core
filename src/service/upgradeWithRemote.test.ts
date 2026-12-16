@@ -173,6 +173,51 @@ describe('A Project two teammates share', function () {
     expect(await core.git.revParse(path, 'HEAD')).toEqual(before);
   });
 
+  it('changes nothing while two changes to the same text conflict', async function () {
+    const { project, path } = await sharedAtAnOlderVersion();
+    const shared = 'shared.md';
+    const sharedPath = Path.join(path, shared);
+    await Fs.writeFile(sharedPath, 'What both of them edited\n');
+    await core.git.add(path, [sharedPath]);
+    await core.git.commit(path, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+    await core.git.push(path);
+    // The other teammate's edit of that line, and this one's beside it
+    await pushedByTheOther(async (_copyId, copyPath) => {
+      await Fs.writeFile(
+        Path.join(copyPath, shared),
+        'What the other one wrote\n'
+      );
+      await core.git.add(copyPath, [Path.join(copyPath, shared)]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+    });
+    await Fs.writeFile(sharedPath, 'What this one wrote\n');
+    await core.git.add(path, [sharedPath]);
+    await core.git.commit(path, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+    const before = await core.git.revParse(path, 'HEAD');
+
+    await expectCoreError(
+      core.projects.upgrade({ id: project.id }),
+      'PreconditionFailed',
+      '',
+      'textual_conflict'
+    );
+
+    expect(await coreVersionOf(path)).toEqual('0.0.1');
+    expect(await core.git.revParse(path, 'HEAD')).toEqual(before);
+    expect(await Fs.readFile(sharedPath, 'utf8')).toEqual(
+      'What this one wrote\n'
+    );
+  });
+
   it('changes nothing while a file of the Project does not read', async function () {
     const project = await clonedProject();
     const path = core.util.pathTo.project(project.id);
