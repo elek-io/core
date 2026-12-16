@@ -152,6 +152,14 @@ describe('API', function () {
     );
   });
 
+  it('names the option limiting a Collection to one Entry as holdsOneEntry', async function () {
+    const response = await fetch(`http://127.0.0.1:${apiPort}/openapi.json`);
+    const document = await response.text();
+
+    expect(document).toContain('holdsOneEntry');
+    expect(document).not.toContain('isSingleEntry');
+  });
+
   it('resolves every $ref in the OpenAPI document', async function () {
     // A recursive schema without a component name makes the generator
     // inline itself until the stack runs out, so the whole document fails

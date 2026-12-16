@@ -34,7 +34,7 @@ export interface EntriesPlan {
    */
   source: CollectionFile | undefined;
   /** Whether the collection holds the one Entry a site reads under `single` */
-  isSingleEntry: boolean;
+  holdsOneEntry: boolean;
   /** The field definitions the schema and the types describe */
   fieldDefinitions: FieldDefinition[];
   /** The Components those field definitions name */
@@ -104,7 +104,7 @@ export async function readEntriesPlan(props: {
     );
     return {
       source,
-      isSingleEntry: collection.isSingleEntry,
+      holdsOneEntry: collection.holdsOneEntry,
       fieldDefinitions,
       components: site.contract.components,
       languages,
@@ -138,7 +138,7 @@ export async function readEntriesPlan(props: {
   const fieldDefinitions = flattenFieldDefinitions(collection.fieldDefinitions);
   return {
     source: collection,
-    isSingleEntry: collection.isSingleEntry,
+    holdsOneEntry: collection.holdsOneEntry,
     fieldDefinitions,
     components,
     languages,

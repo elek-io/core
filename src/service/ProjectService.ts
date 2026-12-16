@@ -1495,8 +1495,8 @@ export class ProjectService
 
   /**
    * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
-   * every write, because git merges files one by one: a Single Entry holding
-   * several Entries, a unique Value two Entries hold, a field naming a
+   * every write, because git merges files one by one: several Entries in a
+   * Collection that holds one, a unique Value two Entries hold, a field naming a
    * Component that is not there, Components in a ring, a Mapping row the
    * Contract does not hold, or two Collections, Components, Assets or
    * Destinations under one slug or name. Ids are on the cause.
@@ -1537,7 +1537,7 @@ export class ProjectService
     const clashing: Array<UniqueValueCollision & { collectionId: string }> = [];
     for (const collection of merged.collections) {
       const entries = merged.entries.get(collection.id) ?? [];
-      if (collection.isSingleEntry && entries.length > 1) {
+      if (collection.holdsOneEntry && entries.length > 1) {
         crowded.push({
           collectionId: collection.id,
           entryIds: entries.map(({ id }) => id).toSorted(),
@@ -1556,7 +1556,7 @@ export class ProjectService
     }
     if (crowded.length > 0) {
       const named = crowded.map(({ collectionId, entryIds }) => {
-        return `the Single Entry "${collectionId}" holding ${quotedIds(entryIds)}`;
+        return `${quotedIds(entryIds)} in the Collection "${collectionId}", which holds one Entry`;
       });
       throw CoreError.conflict(
         `Synchronize would leave ${named.join(', and ')}. Keep one Entry in each, then synchronize again.`,

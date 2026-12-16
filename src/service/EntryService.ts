@@ -108,7 +108,7 @@ export class EntryService
    * off the `draft` branch, `BadRequest` when a Value fails the Collection's
    * field definitions or points at something that is not there, and
    * `Conflict` when a unique field repeats a value another Entry holds or
-   * when the Collection is a Single Entry that holds one. Nothing is written
+   * when the Collection holds one Entry and already holds it. Nothing is written
    * unless all pass, and a failure mid-write rolls the working tree back.
    *
    * @see ../../contributing/error-handling-internals.md
@@ -145,7 +145,7 @@ export class EntryService
       ),
       props,
       async (validatedProps) => {
-        await this.assertSingleEntryIsFree(
+        await this.assertRoomForAnotherEntry(
           collection,
           validatedProps.projectId
         );
@@ -540,18 +540,18 @@ export class EntryService
   }
 
   /**
-   * Throws `Conflict` when the Collection is a Single Entry that already
-   * holds one, naming the Entry to update instead.
+   * Throws `Conflict` when the Collection holds one Entry and already holds
+   * it, naming the Entry to update instead.
    *
    * Reads the Collection folder the way `count` does rather than any index,
    * so an Entry a pull or merge brought in holds the place as much as one
    * this service wrote.
    */
-  private async assertSingleEntryIsFree(
+  private async assertRoomForAnotherEntry(
     collection: Collection,
     projectId: string
   ): Promise<void> {
-    if (collection.isSingleEntry === false) {
+    if (collection.holdsOneEntry === false) {
       return;
     }
     const [held] = await this.listReferences(
@@ -561,7 +561,7 @@ export class EntryService
     );
     if (held) {
       throw CoreError.conflict(
-        `Collection "${collection.id}" is a Single Entry and already holds Entry "${held.id}", so it takes no second one. Update that Entry, or keep this content in a Collection that holds a list.`
+        `Collection "${collection.id}" holds one Entry and already holds Entry "${held.id}", so it takes no second one. Update that Entry, or keep this content in a Collection that holds a list.`
       );
     }
   }

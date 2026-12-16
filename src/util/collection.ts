@@ -24,7 +24,7 @@ export function collectionUpdateProps(
     slug: collection.slug,
     description: collection.description,
     icon: collection.icon,
-    isSingleEntry: collection.isSingleEntry,
+    holdsOneEntry: collection.holdsOneEntry,
     fieldDefinitions: collection.fieldDefinitions,
     entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
   };

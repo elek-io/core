@@ -431,7 +431,7 @@ export function collectionUpdateProps(
     slug: collection.slug,
     description: collection.description,
     icon: collection.icon,
-    isSingleEntry: collection.isSingleEntry,
+    holdsOneEntry: collection.holdsOneEntry,
     fieldDefinitions: collection.fieldDefinitions,
     entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
   };
@@ -935,14 +935,14 @@ export async function createPagesCollection(
  * text field `phone`, which titles its one Entry. One per Project, the slug
  * is fixed.
  */
-export async function createSingleEntryCollection(
+export async function createOneEntryCollection(
   projectId: string
 ): Promise<Collection> {
   const phoneFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'phone',
-    isSingleEntry: true,
+    holdsOneEntry: true,
     name: {
       singular: { en: 'Contact details', de: 'Kontaktdaten' },
       plural: { en: 'Contact details', de: 'Kontaktdaten' },
@@ -968,8 +968,8 @@ export async function createSingleEntryCollection(
   });
 }
 
-/** The one Value an Entry of `createSingleEntryCollection` holds. */
-export function singleEntryValues(phone: string): Record<string, Value> {
+/** The one Value an Entry of `createOneEntryCollection` holds. */
+export function oneEntryValues(phone: string): Record<string, Value> {
   return {
     phone: {
       objectType: 'value',

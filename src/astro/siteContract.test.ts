@@ -135,14 +135,14 @@ async function createCollectionOf(props: {
     StringFieldDefinition,
     ...Array<StringFieldDefinition | EntryFieldDefinition>,
   ];
-  isSingleEntry?: boolean;
+  holdsOneEntry?: boolean;
 }): Promise<Collection> {
   const created = await core.collections.create({
     projectId: props.projectId,
     icon: 'home',
-    ...(props.isSingleEntry === undefined
+    ...(props.holdsOneEntry === undefined
       ? {}
-      : { isSingleEntry: props.isSingleEntry }),
+      : { holdsOneEntry: props.holdsOneEntry }),
     name: {
       singular: { en: props.slug.singular, de: props.slug.singular },
       plural: { en: props.slug.plural, de: props.slug.plural },
@@ -203,7 +203,7 @@ describe('a site reading its Entries through its own Contract', function () {
       projectId: themeProject.id,
       slug: { singular: 'contact-details', plural: 'contact-details' },
       fieldDefinitions: [themePhone],
-      isSingleEntry: true,
+      holdsOneEntry: true,
     });
     contract = await core.contracts.export({
       projectId: themeProject.id,
@@ -228,7 +228,7 @@ describe('a site reading its Entries through its own Contract', function () {
       projectId: siteProjectId,
       slug: { singular: 'imprint', plural: 'imprints' },
       fieldDefinitions: [siteTelephone],
-      isSingleEntry: true,
+      holdsOneEntry: true,
     });
 
     const first = await core.entries.create({
@@ -560,7 +560,7 @@ describe('a site reading its Entries through its own Contract', function () {
     );
   });
 
-  it('reads the one Entry of a Single Entry of the Contract under single', async function () {
+  it('reads the one Entry of a Collection of the Contract that holds one under single', async function () {
     const site = await buildSite({
       collectionIdOrSlug: 'contact-details',
       contract,
@@ -575,10 +575,10 @@ describe('a site reading its Entries through its own Contract', function () {
     });
   });
 
-  it('stops the build when several Entries fill a Single Entry of the Contract', async function () {
+  it('stops the build when several Entries fill a Collection of the Contract that holds one', async function () {
     const narrowed = fullMapping();
     // The Contract holds one Entry there, this Collection of the Project is
-    // no Single Entry and holds two
+    // holds a list and holds two
     narrowed.collections[themeContacts.id] = {
       from: { collectionId: siteArticles.id, where: [] },
       fields: {
@@ -600,7 +600,7 @@ describe('a site reading its Entries through its own Contract', function () {
       expect(error).toMatchObject({ type: 'BadRequest' });
       const message = error instanceof CoreError ? error.message : '';
       expect(message).toContain(
-        '- Collection "articles" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, '
+        '- Collection "articles" of Project "website" fills the Collection "contact-details" of the Contract, which holds one Entry, with 2 Entries, '
       );
       expect(message).toContain(`"${firstEntryId}"`);
       expect(message).toContain(`"${secondEntryId}"`);
@@ -609,8 +609,8 @@ describe('a site reading its Entries through its own Contract', function () {
     });
   });
 
-  it('stops the build when a Single Entry of the Project ended up holding two', async function () {
-    // Core refuses a second Entry while a Single Entry holds one, so a
+  it('stops the build when a Collection of the Project that holds one ended up holding two', async function () {
+    // Core refuses a second Entry while such a Collection holds one, so a
     // second one comes from a pull, a merge or another writer, as here
     const { list } = await core.entries.list({
       projectId: siteProjectId,
@@ -619,7 +619,7 @@ describe('a site reading its Entries through its own Contract', function () {
     });
     const [one] = list;
     if (one === undefined) {
-      throw new Error('The Single Entry of the Project holds no Entry');
+      throw new Error('The Collection of the Project holds no Entry');
     }
     const secondId = uuid();
     const secondPath = core.util.pathTo.entryFile(
@@ -637,7 +637,7 @@ describe('a site reading its Entries through its own Contract', function () {
       destination: 'autohaus-ebersfelde.de',
     });
 
-    // The Collection filling it is a Single Entry itself, so the way out is
+    // The Collection filling it holds one Entry itself, so the way out is
     // the Entry rather than the Mapping
     const error = await site.load().then(
       () => null,
@@ -646,7 +646,7 @@ describe('a site reading its Entries through its own Contract', function () {
     expect(error).toMatchObject({ type: 'BadRequest' });
     const message = error instanceof CoreError ? error.message : '';
     expect(message).toContain(
-      '- Collection "imprints" of Project "website" fills the Single Entry "contact-details" of the Contract with 2 Entries, '
+      '- Collection "imprints" of Project "website" fills the Collection "contact-details" of the Contract, which holds one Entry, with 2 Entries, '
     );
     expect(message).toContain(`"${one.id}"`);
     expect(message).toContain(`"${secondId}"`);

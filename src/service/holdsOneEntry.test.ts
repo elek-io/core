@@ -1,30 +1,48 @@
 import Fs from 'fs-extra';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import type { Contract } from '../schema/index.js';
+import { CONTRACT_FILE_NAME } from '../schema/index.js';
 import core, { uuid } from '../test/setup.js';
+import { createFakeTheme } from '../test/theme.js';
 import {
   collectionUpdateProps,
   createAsset,
   createCollection,
   createEntry,
   createProject,
-  createSingleEntryCollection,
+  createOneEntryCollection,
   ensureCleanGitStatus,
   expectCoreError,
-  singleEntryValues,
+  oneEntryValues,
 } from '../test/util.js';
 
 /**
- * A Single Entry is a Collection limited to one Entry, which is where one-off
- * content such as contact details lives. What it is set to is decided when
- * the Collection is created and never again.
+ * The `elek.contract.json` a theme released before the rename, whose
+ * Collections carry `isSingleEntry` where this Core reads `holdsOneEntry`.
  */
-describe('A Collection limited to one Entry', function () {
+function contractFileWithTheOldKey(contract: Contract): Record<string, string> {
+  const collections = contract.collections.map(
+    ({ holdsOneEntry, ...collection }) => ({
+      ...collection,
+      isSingleEntry: holdsOneEntry,
+    })
+  );
+  const older = { ...contract, collections };
+  return { [CONTRACT_FILE_NAME]: `${JSON.stringify(older, null, 2)}\n` };
+}
+
+/**
+ * A Collection that holds one Entry is where one-off content such as contact
+ * details lives. Whether a Collection holds one Entry is decided when it is
+ * created and never again.
+ */
+describe('A Collection that holds one Entry', function () {
   /**
-   * Writes and commits a Collection folder the way a Core before Single
-   * Entries wrote one: a `collection.json` with no `isSingleEntry` key at
-   * all. Its path was never read, so no cache of this Core answers for it.
+   * Writes and commits a Collection folder the way a Core before the rename
+   * wrote one: a `collection.json` carrying `isSingleEntry` and no
+   * `holdsOneEntry`. Its path was never read, so no cache answers for it.
    */
-  async function writeOlderCollection(projectId: string) {
+  async function writeCollectionWithTheOldKey(projectId: string) {
     const id = uuid();
     const titleFieldDefinitionId = uuid();
     const filePath = core.util.pathTo.collectionFile(projectId, id);
@@ -41,6 +59,7 @@ describe('A Collection limited to one Entry', function () {
       slug: { singular: 'page', plural: 'pages' },
       description: { en: 'The pages', de: 'Die Seiten' },
       icon: 'home',
+      isSingleEntry: true,
       entryTitleFieldDefinitionId: titleFieldDefinitionId,
       fieldDefinitions: [
         {
@@ -69,22 +88,22 @@ describe('A Collection limited to one Entry', function () {
     return { id, filePath };
   }
 
-  it('is a Single Entry from the moment it is created', async function () {
+  it('holds one Entry from the moment it is created', async function () {
     const project = await createProject();
     onTestFinished(project.destroy);
 
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
 
-    expect(collection.isSingleEntry).toBe(true);
+    expect(collection.holdsOneEntry).toBe(true);
     const read = await core.collections.read({
       projectId: project.id,
       id: collection.id,
     });
-    expect(read.isSingleEntry).toBe(true);
+    expect(read.holdsOneEntry).toBe(true);
     const file: unknown = await Fs.readJson(
       core.util.pathTo.collectionFile(project.id, collection.id)
     );
-    expect(file).toMatchObject({ isSingleEntry: true });
+    expect(file).toMatchObject({ holdsOneEntry: true });
   });
 
   it('takes one Entry and refuses a second, naming the one it holds', async function ({
@@ -92,19 +111,19 @@ describe('A Collection limited to one Entry', function () {
   }) {
     const project = await createProject();
     onTestFinished(project.destroy);
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
 
     const entry = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: singleEntryValues('+493012345678'),
+      values: oneEntryValues('+493012345678'),
     });
 
     await expectCoreError(
       core.entries.create({
         projectId: project.id,
         collectionId: collection.id,
-        values: singleEntryValues('+493087654321'),
+        values: oneEntryValues('+493087654321'),
       }),
       'Conflict',
       `already holds Entry "${entry.id}"`
@@ -133,12 +152,12 @@ describe('A Collection limited to one Entry', function () {
     const collection = await createCollection(project.id);
     const asset = await createAsset(project.id);
 
-    expect(collection.isSingleEntry).toBe(false);
+    expect(collection.holdsOneEntry).toBe(false);
     expect(
       await Fs.readJson(
         core.util.pathTo.collectionFile(project.id, collection.id)
       )
-    ).toMatchObject({ isSingleEntry: false });
+    ).toMatchObject({ holdsOneEntry: false });
     await createEntry(project.id, collection.id, asset.id);
     await createEntry(project.id, collection.id, asset.id);
 
@@ -155,13 +174,13 @@ describe('A Collection limited to one Entry', function () {
   }) {
     const project = await createProject();
     onTestFinished(project.destroy);
-    const single = await createSingleEntryCollection(project.id);
+    const single = await createOneEntryCollection(project.id);
     const list = await createCollection(project.id);
 
     await expectCoreError(
       core.collections.update({
         ...collectionUpdateProps(project.id, single),
-        isSingleEntry: false,
+        holdsOneEntry: false,
       }),
       'Conflict',
       'is set when the Collection is created'
@@ -169,7 +188,7 @@ describe('A Collection limited to one Entry', function () {
     await expectCoreError(
       core.collections.update({
         ...collectionUpdateProps(project.id, list),
-        isSingleEntry: true,
+        holdsOneEntry: true,
       }),
       'Conflict',
       'is set when the Collection is created'
@@ -181,7 +200,7 @@ describe('A Collection limited to one Entry', function () {
       ...collectionUpdateProps(project.id, single),
       description: { en: 'How to reach us today', de: 'Wie man uns erreicht' },
     });
-    expect(updated.isSingleEntry).toBe(true);
+    expect(updated.holdsOneEntry).toBe(true);
 
     // And leaving it out keeps it too, which is what a caller sending only
     // the fields it edits does
@@ -195,10 +214,10 @@ describe('A Collection limited to one Entry', function () {
       entryTitleFieldDefinitionId: single.entryTitleFieldDefinitionId,
       fieldDefinitions: single.fieldDefinitions,
     });
-    expect(kept.isSingleEntry).toBe(true);
+    expect(kept.holdsOneEntry).toBe(true);
     expect(
       (await core.collections.read({ projectId: project.id, id: list.id }))
-        .isSingleEntry
+        .holdsOneEntry
     ).toBe(false);
     await ensureCleanGitStatus(task, project.id);
   });
@@ -206,7 +225,7 @@ describe('A Collection limited to one Entry', function () {
   it('travels in a Contract, which holds a Collection as it is', async function () {
     const project = await createProject();
     onTestFinished(project.destroy);
-    const single = await createSingleEntryCollection(project.id);
+    const single = await createOneEntryCollection(project.id);
 
     const contract = await core.contracts.export({
       projectId: project.id,
@@ -215,22 +234,57 @@ describe('A Collection limited to one Entry', function () {
     });
 
     expect(
-      contract.collections.map(({ id, isSingleEntry }) => ({
+      contract.collections.map(({ id, holdsOneEntry }) => ({
         id,
-        isSingleEntry,
+        holdsOneEntry,
       }))
-    ).toEqual([{ id: single.id, isSingleEntry: true }]);
+    ).toEqual([{ id: single.id, holdsOneEntry: true }]);
   });
 
-  it('refuses a collection.json that leaves isSingleEntry out', async function () {
+  it('refuses a collection.json carrying the old key, naming the key and the Collection', async function () {
     const project = await createProject();
     onTestFinished(project.destroy);
-    const older = await writeOlderCollection(project.id);
+    const older = await writeCollectionWithTheOldKey(project.id);
 
+    // The old key names where it is, the key the file misses, and the
+    // Collection it is in, rather than reading as a Collection holding a list
     await expectCoreError(
       core.collections.read({ projectId: project.id, id: older.id }),
       'Internal',
-      'isSingleEntry'
+      'holdsOneEntry'
+    );
+    const page = await core.collections.list({
+      projectId: project.id,
+      limit: 0,
+    });
+    expect(page.list.map(({ id }) => id)).not.toContain(older.id);
+    expect(page.unreadable.map(({ id }) => id)).toEqual([older.id]);
+  });
+
+  it('refuses a theme Contract carrying the old key, naming the file and the key', async function () {
+    const project = await createProject();
+    onTestFinished(project.destroy);
+    await createOneEntryCollection(project.id);
+    const contract = await core.contracts.export({
+      projectId: project.id,
+      name: '@acme/one-off-site',
+      version: '1.0.0',
+    });
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileWithTheOldKey(contract),
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'is no Contract'
+    );
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'holdsOneEntry'
     );
   });
 });

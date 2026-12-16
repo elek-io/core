@@ -247,7 +247,7 @@ describe('ReleaseService against a remote', function () {
         collectionId: own.id,
         changeType: 'added',
         bump: 'minor',
-        isSingleEntry: false,
+        holdsOneEntry: false,
       },
     ];
 

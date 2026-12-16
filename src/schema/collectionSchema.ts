@@ -32,12 +32,12 @@ const collectionFileShapeSchema = baseFileSchema.extend({
   description: partialTranslatableStringSchema,
   icon: supportedIconSchema,
   /**
-   * Whether the Collection is limited to one Entry, a Single Entry, which is
-   * what one-off content such as contact details is kept in.
+   * Whether the Collection holds one Entry rather than a list, which is what
+   * one-off content such as contact details is kept in.
    *
    * Set when the Collection is created and never changed afterwards.
    */
-  isSingleEntry: z.boolean(),
+  holdsOneEntry: z.boolean(),
   fieldDefinitions: z
     .array(fieldDefinitionOrGroupSchema)
     .superRefine(fieldDefinitionSlugUniquenessSuperRefinement)
@@ -80,9 +80,9 @@ export const createCollectionSchema = collectionFileShapeSchema
     projectId: uuidSchema.readonly(),
     /**
      * Limits the Collection to one Entry. Left out, it holds a list, which
-     * is what every Collection was before Single Entries existed.
+     * is what every Collection was before this option existed.
      */
-    isSingleEntry: z.boolean().optional(),
+    holdsOneEntry: z.boolean().optional(),
   })
   .superRefine(entryTitleFieldDefinitionSuperRefinement)
   .strict();
@@ -117,11 +117,11 @@ export const updateCollectionSchema = collectionFileShapeSchema
   .extend({
     projectId: uuidSchema.readonly(),
     /**
-     * Whether the Collection is a Single Entry, which `update` can only
+     * Whether the Collection holds one Entry, which `update` can only
      * repeat. Another value than the one it was created with throws
      * `Conflict`, and leaving it out keeps what the Collection holds.
      */
-    isSingleEntry: z.boolean().optional(),
+    holdsOneEntry: z.boolean().optional(),
     resolutions: z
       .record(uuidSchema, z.record(slugSchema, valueSchema))
       .optional(),

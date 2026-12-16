@@ -24,8 +24,8 @@ import {
   createPagesCollection,
   createProject,
   expectCoreError,
-  createSingleEntryCollection,
-  singleEntryValues,
+  createOneEntryCollection,
+  oneEntryValues,
   titleValue,
   tmpDirPath,
 } from '../test/util.js';
@@ -35,7 +35,7 @@ import {
   elekAssetsLoader,
   elekEntriesLoader,
   hasImageExtension,
-  SINGLE_ENTRY_ID,
+  ONE_ENTRY_STORE_ID,
 } from './loaders.js';
 import type { ContentWatcher } from './watch.js';
 
@@ -255,24 +255,24 @@ describe('the Entries loader while astro dev runs', function () {
   });
 });
 
-describe('the Entries loader on a Single Entry', function () {
+describe('the Entries loader on a Collection that holds one Entry', function () {
   it('stores the one Entry under a fixed id rather than under its own', async function () {
     const project = await createProject();
     onTestFinished(() => project.destroy());
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
     const entry = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: singleEntryValues('+493012345678'),
+      values: oneEntryValues('+493012345678'),
     });
 
     const { store, lines } = await loadOnce(project.id, collection.id);
 
     // One item under an id the site writes rather than looks up, so the
     // Entry's own id and the slug of the Collection reach no page
-    expect([...store.keys()]).toEqual([SINGLE_ENTRY_ID]);
+    expect([...store.keys()]).toEqual([ONE_ENTRY_STORE_ID]);
     expect([...store.keys()]).not.toContain(entry.id);
-    expect(store.get(SINGLE_ENTRY_ID)?.data).toEqual({
+    expect(store.get(ONE_ENTRY_STORE_ID)?.data).toEqual({
       phone: { en: '+493012345678', de: '+493012345678' },
     });
     expect(
@@ -283,25 +283,25 @@ describe('the Entries loader on a Single Entry', function () {
   it('stores nothing while it holds no Entry, and says so', async function () {
     const project = await createProject();
     onTestFinished(() => project.destroy());
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
 
     const { store, lines } = await loadOnce(project.id, collection.id);
 
-    // An empty Single Entry leaves getEntry() with nothing to answer,
+    // Such a Collection while empty leaves getEntry() with nothing to answer,
     // which is undefined rather than a failed build
     expect([...store.keys()]).toEqual([]);
-    expect(store.get(SINGLE_ENTRY_ID)).toBeUndefined();
+    expect(store.get(ONE_ENTRY_STORE_ID)).toBeUndefined();
     expect(summarize(lines)).toContain('warn: No Entries found');
   });
 
-  it('stops the build on a Single Entry holding two Entries, naming the Collection and both', async function () {
+  it('stops the build on two Entries in a Collection that holds one, naming the Collection and both', async function () {
     const project = await createProject();
     onTestFinished(() => project.destroy());
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
     const entry = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: singleEntryValues('+493012345678'),
+      values: oneEntryValues('+493012345678'),
     });
     // Core refuses a second Entry while the Collection holds one, so a
     // second one comes from a pull, a merge, two unserialized creates or

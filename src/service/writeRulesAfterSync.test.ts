@@ -16,9 +16,9 @@ import {
   createMediaComponent,
   createProject,
   createRefCollection,
-  createSingleEntryCollection,
+  createOneEntryCollection,
   expectCoreError,
-  singleEntryValues,
+  oneEntryValues,
 } from '../test/util.js';
 
 /**
@@ -72,9 +72,9 @@ describe('A sync keeps every rule one write keeps', function () {
     }
   });
 
-  it('refuses a sync that would leave a Single Entry holding two Entries, naming both, and pushes nothing', async function () {
+  it('refuses a sync that would leave two Entries in a Collection that holds one, naming both, and pushes nothing', async function () {
     const project = await setupClient();
-    const collection = await createSingleEntryCollection(project.id);
+    const collection = await createOneEntryCollection(project.id);
     await core.projects.synchronize({ id: project.id });
 
     let theirs = '';
@@ -83,14 +83,14 @@ describe('A sync keeps every rule one write keeps', function () {
         await core.entries.create({
           projectId: copyId,
           collectionId: collection.id,
-          values: singleEntryValues('+4930111'),
+          values: oneEntryValues('+4930111'),
         })
       ).id;
     });
     const ours = await core.entries.create({
       projectId: project.id,
       collectionId: collection.id,
-      values: singleEntryValues('+4930222'),
+      values: oneEntryValues('+4930222'),
     });
 
     const error = await errorOf(core.projects.synchronize({ id: project.id }));

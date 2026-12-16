@@ -1624,12 +1624,12 @@ export class ReleaseService extends AbstractService {
     const releasedById = new Map(releasedCollections.map((c) => [c.id, c]));
 
     // A Collection one side does not hold cannot be read there, so the
-    // change says itself whether it is a Single Entry. A file this Core
+    // change says itself whether it holds one Entry. A file this Core
     // cannot parse says nothing, the same as every other property of it
-    const singleEntryOf = (collection: FileAtRef<CollectionFile>) =>
+    const holdsOneEntryOf = (collection: FileAtRef<CollectionFile>) =>
       collection.file === null
         ? {}
-        : { isSingleEntry: collection.file.isSingleEntry };
+        : { holdsOneEntry: collection.file.holdsOneEntry };
 
     // Deleted collections (released but not in current)
     for (const [id, released] of releasedById) {
@@ -1638,7 +1638,7 @@ export class ReleaseService extends AbstractService {
           collectionId: id,
           changeType: 'deleted',
           bump: 'major',
-          ...singleEntryOf(released),
+          ...holdsOneEntryOf(released),
         });
         highestBump = 'major';
       }
@@ -1651,7 +1651,7 @@ export class ReleaseService extends AbstractService {
           collectionId: id,
           changeType: 'added',
           bump: 'minor',
-          ...singleEntryOf(current),
+          ...holdsOneEntryOf(current),
         });
         highestBump = this.higherBump(highestBump, 'minor');
       }
