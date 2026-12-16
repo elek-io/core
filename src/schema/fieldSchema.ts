@@ -122,15 +122,13 @@ const translatableDefaultIsNullOrFilledRefinement: [
 /**
  * A string field's default must respect the same length bounds the value
  * itself is validated against, in each language it gives. Without this a
- * definition could ship a default that fails on write. min and max are string
- * lengths here, each optional.
+ * definition could ship a default that fails on write.
  *
  * The count is Zod's own `codePointLength`, so this refinement and the schema
  * `min` and `max` reach the same verdict on the same string instead of
  * disagreeing over an emoji.
  *
- * Use it through `superRefine`, so the issue names the one language that is
- * too short or too long.
+ * Use it through `superRefine`, so the issue names the one language.
  */
 const translatableStringDefaultLengthSuperRefinement = (
   data: {
