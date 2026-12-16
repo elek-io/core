@@ -461,39 +461,39 @@ describe('ProjectService provision', function () {
   });
 
   it('should throw VersionSkew when the remote Project is newer than Core', async function () {
-    // An own remote, so the corrupted state cannot leak into other tests
+    // An own remote, so the corrupted state cannot leak into other tests.
+    // The drafts rather than a Release, because a Core that does not open
+    // the Project cuts no Release of it either
     const skewSeed = await seedRemoteWithRelease();
     await readOnlyCore.projects.provision({
       id: skewSeed.projectId,
       url: skewSeed.remotePath,
+      ref: 'draft',
     });
 
-    // Publish a Release whose project.json claims a newer Core
+    // Push a draft whose project.json claims a newer Core, through git
+    // rather than through Core, which writes no version of its own
     const project = await core.projects.clone({ url: skewSeed.remotePath });
-    const readProject = await core.projects.read({ id: project.id });
-    readProject.coreVersion = '999.0.0';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
+    const projectPath = core.util.pathTo.project(project.id);
+    const projectFilePath = core.util.pathTo.projectFile(project.id);
+    await Fs.writeJson(projectFilePath, {
+      ...projectFileSchema.parse(await Fs.readJson(projectFilePath)),
+      coreVersion: '999.0.0',
+    });
+    await core.git.add(projectPath, [projectFilePath]);
+    await core.git.commit(projectPath, {
       method: 'update',
       reference: { objectType: 'project', id: project.id },
     });
-    // The raw write above bypassed the file cache, a hard reset onto
-    // HEAD changes nothing on disk but drops the stale cache entry
-    await core.git.reset(core.util.pathTo.project(project.id), 'hard', 'HEAD');
-    await core.releases.create({ projectId: project.id });
-    await core.projects.delete({ id: project.id, force: true });
+    await core.git.push(projectPath);
+    await Fs.remove(projectPath);
 
     let error: unknown = null;
     try {
       await readOnlyCore.projects.provision({
         id: skewSeed.projectId,
         url: skewSeed.remotePath,
+        ref: 'draft',
       });
     } catch (e) {
       error = e;
@@ -509,6 +509,7 @@ describe('ProjectService provision', function () {
       await readOnlyCore.projects.provision({
         id: skewSeed.projectId,
         url: skewSeed.remotePath,
+        ref: 'draft',
       });
     } catch (e) {
       error = e;

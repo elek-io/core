@@ -1921,11 +1921,13 @@ export class ProjectService
   }
 
   /**
-   * Migrates a potentially outdated Project file to the current schema.
+   * Migrates a potentially outdated Project file to the current schema, from
+   * the Core version the file itself names, which `project.json` is the one
+   * file to carry. The version it comes back under is the one on disk.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` when a Core of
+   * a newer major or minor wrote it. Reads no disk.
    */
   public migrate(potentiallyOutdatedFile: unknown): ProjectFile {
     return migrating('Project', () => {
@@ -1933,7 +1935,7 @@ export class ProjectService
       const migrated = applyMigrations(
         loose,
         projectMigrations,
-        this.coreVersion
+        loose.coreVersion
       );
       return projectFileSchema.parse(migrated);
     });

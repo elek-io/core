@@ -124,29 +124,31 @@ describe('upgrading a Project whose migration deletes content', function () {
       },
     });
 
-    // Put the Collection back on a version the migration above starts from
+    // Put the Project back on the version the migration above starts from,
+    // which is the one version every file of it is migrated from
     const projectPath = core.util.pathTo.project(project.id);
     const collectionFilePath = core.util.pathTo.collectionFile(
       project.id,
       collection.id
     );
-    const onDisk = (await Fs.readJSON(collectionFilePath)) as Record<
+    const projectFilePath = core.util.pathTo.projectFile(project.id);
+    const onDisk = (await Fs.readJSON(projectFilePath)) as Record<
       string,
       unknown
     >;
     await Fs.writeJSON(
-      collectionFilePath,
+      projectFilePath,
       { ...onDisk, coreVersion: '0.0.1' },
       { spaces: 2 }
     );
-    await core.git.add(projectPath, [collectionFilePath]);
+    await core.git.add(projectPath, [projectFilePath]);
     await core.git.commit(projectPath, {
       method: 'update',
-      reference: { objectType: 'collection', id: collection.id },
+      reference: { objectType: 'project', id: project.id },
     });
 
     const warn = vi.spyOn(core.logger, 'warn');
-    await core.projects.upgrade({ id: project.id, force: true });
+    await core.projects.upgrade({ id: project.id });
     const records = warn.mock.calls
       .map(([record]) => record)
       .filter((record) => record.message.includes('drops the content of'));

@@ -1422,8 +1422,8 @@ describe('Releasing a Project that has a website', function () {
     });
 
     it('reads a website an older Core wrote, and names what changed in it', async function () {
-      // The file a Core before this one wrote, in the shape it writes and
-      // under its own version, which the migration chain brings forward
+      // The file a Core before this one wrote, in the shape it writes,
+      // which carries no version of its own
       const projectPath = core.util.pathTo.project(project.id);
       const destinationFilePath = core.util.pathTo.destinationFile(
         project.id,
@@ -1431,7 +1431,6 @@ describe('Releasing a Project that has a website', function () {
       );
       await Fs.writeJson(destinationFilePath, {
         ...(await Fs.readJson(destinationFilePath)),
-        coreVersion: '0.0.1',
         name: 'renamed-by-an-older-core.example',
       });
       await core.git.add(projectPath, [destinationFilePath]);
@@ -1452,8 +1451,8 @@ describe('Releasing a Project that has a website', function () {
     });
 
     it('reads a Contract an older Core wrote, and names what changed in it', async function () {
-      // The name a site's build checks its own Contract against, changed
-      // under a version this Core is newer than
+      // The name a site's build checks its own Contract against, changed by
+      // a Core before this one
       const projectPath = core.util.pathTo.project(project.id);
       const contractFilePath = core.util.pathTo.contractFile(
         project.id,
@@ -1461,7 +1460,6 @@ describe('Releasing a Project that has a website', function () {
       );
       await Fs.writeJson(contractFilePath, {
         ...(await Fs.readJson(contractFilePath)),
-        coreVersion: '0.0.1',
         name: '@acme/renamed-by-an-older-core',
       });
       await core.git.add(projectPath, [contractFilePath]);
@@ -1481,18 +1479,17 @@ describe('Releasing a Project that has a website', function () {
       ]);
     });
 
-    it('refuses a Release while a Contract a newer Core wrote is to be released, naming the skew', async function () {
+    it('refuses a Release of a Project a newer Core wrote, naming both versions', async function () {
+      // Only project.json carries a Core version, so it alone decides
+      // whether this Core reads the Project at all
       const projectPath = core.util.pathTo.project(project.id);
-      const contractFilePath = core.util.pathTo.contractFile(
-        project.id,
-        website.contract.id
-      );
-      await Fs.writeJson(contractFilePath, {
-        ...(await Fs.readJson(contractFilePath)),
+      const projectFilePath = core.util.pathTo.projectFile(project.id);
+      const asWritten = await Fs.readJson(projectFilePath);
+      await Fs.writeJson(projectFilePath, {
+        ...asWritten,
         coreVersion: '99.0.0',
-        name: '@acme/renamed-by-a-newer-core',
       });
-      await core.git.add(projectPath, [contractFilePath]);
+      await core.git.add(projectPath, [projectFilePath]);
       await core.git.commit(projectPath, {
         method: 'update',
         reference: { objectType: 'project', id: project.id },
@@ -1504,60 +1501,22 @@ describe('Releasing a Project that has a website', function () {
       );
 
       expect(error).toMatchObject({
-        type: 'PreconditionFailed',
-        reason: 'unreadable_objects',
-        cause: expect.arrayContaining([
-          {
-            objectType: 'contract',
-            id: website.contract.id,
-            type: 'VersionSkew',
-            message: expect.stringContaining('99.0.0') as string,
-          },
-        ]) as unknown,
+        type: 'VersionSkew',
+        reason: 'newer_core_version',
+        message: expect.stringContaining('99.0.0') as string,
       });
-    });
-
-    it('refuses a Release while a website a newer Core wrote is to be released', async function () {
-      // A version this Core is older than, which every other object file at
-      // a ref is read by too
-      const projectPath = core.util.pathTo.project(project.id);
-      const destinationFilePath = core.util.pathTo.destinationFile(
-        project.id,
-        website.id
-      );
-      await Fs.writeJson(destinationFilePath, {
-        ...(await Fs.readJson(destinationFilePath)),
-        coreVersion: '99.0.0',
-        name: 'renamed-by-a-newer-core.example',
-      });
-      await core.git.add(projectPath, [destinationFilePath]);
-      await core.git.commit(projectPath, {
-        method: 'update',
-        reference: { objectType: 'project', id: project.id },
-      });
-
-      const error = await core.releases.prepare({ projectId: project.id }).then(
-        () => null,
-        (caught: unknown) => caught
-      );
-
-      expect(error).toMatchObject({
-        type: 'PreconditionFailed',
-        reason: 'unreadable_objects',
-        cause: expect.arrayContaining([
-          {
-            objectType: 'destination',
-            id: website.id,
-            type: 'VersionSkew',
-            message: expect.stringContaining('99.0.0') as string,
-          },
-        ]) as unknown,
-      });
-      // Nothing in such a file is broken, so the refusal asks for the
-      // dependency update rather than for a repair or a removal
+      // Nothing in such a Project is broken, so the refusal asks for the
+      // dependency update rather than for a repair
       expect(error instanceof CoreError && error.message).toContain(
-        'A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names'
+        'Update the "@elek-io/core" dependency'
       );
+
+      await Fs.writeJson(projectFilePath, asWritten);
+      await core.git.add(projectPath, [projectFilePath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
     });
   });
 

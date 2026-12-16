@@ -4,6 +4,7 @@ import {
   defineElekConfig,
   type ElekConfig,
 } from './elekConfig.js';
+import { installedCoreVersion } from '../util/coreVersion.js';
 import { CoreError } from '../util/shared.js';
 
 const projectId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -24,6 +25,7 @@ function expectBadRequest(fn: () => unknown, contains: string): void {
 /** The smallest Contract a theme can state, which needs no Collection */
 function contract() {
   return {
+    coreVersion: installedCoreVersion,
     name: '@acme/dealer-site',
     version: '1.0.0',
     languages: ['en'],
