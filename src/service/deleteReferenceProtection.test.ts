@@ -26,6 +26,7 @@ import {
   createProject,
   createRefCollection,
   ensureCleanGitStatus,
+  expectCoreError,
   titleValue,
 } from '../test/util.js';
 
@@ -946,19 +947,40 @@ describe('Delete reference protection', function () {
     }
 
     /**
-     * Commits an Entry file no schema of Core reads. The reset drops what
+     * Commits what `write` leaves in an Entry's file. The reset drops what
      * Core cached of it, as the rebase of a sync does.
      */
-    async function breakEntry(collectionId: string, id: string) {
+    async function commitEntryFile(
+      collectionId: string,
+      id: string,
+      write: (path: string) => Promise<void>
+    ) {
       const projectPath = core.util.pathTo.project(own.id);
       const path = core.util.pathTo.entryFile(own.id, collectionId, id);
-      await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+      await write(path);
       await core.git.add(projectPath, [path]);
       await core.git.commit(projectPath, {
         method: 'update',
         reference: { objectType: 'entry', id, collectionId },
       });
       await core.git.reset(projectPath, 'hard', 'HEAD');
+    }
+
+    /** Leaves an Entry file no schema of Core reads, as a broken edit does. */
+    function breakEntry(collectionId: string, id: string) {
+      return commitEntryFile(collectionId, id, async (path) => {
+        await Fs.writeJson(path, { ...(await Fs.readJson(path)), id: 42 });
+      });
+    }
+
+    /** Leaves an Entry file no JSON parser reads, as a cut-off write does. */
+    function truncateEntry(collectionId: string, id: string) {
+      return commitEntryFile(collectionId, id, async (path) => {
+        await Fs.writeFile(
+          path,
+          (await Fs.readFile(path, 'utf8')).slice(0, 20)
+        );
+      });
     }
 
     beforeEach(async function () {
@@ -1033,6 +1055,29 @@ describe('Delete reference protection', function () {
           id: readable.id,
         })
       ).rejects.toMatchObject({ type: 'BadRequest' });
+      expect(
+        await Fs.pathExists(
+          core.util.pathTo.entryFile(own.id, first.id, readable.id)
+        )
+      ).toBe(true);
+    });
+
+    it('fails the delete naming an Entry file that holds no JSON', async function () {
+      const readable = await createEntryIn(first);
+      const other = await createEntryIn(second);
+      await truncateEntry(second.id, other.id);
+
+      // No schema turned that file down, so it is no Entry of an older Core
+      // and the scan answers with the parse failure, naming the file.
+      await expectCoreError(
+        core.entries.delete({
+          projectId: own.id,
+          collectionId: first.id,
+          id: readable.id,
+        }),
+        'Internal',
+        `"${core.util.pathTo.entryFile(own.id, second.id, other.id)}" does not hold valid JSON`
+      );
       expect(
         await Fs.pathExists(
           core.util.pathTo.entryFile(own.id, first.id, readable.id)
