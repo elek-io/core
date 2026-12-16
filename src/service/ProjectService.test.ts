@@ -374,19 +374,19 @@ describe('ProjectService', function () {
       expect(of(missing.id)).toMatchObject({ type: 'NotFound', name: null });
     } finally {
       await Fs.remove(remote);
-      for (const project of [newer, older, refused, broken, missing]) {
-        await Fs.remove(core.util.pathTo.project(project.id));
+      for (const each of [newer, older, refused, broken, missing]) {
+        await Fs.remove(core.util.pathTo.project(each.id));
       }
     }
   });
 
   it('names a Project whose git cannot answer at all', async function () {
-    const project = await createProject('no repository at all');
-    await Fs.remove(Path.join(core.util.pathTo.project(project.id), '.git'));
+    const broken = await createProject('no repository at all');
+    await Fs.remove(Path.join(core.util.pathTo.project(broken.id), '.git'));
 
     try {
       const { unreadable } = await core.projects.list({ limit: 0 });
-      const item = unreadable.find((candidate) => candidate.id === project.id);
+      const item = unreadable.find((candidate) => candidate.id === broken.id);
 
       // A folder holding no repository answers no remote, and the Project is
       // still named by the name its file carries
@@ -395,27 +395,25 @@ describe('ProjectService', function () {
         remoteOriginUrl: null,
       });
     } finally {
-      await Fs.remove(core.util.pathTo.project(project.id));
+      await Fs.remove(core.util.pathTo.project(broken.id));
     }
   });
 
   it('deletes a Project a newer Core wrote, checking the remote first', async function () {
-    const project = await createProject('deleted though it does not open');
-    const remote = await createBareRemoteOf(project.id);
-    await core.projects.setRemoteOriginUrl({ id: project.id, url: remote });
-    await wroteCoreVersion(project.id, '999.0.0');
+    const newer = await createProject('deleted though it does not open');
+    const remote = await createBareRemoteOf(newer.id);
+    await core.projects.setRemoteOriginUrl({ id: newer.id, url: remote });
+    await wroteCoreVersion(newer.id, '999.0.0');
 
     // The commit above is one the remote lacks, which the delete refuses
     // before it looks at the Project's own version
-    await expect(
-      core.projects.delete({ id: project.id })
-    ).rejects.toMatchObject({ type: 'Conflict' });
+    await expect(core.projects.delete({ id: newer.id })).rejects.toMatchObject({
+      type: 'Conflict',
+    });
 
-    await core.projects.delete({ id: project.id, force: true });
+    await core.projects.delete({ id: newer.id, force: true });
 
-    expect(await Fs.pathExists(core.util.pathTo.project(project.id))).toBe(
-      false
-    );
+    expect(await Fs.pathExists(core.util.pathTo.project(newer.id))).toBe(false);
     await Fs.remove(remote);
   });
 
