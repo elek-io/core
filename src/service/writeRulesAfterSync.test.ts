@@ -124,8 +124,8 @@ describe('A sync keeps every rule one write keeps', function () {
         expect(message).toContain(`"${entryId}"`);
       }
     }
-    // Both Collections in one sentence, so a second synchronize finds no
-    // problem the first one left unsaid
+    // Both Collections in one sentence, so nothing is left for the next
+    // synchronize to say
     expect(message).toContain(', and ');
     const changes = await core.projects.getChanges({ id: project.id });
     expect(changes.ahead).toHaveLength(2);

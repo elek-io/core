@@ -189,7 +189,7 @@ const blockedPhrases = [
 
 /**
  * Terms the product no longer has, with what to write instead. A doc that
- * brings one back names a thing a reader cannot find anywhere else.
+ * brings one back names a thing the product does not have.
  */
 const retiredTerms = [
   {

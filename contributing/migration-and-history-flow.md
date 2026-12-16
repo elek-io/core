@@ -214,7 +214,7 @@ Normal (non-history) reads parse strictly and do not migrate. A read-only Core (
 The intended fix is generalizing the `readEntryFileMigrating` pattern (`src/service/ReferenceService.ts`) to the normal read paths of the entity services, gated on read-only mode:
 
 1. Read strictly first.
-2. On a `ZodError`, fall back to an unsafe read plus an in-memory `migrate()`, never writing.
+2. On a shape mismatch, which arrives as a `CoreError` carrying the `ZodError` on its cause, fall back to an unsafe read plus an in-memory `migrate()`, never writing.
 
 This is deliberately deferred until the first real migration lands. Every migration array is empty, so the fallback could never produce a different outcome than the strict read and would be untestable dead code. Whoever ships the first migration should implement it in the same change.
 

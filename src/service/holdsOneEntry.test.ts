@@ -352,7 +352,7 @@ describe('A Collection that holds one Entry', function () {
       'holdsOneEntry'
     );
     // The copy's own file, which carries the Contract id and the version in
-    // its path, so the person knows which copy to delete
+    // its path, so the person knows which copy to rename the key in
     await expectCoreError(
       core.contracts.readVersion({
         projectId: project.id,

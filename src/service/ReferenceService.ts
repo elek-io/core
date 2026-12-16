@@ -73,10 +73,11 @@ export class ReferenceService extends AbstractEntityService {
   /**
    * Reads an Entry file, fast-pathing a current-version file (which also
    * populates the cache) and falling back to `migrateEntryFile(unsafeRead)`
-   * only on a Zod shape mismatch. Older Entries (for example brought in by a
-   * pull or merge) may predate the current schema, so they are upgraded through
-   * the migration chain instead of throwing. Any other read error (a corrupt
-   * file, a permission error or an ENOENT race) is a real failure and propagates.
+   * only on a shape mismatch, which arrives as the `ZodError` on the cause of
+   * the read's own failure. Older Entries (brought in by a pull or merge) may
+   * predate the current schema, so they are upgraded through the migration
+   * chain instead of throwing. Any other read error (a corrupt file, a
+   * permission error or an ENOENT race) is a real failure and propagates.
    *
    * Shared by every on-demand Entry scan: the reverse and sync reference gates
    * here, plus `EntryService.findUniqueValueConflicts` (uniqueness).
@@ -87,7 +88,7 @@ export class ReferenceService extends AbstractEntityService {
     try {
       return await this.jsonFileService.read(entryFilePath, entryFileSchema);
     } catch (error) {
-      if (!(error instanceof z.ZodError)) {
+      if (!(error instanceof CoreError && error.cause instanceof z.ZodError)) {
         throw error;
       }
       return migrateEntryFile(

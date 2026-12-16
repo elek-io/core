@@ -229,9 +229,9 @@ export class JsonFileService extends AbstractService {
    * of what Zod answered.
    *
    * Zod says which key does not match and nothing about where that key is,
-   * and every entity read passes through here, so a file whose shape this
-   * Core no longer reads says which file it is. Its issues stay on the cause
-   * as well, for whoever reads them as data.
+   * and every read that validates a file comes through here, so a file whose
+   * shape this Core no longer reads says which file it is. Its issues stay on
+   * the cause as well, for whoever reads them as data.
    *
    * @see ../../contributing/logging.md
    */
