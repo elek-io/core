@@ -2403,7 +2403,14 @@ describe('a Mapping with an editor’s options', function () {
       expect(
         website.mapping.collections[themePosts.id]?.fields[themeSeats.id]
       ).toEqual({ fill: 'field', fieldDefinitionId: added?.id });
-      // The Value the website reads comes from the new field right away
+      // The Entry the Collection already held carries the new field's
+      // starting Value, which is what the website then reads
+      const entry = await core.entries.read({
+        projectId: siteProjectId,
+        collectionId: articles.id,
+        id: golf,
+      });
+      expect(entry.values['seats']).toEqual(count(null));
       expect((await valuesOf(golf))['seats']).toEqual(count(null));
     });
 
