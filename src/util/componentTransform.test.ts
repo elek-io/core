@@ -421,6 +421,73 @@ describe('transformComponentValues', () => {
     ]);
   });
 
+  it("names no language where an item's field changed its value type", () => {
+    const componentId = uuid();
+    const fieldId = uuid();
+    const itemId = uuid();
+
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'count' })];
+    const newDefs: FieldDefinition[] = [
+      {
+        id: fieldId,
+        slug: 'count',
+        valueType: 'number' as const,
+        fieldType: 'number' as const,
+        label: { en: 'count' },
+        description: null,
+        isRequired: false,
+        isDisabled: false,
+        isUnique: false,
+        inputWidth: '12' as const,
+        defaultValue: null,
+        min: null,
+        max: null,
+      },
+    ];
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const entryValues: Record<string, Value> = {
+      blocks: {
+        objectType: 'value',
+        valueType: 'component',
+        content: [
+          {
+            id: itemId,
+            componentId,
+            values: {
+              count: {
+                objectType: 'value',
+                valueType: 'string',
+                content: { en: 'not a number' },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformComponentValues(
+      entryId,
+      collectionId,
+      entryValues,
+      componentId,
+      oldDefs,
+      newDefs,
+      changes,
+      ['blocks'],
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      {
+        issue: 'type_mismatch',
+        fieldSlug: 'count',
+        componentItemId: itemId,
+      },
+    ]);
+    expect(result.issues[0]!).not.toHaveProperty('language');
+  });
+
   it('skips component items that do not match the target componentId', () => {
     const targetComponentId = uuid();
     const otherComponentId = uuid();
