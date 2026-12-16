@@ -47,7 +47,7 @@ Press the plus beside Collections in the sidebar, and fill in the Collection:
 | Entry slug      | `product`    |
 | Description     | `Our range`  |
 
-Add two fields, and keep the slug Desktop writes from each label:
+Add two fields, and keep the slug Desktop writes from each label. The pane of field types lists `text` under "Text" and `asset` under "Links":
 
 | Label          | Type    | Slug           | Required |
 | -------------- | ------- | -------------- | -------- |
@@ -58,7 +58,7 @@ Choose "Product name" as the field that names an Entry, then save. The Collectio
 
 ## Add an Asset and an Entry
 
-- Open Assets, press "Add Asset", choose an image and give it a description. Desktop writes its name and its slug from the file.
+- Open Assets, press "Add Asset", choose an image and give it a description. Desktop writes its name and its slug from the file. Press "Add 1 Asset", and the Asset opens in a pane of its own.
 - Open the Collection, press the plus above its Entries, type a product name, choose the image and save.
 
 The Entry appears in the Collection under the name you typed. Everything you write is saved on your machine first, and Sync is what sends it to the repository.
@@ -237,7 +237,7 @@ jobs:
           ELEK_IO_REMOTE_ACCESS_TOKEN: ${{ secrets.ELEK_IO_REMOTE_ACCESS_TOKEN }}
 ```
 
-- On GitHub a fine-grained token with read access to the repository's contents is enough. A public repository needs no token at all.
+- On GitHub a fine-grained token with read access to the repository's contents is enough. Add it to the site's repository as a secret named `ELEK_IO_REMOTE_ACCESS_TOKEN`, which the workflow reads. A public repository needs no token at all.
 - Keep the token in the secret store of the pipeline. Never write it into the address, into `elek.config.ts` or into any other file, and never print it into the build output. Core itself keeps it out of the URLs, the logs and the repository config it writes, see [environment variables](./usage.md#environment-variables).
 - Another Git host can expect a username beside the token, which `ELEK_IO_REMOTE_ACCESS_TOKEN_USER` sets, see [authentication for private remotes](./provisioning.md#authentication-for-private-remotes).
 - Every host that builds an Astro site works the same way. Vercel, Netlify and Cloudflare Pages need the variable in their own settings and no pipeline file of their own, see [`provisioning.md`](./provisioning.md).
