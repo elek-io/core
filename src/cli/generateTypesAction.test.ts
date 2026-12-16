@@ -333,6 +333,19 @@ describe('generateTypesForProject - markdown field', () => {
           max: null,
           defaultValue: { en: 'Say hello' },
         },
+        {
+          id: uuid(),
+          slug: 'notify',
+          valueType: 'string',
+          fieldType: 'email',
+          label: { en: 'Notify', de: 'Benachrichtigen' },
+          description: null,
+          isRequired: false,
+          isDisabled: false,
+          isUnique: false,
+          inputWidth: '12',
+          defaultValue: 'hello@elek.io',
+        },
       ],
     });
   });
@@ -348,6 +361,15 @@ describe('generateTypesForProject - markdown field', () => {
     expect(output).toContain(`defaultValue: { en: 'Contact'; de: 'Kontakt' };`);
     // A language the field leaves out is absent from the type
     expect(output).toContain(`defaultValue: { en: 'Say hello' };`);
+    expectTranspiles(output, 'generated types');
+  });
+
+  it('emits the one default a field type keeping one carries, as it is', async () => {
+    const output = await generateTypesForProject(project);
+
+    // Every field type but text, textarea and markdown holds one default for
+    // every language, so it reaches the type as the string it is
+    expect(output).toContain(`defaultValue: 'hello@elek.io';`);
     expectTranspiles(output, 'generated types');
   });
 

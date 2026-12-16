@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { v4 as uuid } from 'uuid';
 import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
+import type { Value } from '../schema/valueSchema.js';
 import { missingRequiredOf } from './entryTransform.js';
 import { defaultValueOf } from './shared.js';
 
@@ -113,6 +114,14 @@ describe('defaultValueOf', () => {
       expect(defaultValueOf(field, languages).content).toEqual({
         en: paragraph('Hi'),
         de: null,
+      });
+    });
+
+    it('leaves every language empty without a markdown default', () => {
+      expect(defaultValueOf(makeMarkdownField({}), languages)).toEqual({
+        objectType: 'value',
+        valueType: 'mdast',
+        content: { en: null, de: null },
       });
     });
 
@@ -291,6 +300,24 @@ describe('missingRequiredOf', () => {
     expect(
       missingRequiredOf(field, defaultValueOf(field, languages), languages)
     ).toEqual([{}]);
+  });
+
+  it('asks for nothing from a required dynamic field holding an item', () => {
+    const field = makeField({
+      valueType: 'component',
+      fieldType: 'dynamic',
+      isRequired: true,
+      ofComponents: [],
+      min: null,
+      max: null,
+    });
+    const value: Value = {
+      objectType: 'value',
+      valueType: 'component',
+      content: [{ id: uuid(), componentId: uuid(), values: {} }],
+    };
+
+    expect(missingRequiredOf(field, value, languages)).toEqual([]);
   });
 
   it('names each language a required markdown field has no tree for', () => {
