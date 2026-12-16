@@ -68,7 +68,7 @@ Single-line text input with optional length bounds.
   description: null,
   isRequired: true,
   isDisabled: false,
-  isUnique: true,
+  isUnique: false,  // a unique field carries no default, see the table above
   inputWidth: '12',
   min: 1,         // optional, nullable, ≥1
   max: 120,       // optional, nullable, ≥1

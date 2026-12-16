@@ -27,7 +27,7 @@ const contract = await core.contracts.export({
 ```
 
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, ids and `coreVersion` included. Field definition ids are the identity a Mapping binds to.
-- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
+- So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it holds one Entry and which field definition titles its Entries, and the labels, descriptions and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - It carries each field definition's default too. A `text`, `textarea` or `markdown` default holds one Value per language, and a language the theme leaves out stays empty, see [a theme's own words](#a-themes-own-words).
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
@@ -73,14 +73,17 @@ A Contract states no languages, so a theme takes every language the Project hold
 
 Keep the words of the theme itself, such as a button's label or a footer's heading, in a Collection of the Project rather than in the theme's code:
 
-- Give the Collection `isSingleEntry: true`, so it holds the one Entry that carries every word of that part of the site.
+- Create the Collection so that it holds one Entry, which carries every word of that part of the site, see [`usage.md`](./usage.md#creating-a-collection).
 - Write each word as the field definition's `defaultValue`, one per language. `createFieldDefinition()` writes it into the Entries the Collection already holds, and an app creating an Entry reads `defaultValueOf()` for the Value to start it with.
 - An editor changes and translates them like every other Value, in every language the Project holds.
 - The Collection goes into the Contract with the others, so a website on the theme fills it like any other Collection of the Contract.
 
 ```typescript
-// One field definition of the theme's "Navigation" Collection
-{
+import { uuid } from '@elek-io/core';
+
+// One field definition of the theme's "Navigation" Collection, as it goes
+// into the `fieldDefinitions` the Collection is created with
+const contactLabel = {
   id: uuid(),
   slug: 'contact-label',
   valueType: 'string',
@@ -94,7 +97,7 @@ Keep the words of the theme itself, such as a button's label or a footer's headi
   min: null,
   max: null,
   defaultValue: { en: 'Contact', de: 'Kontakt' },
-}
+};
 ```
 
 - Give every language a word. A language a default leaves out stays empty, Core fills in no translation of its own, and a required field empty in one language stops the Release naming the field and the language.
