@@ -142,9 +142,6 @@ const translatableStringDefaultLengthSuperRefinement = (
     return;
   }
   for (const [language, text] of entriesOf(data.defaultValue)) {
-    if (text === undefined) {
-      continue;
-    }
     const length = z.core.util.codePointLength(text);
     if (
       (data.min !== null && length < data.min) ||
@@ -645,9 +642,6 @@ export const markdownFieldDefinitionSchema = fieldDefinitionBaseSchema
         isRequired: true,
       });
       for (const [language, tree] of entriesOf(def.defaultValue)) {
-        if (tree === undefined) {
-          continue;
-        }
         const result = featureSchema.safeParse(tree);
         if (result.success) {
           continue;

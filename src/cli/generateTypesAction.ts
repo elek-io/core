@@ -196,9 +196,6 @@ function translatableDefaultType<T>(
 ): string {
   const slots: string[] = [];
   for (const [language, value] of entriesOf(defaultValue)) {
-    if (value === undefined) {
-      continue;
-    }
     slots.push(`${language}: ${render(value)}`);
   }
   return `{ ${slots.join('; ')} }`;
