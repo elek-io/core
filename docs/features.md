@@ -38,7 +38,7 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 ## Versioning & history
 
 - **Full git history** - read any object as it existed at any commit, not just the latest version.
-- **Migration on read** - historical data is run through the migration chain on read, so it always comes back in the current schema shape. See [`usage.md`](./usage.md#reading-from-history).
+- **Migration on read** - historical data is run through the migration chain on read, so it comes back in the current schema shape where a migration covers every change since that commit. A breaking change that ships with no migration leaves each earlier version of a file it changes unreadable to `read()`. See [`usage.md`](./usage.md#reading-from-history).
 - **Transactional writes** - create / update / delete operations are wrapped in an automatic git rollback that restores the working tree on failure. See [`error-handling.md`](./error-handling.md).
 - **Releases** - tagged snapshots of a Project at a point in time, managed through git tags.
 - **A version computed from the content** - a Release diffs the draft against the released state and takes its semver bump from what changed, so a rename that breaks a consumer's build arrives as a major. See [`releases.md`](./releases.md#how-the-bump-is-decided).

@@ -129,7 +129,7 @@ So a reference pointing into such a Collection does not resolve by the id it car
 - Two Project copies that each fill the same empty Collection hold two after a sync.
 - Two creates nobody serialized both pass the check.
 
-The loader takes the first and warns, naming both routes, rather than letting the loop's last write decide what the site shows.
+The loader stops the build rather than letting the loop's last write decide what the site shows. On the Project's own Collection it throws `Conflict`, naming the Collection, the Project and the id of every Entry in it. Through a Destination it throws `BadRequest`, naming the Contract's Collection, the Project's Collection, the Project and the id of each Entry the Mapping takes.
 
 ## Selecting what is derived
 

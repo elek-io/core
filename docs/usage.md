@@ -326,7 +326,7 @@ Passing `holdsOneEntry: true` to `create()` limits the Collection to one Entry, 
 
 - `core.entries.create()` throws `Conflict` naming the Entry the Collection already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
 - That count is a scan-then-write, the assumption uniqueness makes as well, see [`fields.md`](./fields.md#uniqueness). Two `create()` calls at once can both pass it, so a caller that writes in parallel serializes them itself.
-- Such a Collection can therefore end up holding two Entries, and so can another writer. Core refuses a third, and an Astro site stops its build with `Conflict`, naming the Collection and the ids of its Entries.
+- Such a Collection can therefore end up holding two Entries, and so can another writer. Core refuses a third, and an Astro site that reads the Project's own Collection stops its build with `Conflict`, naming the Collection, the Project and the id of every Entry in it.
   - Two Project copies that each filled the same empty one meet in a sync, which refuses with `Conflict` before it pushes, see [synchronizing](./git-and-sync.md#synchronizing).
   - A site reading through a Contract stops its build there too, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
 - `core.collections.update()` throws `Conflict` for any other value than the one the Collection was created with. It takes that value, so sending back a Collection you read changes nothing.
@@ -394,7 +394,7 @@ Every `list()` answers what it could not read in `unreadable`, beside the page, 
 
 ### Reading from history
 
-Pass a `commitHash` to `read()` to retrieve an object as it existed at that commit. The historical data is run through the migration chain so it always comes back in the current schema shape.
+Pass a `commitHash` to `read()` to retrieve an object as it existed at that commit. The historical data is run through the migration chain, so it comes back in the current schema shape where a migration covers every change since that commit. A breaking change that ships with no migration leaves each earlier version of a file it changes unreadable to `read()`.
 
 ```typescript
 const history = await core.entries.history({
