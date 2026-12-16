@@ -1,15 +1,12 @@
 /**
- * `Object.keys` and `Object.entries`, typed to the object's own keys, and
- * `Object.entries` to the value behind a key that is there.
+ * `Object.keys` and `Object.entries`, typed to the object's own keys and to
+ * the value behind a key that is there.
  *
- * TypeScript widens both to `string`, because a JavaScript object may carry
- * keys its type does not mention. The objects Core walks with these cannot,
- * they are built by Core from a schema. `Object.entries` lists a key only
- * when the object holds it, so the value of a partial record's entry is never
- * `undefined` either. Both narrowings need one assertion, which lives here so
- * no call site needs its own.
- *
- * Only reach for these when the key type is guaranteed by construction.
+ * TypeScript widens the key to `string`, because an object may carry keys its
+ * type does not mention, and a partial record's value to `| undefined`, where
+ * an entry is listed only for a key the object holds. Neither fits the
+ * schema-built objects Core walks, so each narrowing takes the one assertion
+ * here. Only use them where the key type is guaranteed by construction.
  *
  * @see ../../contributing/linting.md
  */
