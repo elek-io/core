@@ -268,12 +268,12 @@ describe('API', function () {
       const item = projects.unreadable.find(
         (candidate) => candidate.id === newer.id
       );
-      expect(item).toMatchObject({
-        type: 'VersionSkew',
-        reason: 'newer_core_version',
-        name: 'saved by a newer elek.io',
-        remoteOriginUrl: null,
-      });
+      expect(item?.type).toEqual('VersionSkew');
+      expect(item?.reason).toEqual('newer_core_version');
+      // Read off the typed response, so the route's own schema has to carry
+      // what the Projects list answers
+      expect(item?.name).toEqual('saved by a newer elek.io');
+      expect(item?.remoteOriginUrl).toBeNull();
     } finally {
       await Fs.remove(core.util.pathTo.project(newer.id));
     }
