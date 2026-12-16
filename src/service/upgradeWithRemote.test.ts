@@ -1,6 +1,6 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import core, {
   collectionFileSchema,
   projectFileSchema,
@@ -377,6 +377,34 @@ describe('A Project two teammates share', function () {
     expect(await core.git.revParse(remotePath, 'draft')).toEqual(
       await core.git.revParse(path, 'HEAD')
     );
+  });
+
+  it('changes nothing while the integration of the remote fails', async function () {
+    const { project, path } = await sharedAtAnOlderVersion();
+    const theirs = `theirs-${uuid()}.md`;
+    await pushedByTheOther(async (_copyId, copyPath) => {
+      await Fs.writeFile(Path.join(copyPath, theirs), 'Shared by the other\n');
+      await core.git.add(copyPath, [Path.join(copyPath, theirs)]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+    });
+    const before = await core.git.revParse(path, 'HEAD');
+    // The step after the rebase, which a broken LFS endpoint fails on,
+    // where the remote is already in the working tree
+    const fetchAll = vi
+      .spyOn(core.git.lfs, 'fetchAll')
+      .mockRejectedValue(new Error('The LFS endpoint is unusable'));
+
+    await expect(
+      core.projects.upgrade({ id: project.id })
+    ).rejects.toMatchObject({ name: 'CoreError' });
+    fetchAll.mockRestore();
+
+    expect(await core.git.revParse(path, 'HEAD')).toEqual(before);
+    expect(await coreVersionOf(path)).toEqual('0.0.1');
+    expect(await Fs.pathExists(Path.join(path, theirs))).toBe(false);
   });
 
   it('keeps its upgrade without sharing it while a reference leads nowhere', async function () {

@@ -955,19 +955,21 @@ export class ProjectService
     // it rather than holding a teammate's state under a message that says
     // nothing was changed
     const tipBefore = await this.gitService.revParse(projectPath, draft);
-    const integrated = await this.integrateBeforeUpgrade(
-      props.id,
-      projectPath,
-      draft
-    );
-    // A teammate's upgrade that came in with the remote is the upgrade, so
-    // nothing of its own is written. `force` on a Project that already holds
-    // the installed version writes its own, because nothing came in for it
-    const tookTheirUpgrade =
-      compareCoreVersion(fromVersion) !== 'same' &&
-      compareCoreVersion(integrated.coreVersion) === 'same';
+    let integrated: IntegratedRemote;
+    let tookTheirUpgrade = false;
     let written = 0;
     try {
+      integrated = await this.integrateBeforeUpgrade(
+        props.id,
+        projectPath,
+        draft
+      );
+      // A teammate's upgrade that came in with the remote is the upgrade, so
+      // nothing of its own is written. `force` on a Project already holding
+      // the installed version writes its own, because nothing came in for it
+      tookTheirUpgrade =
+        compareCoreVersion(fromVersion) !== 'same' &&
+        compareCoreVersion(integrated.coreVersion) === 'same';
       // Read again only where the integration moved the tree, because the
       // files to check and the version to migrate from are another set then
       const migrated =
@@ -1143,7 +1145,7 @@ export class ProjectService
     projectId: string,
     projectPath: string,
     branch: string
-  ): Promise<{ coreVersion: Version; firstPushRefs: string[] | null }> {
+  ): Promise<IntegratedRemote> {
     // Asked of the remote rather than read off the remote-tracking refs,
     // which a fetch never prunes
     const remoteRefs =
@@ -2716,6 +2718,14 @@ function quotedIds(ids: readonly string[]): string {
   return quoted.length === 0
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/** What the remote brought in, for the upgrade that writes on top of it */
+interface IntegratedRemote {
+  /** The Core version the integrated `project.json` carries */
+  coreVersion: Version;
+  /** The refs of the first push, or null while the remote holds `draft` */
+  firstPushRefs: string[] | null;
 }
 
 /**
