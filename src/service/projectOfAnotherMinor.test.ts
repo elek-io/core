@@ -612,6 +612,19 @@ describe('A Project of another Core version', function () {
       return [...declared, ...inNamespace];
     }
 
+    /** The namespace each service hangs off `core` under */
+    const namespaces: Record<string, string> = {
+      ProjectService: 'projects',
+      CollectionService: 'collections',
+      ComponentService: 'components',
+      EntryService: 'entries',
+      AssetService: 'assets',
+      ContractService: 'contracts',
+      DestinationService: 'destinations',
+      ReleaseService: 'releases',
+      ReferenceService: 'references',
+    };
+
     /**
      * What works on no working copy of a Project, each with why. A method
      * this does not name and the table does not hold fails below.
@@ -653,8 +666,12 @@ describe('A Project of another Core version', function () {
     };
 
     it.each(Object.keys(outside))('%s', function (file) {
+      // Per service, so a row of another one never covers a method here
       const covered = new Set(
-        calls().map(([label]) => label.split('.').at(-1) ?? '')
+        calls()
+          .map(([label]) => label.split('.'))
+          .filter((parts) => parts[0] === namespaces[file])
+          .map((parts) => parts.at(-1) ?? '')
       );
       const missing = publicMethodsOf(file).filter((name) => {
         return (
