@@ -107,8 +107,8 @@ export class EntryService
    * Throws `PreconditionFailed` in read-only mode, on a provisioned copy and
    * off the `draft` branch, `BadRequest` when a Value fails the Collection's
    * field definitions or points at something that is not there, and
-   * `Conflict` when a unique field repeats a value another Entry holds or
-   * when the Collection holds one Entry and already holds it. Nothing is written
+   * `Conflict` when a unique field repeats a value another Entry holds or the
+   * Collection holds one Entry and already holds it. Nothing is written
    * unless all pass, and a failure mid-write rolls the working tree back.
    *
    * @see ../../contributing/error-handling-internals.md

@@ -1496,9 +1496,9 @@ export class ProjectService
   /**
    * Throws `Conflict` while the integrated tree breaks a rule Core keeps on
    * every write, because git merges files one by one: several Entries in a
-   * Collection that holds one, a unique Value two Entries hold, a field naming a
-   * Component that is not there, Components in a ring, a Mapping row the
-   * Contract does not hold, or two Collections, Components, Assets or
+   * Collection that holds one, a unique Value two Entries hold, a field
+   * naming a Component that is not there, Components in a ring, a Mapping row
+   * the Contract does not hold, or two Collections, Components, Assets or
    * Destinations under one slug or name. Ids are on the cause.
    *
    * @see ../../contributing/reference-integrity.md
