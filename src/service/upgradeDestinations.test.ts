@@ -11,6 +11,7 @@ import {
   createProject,
   ensureCleanGitStatus,
   execGit,
+  expectCoreError,
 } from '../test/util.js';
 
 /**
@@ -117,5 +118,30 @@ describe('upgrading a Project that has a website', function () {
     ]);
     expect(written.split('\n').filter(Boolean)).toEqual(['project.json']);
     await ensureCleanGitStatus(task, project.id);
+  });
+
+  it('names a copy of a Contract version it cannot read and changes nothing', async function () {
+    // The Contract the website above brought into the Project, whose copy
+    // of the version in use the upgrade reads with every other file
+    const [kept] = (await core.contracts.list({ projectId: project.id })).list;
+    const copyPath = core.util.pathTo.contractVersionFile(
+      project.id,
+      kept?.id ?? '',
+      '1.0.0'
+    );
+    const copy: unknown = await Fs.readJson(copyPath);
+    await Fs.outputJson(copyPath, { broken: true });
+    await wroteUnder(core.util.pathTo.projectFile(project.id), '0.0.1');
+    const projectPath = core.util.pathTo.project(project.id);
+    const before = await execGit(projectPath, ['rev-parse', 'HEAD']);
+
+    await expectCoreError(
+      core.projects.upgrade({ id: project.id }),
+      'Conflict',
+      'Nothing was changed'
+    );
+
+    expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
+    await Fs.outputJson(copyPath, copy);
   });
 });
