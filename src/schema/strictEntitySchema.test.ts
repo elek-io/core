@@ -110,6 +110,71 @@ function bilingualComponent({
   };
 }
 
+/** A text field whose default names the given languages. */
+function textFieldDefWithDefault(
+  defaultValue: Record<string, string> | null,
+  slug = 'title'
+): FieldDefinition {
+  return {
+    ...titleFieldDef({ en: 'Title', de: 'Titel' }, null, slug),
+    valueType: 'string',
+    fieldType: 'text',
+    isRequired: false,
+    defaultValue,
+    min: null,
+    max: null,
+  };
+}
+
+/** A markdown field whose default names the given languages. */
+function markdownFieldDefWithDefault(
+  defaultValue: Record<string, unknown> | null
+): FieldDefinition {
+  return {
+    id: uuid(),
+    slug: 'body',
+    valueType: 'mdast',
+    fieldType: 'markdown',
+    label: { en: 'Body', de: 'Inhalt' },
+    description: null,
+    isRequired: false,
+    isDisabled: false,
+    isUnique: false,
+    inputWidth: '12',
+    min: null,
+    max: null,
+    features: {
+      headings: [],
+      blockquotes: false,
+      lists: false,
+      codeBlocks: false,
+      thematicBreak: false,
+      rawHtml: false,
+      tables: false,
+      taskListItems: false,
+      footnotes: false,
+      emphasis: false,
+      strong: false,
+      inlineCode: false,
+      externalLinks: false,
+      entryReferences: false,
+      externalImages: false,
+      assetReferences: false,
+      strikethrough: false,
+      hardLineBreaks: false,
+    },
+    ofCollections: [],
+    ofAssetMimeTypes: [],
+    defaultValue,
+  };
+}
+
+/** A root holding one paragraph, which every feature set allows. */
+const oneParagraph = {
+  type: 'root',
+  children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Hi' }] }],
+};
+
 function zodIssuePaths(err: unknown) {
   if (!(err instanceof ZodError)) {
     throw new Error(`expected a ZodError, got ${String(err)}`);
@@ -193,6 +258,172 @@ describe('getCreateCollectionSchemaFromLanguages', () => {
       schema.parse(
         bilingualCollection({
           fieldDefinitions: [titleFieldDef({ en: 'Title', de: 'Titel' }, null)],
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe('a default names only languages the Project holds', () => {
+  it('takes a default that leaves a language of the Project out', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    expect(() =>
+      schema.parse(
+        bilingualCollection({
+          fieldDefinitions: [textFieldDefWithDefault({ en: 'Contact' })],
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it('takes a default in every language of the Project', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    expect(() =>
+      schema.parse(
+        bilingualCollection({
+          fieldDefinitions: [
+            textFieldDefWithDefault({ en: 'Contact', de: 'Kontakt' }),
+          ],
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it('refuses a language the Project does not hold, naming the field', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse(
+      bilingualCollection({
+        fieldDefinitions: [
+          textFieldDefWithDefault({ en: 'Contact', fr: 'Contact' }),
+        ],
+      })
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 0, 'defaultValue'],
+      ]);
+      expect(
+        result.error.issues.some((issue) => issue.message.includes('fr'))
+      ).toBe(true);
+    }
+  });
+
+  it('refuses it inside a group, at the nested path', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse(
+      bilingualCollection({
+        fieldDefinitions: [
+          titleFieldDef({ en: 'Title', de: 'Titel' }),
+          fieldGroup({ en: 'SEO', de: 'SEO' }, [
+            textFieldDefWithDefault({ fr: 'Contact' }, 'meta-title'),
+          ]),
+        ],
+      })
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 1, 'fieldDefinitions', 0, 'defaultValue'],
+      ]);
+    }
+  });
+
+  it('refuses it on a markdown default too', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse(
+      bilingualCollection({
+        fieldDefinitions: [
+          titleFieldDef({ en: 'Title', de: 'Titel' }),
+          markdownFieldDefWithDefault({ fr: oneParagraph }),
+        ],
+      })
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 1, 'defaultValue'],
+      ]);
+    }
+  });
+
+  it('refuses it on an update too', () => {
+    const schema = getUpdateCollectionSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse({
+      ...bilingualCollection({
+        fieldDefinitions: [textFieldDefWithDefault({ fr: 'Contact' })],
+      }),
+      id: uuid(),
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 0, 'defaultValue'],
+      ]);
+    }
+  });
+
+  it("refuses it on a Component's field definition", () => {
+    const schema = getCreateComponentSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse(
+      bilingualComponent({
+        fieldDefinitions: [textFieldDefWithDefault({ fr: 'Contact' })],
+      })
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 0, 'defaultValue'],
+      ]);
+    }
+  });
+
+  it("refuses it on a Component's update too", () => {
+    const schema = getUpdateComponentSchemaFromLanguages([...bilingual]);
+    const result = schema.safeParse({
+      ...bilingualComponent({
+        fieldDefinitions: [textFieldDefWithDefault({ fr: 'Contact' })],
+      }),
+      id: uuid(),
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [
+        ['fieldDefinitions', 0, 'defaultValue'],
+      ]);
+    }
+  });
+
+  it('leaves a field type holding one default for every language alone', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    expect(() =>
+      schema.parse(
+        bilingualCollection({
+          fieldDefinitions: [
+            titleFieldDef({ en: 'Title', de: 'Titel' }),
+            {
+              ...titleFieldDef({ en: 'Mail', de: 'Mail' }, null, 'mail'),
+              fieldType: 'email',
+              defaultValue: 'hello@elek.io',
+            } as FieldDefinition,
+          ],
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it('takes a null default in every language of the Project', () => {
+    const schema = getCreateCollectionSchemaFromLanguages([...bilingual]);
+    expect(() =>
+      schema.parse(
+        bilingualCollection({
+          fieldDefinitions: [textFieldDefWithDefault(null)],
         })
       )
     ).not.toThrow();

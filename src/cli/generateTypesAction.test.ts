@@ -38,6 +38,17 @@ const offMarkdownFeatures: MarkdownFeatures = {
   hardLineBreaks: false,
 };
 
+/** A markdown root holding one paragraph, which every feature set allows. */
+const paragraphTree = (text: string) => ({
+  type: 'root' as const,
+  children: [
+    {
+      type: 'paragraph' as const,
+      children: [{ type: 'text' as const, value: text }],
+    },
+  ],
+});
+
 describe('generateTypesForProject', () => {
   let project: Project & { destroy: () => Promise<void> };
 
@@ -287,7 +298,40 @@ describe('generateTypesForProject - markdown field', () => {
           features,
           ofCollections: [],
           ofAssetMimeTypes: ['image/jpeg', 'image/png'],
-          defaultValue: null,
+          defaultValue: {
+            en: paragraphTree('Hi'),
+            de: paragraphTree('Hallo'),
+          },
+        },
+        {
+          id: uuid(),
+          slug: 'heading',
+          valueType: 'string',
+          fieldType: 'text',
+          label: { en: 'Heading', de: 'Uberschrift' },
+          description: null,
+          isRequired: false,
+          isDisabled: false,
+          isUnique: false,
+          inputWidth: '12',
+          min: null,
+          max: null,
+          defaultValue: { en: 'Contact', de: 'Kontakt' },
+        },
+        {
+          id: uuid(),
+          slug: 'subheading',
+          valueType: 'string',
+          fieldType: 'text',
+          label: { en: 'Subheading', de: 'Unterschrift' },
+          description: null,
+          isRequired: false,
+          isDisabled: false,
+          isUnique: false,
+          inputWidth: '12',
+          min: null,
+          max: null,
+          defaultValue: { en: 'Say hello' },
         },
       ],
     });
@@ -295,6 +339,16 @@ describe('generateTypesForProject - markdown field', () => {
 
   afterAll(async () => {
     await project.destroy();
+  });
+
+  it('emits a default per language, one slot per language it gives', async () => {
+    const output = await generateTypesForProject(project);
+
+    expect(output).toContain(`defaultValue: { en: MdAstRoot; de: MdAstRoot };`);
+    expect(output).toContain(`defaultValue: { en: 'Contact'; de: 'Kontakt' };`);
+    // A language the field leaves out is absent from the type
+    expect(output).toContain(`defaultValue: { en: 'Say hello' };`);
+    expectTranspiles(output, 'generated types');
   });
 
   it('imports MdAstValue and MdAstRoot from @elek-io/core', async () => {
@@ -1018,7 +1072,7 @@ describe('generateTypesForProject - free-form strings in a field definition', ()
           isUnique: false,
           min: null,
           max: null,
-          defaultValue: multiLineDefault,
+          defaultValue: { en: multiLineDefault },
         },
         {
           ...base,
@@ -1058,7 +1112,9 @@ describe('generateTypesForProject - free-form strings in a field definition', ()
 
     // Each value reaches a single quoted literal, and a raw line break
     // in one ends the line rather than the string
-    expect(output).toContain(`defaultValue: 'first line\\nsecond line\\r\\n`);
+    expect(output).toContain(
+      `defaultValue: { en: 'first line\\nsecond line\\r\\n`
+    );
     expect(output).toContain(`{ value: 'option\\nvalue';`);
     expect(output).toContain(`ofAssetMimeTypes: ['image/png\\nimage/jpeg'];`);
     expectTranspiles(output, 'generated types');

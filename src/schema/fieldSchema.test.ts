@@ -21,6 +21,7 @@ import {
   urlFieldDefinitionSchema,
   type DynamicFieldDefinition,
 } from './fieldSchema.js';
+import type { SupportedLanguage } from './baseSchema.js';
 import type { MarkdownFeatures } from './buildMdAstSchema.js';
 
 /** All markdown features OFF. Per-test overrides opt in to what's needed. */
@@ -206,13 +207,34 @@ describe('markdownFieldDefinitionSchema', () => {
     });
   });
 
-  describe('defaultValue must satisfy features', () => {
+  describe('defaultValue must satisfy features, in each language', () => {
+    /** A root holding one heading of the given depth. */
+    const headingTree = (depth: number) => ({
+      type: 'root',
+      children: [
+        {
+          type: 'heading',
+          depth,
+          children: [{ type: 'text', value: 'Hello' }],
+        },
+      ],
+    });
+
     it('accepts null defaultValue regardless of features', () => {
       expect(() =>
         markdownFieldDefinitionSchema.parse(
           makeMarkdownFieldDef({ defaultValue: null })
         )
       ).not.toThrow();
+    });
+
+    it('refuses an empty defaultValue, so only null means none', () => {
+      const result = markdownFieldDefinitionSchema.safeParse(
+        makeMarkdownFieldDef({ defaultValue: {} })
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(['defaultValue']);
     });
 
     it('rejects defaultValue using a node type not enabled by features', () => {
@@ -222,68 +244,71 @@ describe('markdownFieldDefinitionSchema', () => {
           makeMarkdownFieldDef({
             features: { tables: false },
             defaultValue: {
-              type: 'root',
-              children: [
-                {
-                  type: 'table',
-                  align: [null],
-                  children: [
-                    {
-                      type: 'tableRow',
-                      children: [
-                        {
-                          type: 'tableCell',
-                          children: [{ type: 'text', value: 'x' }],
-                        },
-                      ],
-                    },
-                  ],
-                },
-              ],
+              en: {
+                type: 'root',
+                children: [
+                  {
+                    type: 'table',
+                    align: [null],
+                    children: [
+                      {
+                        type: 'tableRow',
+                        children: [
+                          {
+                            type: 'tableCell',
+                            children: [{ type: 'text', value: 'x' }],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
             },
           })
         )
       ).toThrow();
     });
 
-    it('accepts a defaultValue using only enabled node types', () => {
-      expect(() =>
-        markdownFieldDefinitionSchema.parse(
-          makeMarkdownFieldDef({
-            features: { headings: [2] },
-            defaultValue: {
-              type: 'root',
-              children: [
-                {
-                  type: 'heading',
-                  depth: 2,
-                  children: [{ type: 'text', value: 'Hello' }],
-                },
-              ],
-            },
-          })
-        )
-      ).not.toThrow();
+    it('accepts a tree per language using only enabled node types', () => {
+      const result = markdownFieldDefinitionSchema.safeParse(
+        makeMarkdownFieldDef({
+          features: { headings: [2] },
+          defaultValue: { en: headingTree(2), de: headingTree(2) },
+        })
+      );
+
+      expect(result.success).toBe(true);
+      expect(Object.keys(result.data?.defaultValue ?? {})).toEqual([
+        'en',
+        'de',
+      ]);
     });
 
-    it('rejects a defaultValue heading depth outside features.headings', () => {
-      expect(() =>
-        markdownFieldDefinitionSchema.parse(
-          makeMarkdownFieldDef({
-            features: { headings: [3, 4, 5, 6] },
-            defaultValue: {
-              type: 'root',
-              children: [
-                {
-                  type: 'heading',
-                  depth: 1,
-                  children: [{ type: 'text', value: 'Hello' }],
-                },
-              ],
-            },
-          })
-        )
-      ).toThrow();
+    it('rejects a heading depth outside features.headings, naming its language', () => {
+      const result = markdownFieldDefinitionSchema.safeParse(
+        makeMarkdownFieldDef({
+          features: { headings: [3, 4, 5, 6] },
+          defaultValue: { en: headingTree(3), de: headingTree(1) },
+        })
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path.slice(0, 2)).toEqual([
+        'defaultValue',
+        'de',
+      ]);
+    });
+
+    it('refuses a language the schema does not know', () => {
+      const result = markdownFieldDefinitionSchema.safeParse(
+        makeMarkdownFieldDef({
+          features: { headings: [2] },
+          defaultValue: { xx: headingTree(2) },
+        })
+      );
+
+      expect(result.success).toBe(false);
     });
   });
 
@@ -386,78 +411,148 @@ describe('numberSelectFieldDefinitionSchema defaultValue refinement', () => {
   });
 });
 
-describe('textFieldDefinitionSchema defaultValue length refinement', () => {
+describe('a text or textarea default holds one Value per language', () => {
   const makeTextFieldDef = (overrides: {
+    fieldType?: 'text' | 'textarea';
     min?: number | null;
     max?: number | null;
-    defaultValue?: string | null;
+    isUnique?: boolean;
+    defaultValue?: Partial<Record<SupportedLanguage, string>> | null;
   }) => ({
     id: uuid(),
     slug: 'title',
     valueType: 'string' as const,
-    fieldType: 'text' as const,
+    fieldType: overrides.fieldType ?? ('text' as const),
     label: { en: 'Title' },
     description: null,
     isRequired: false,
     isDisabled: false,
-    isUnique: false,
+    isUnique: overrides.isUnique ?? false,
     inputWidth: '12' as const,
     min: overrides.min ?? null,
     max: overrides.max ?? null,
     defaultValue: overrides.defaultValue ?? null,
   });
 
+  const parseTextFieldDef = (
+    overrides: Parameters<typeof makeTextFieldDef>[0]
+  ) =>
+    (overrides.fieldType === 'textarea'
+      ? textareaFieldDefinitionSchema
+      : textFieldDefinitionSchema
+    ).safeParse(makeTextFieldDef(overrides));
+
+  for (const fieldType of ['text', 'textarea'] as const) {
+    it(`takes a ${fieldType} default in each language`, () => {
+      const result = parseTextFieldDef({
+        fieldType,
+        defaultValue: { en: 'Contact', de: 'Kontakt' },
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data?.defaultValue).toEqual({
+        en: 'Contact',
+        de: 'Kontakt',
+      });
+    });
+
+    it(`takes a ${fieldType} default that names one language alone`, () => {
+      expect(
+        parseTextFieldDef({ fieldType, defaultValue: { en: 'Contact' } })
+          .success
+      ).toBe(true);
+    });
+
+    it(`refuses an empty ${fieldType} default, so only null means none`, () => {
+      const result = parseTextFieldDef({ fieldType, defaultValue: {} });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(['defaultValue']);
+      expect(result.error?.issues[0]?.message).toMatch(
+        /names at least one language/
+      );
+    });
+  }
+
   it('accepts a null defaultValue even when min and max are set', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 2, max: 5, defaultValue: null })
-      )
-    ).not.toThrow();
+    expect(
+      parseTextFieldDef({ min: 2, max: 5, defaultValue: null }).success
+    ).toBe(true);
   });
 
   it('accepts a defaultValue whose length is within the range', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 2, max: 5, defaultValue: 'abc' })
-      )
-    ).not.toThrow();
+    expect(
+      parseTextFieldDef({ min: 2, max: 5, defaultValue: { en: 'abc' } }).success
+    ).toBe(true);
   });
 
   it('accepts a defaultValue length equal to min or max', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 2, max: 5, defaultValue: 'ab' })
-      )
-    ).not.toThrow();
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 2, max: 5, defaultValue: 'abcde' })
-      )
-    ).not.toThrow();
+    expect(
+      parseTextFieldDef({ min: 2, max: 5, defaultValue: { en: 'ab' } }).success
+    ).toBe(true);
+    expect(
+      parseTextFieldDef({ min: 2, max: 5, defaultValue: { en: 'abcde' } })
+        .success
+    ).toBe(true);
   });
 
   it('accepts any defaultValue when min and max are null', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ defaultValue: 'anything at all' })
-      )
-    ).not.toThrow();
+    expect(
+      parseTextFieldDef({ defaultValue: { en: 'anything at all' } }).success
+    ).toBe(true);
   });
 
-  it('rejects a defaultValue shorter than min', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 3, defaultValue: 'ab' })
-      )
-    ).toThrow();
+  it('rejects a defaultValue shorter than min, naming the language', () => {
+    const result = parseTextFieldDef({
+      min: 3,
+      defaultValue: { en: 'abc', de: 'ab' },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toHaveLength(1);
+    expect(result.error?.issues[0]?.path).toEqual(['defaultValue', 'de']);
   });
 
-  it('rejects a defaultValue longer than max', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ max: 3, defaultValue: 'abcd' })
-      )
-    ).toThrow();
+  it('rejects a defaultValue longer than max, naming the language', () => {
+    const result = parseTextFieldDef({
+      max: 3,
+      defaultValue: { en: 'abcd', de: 'abc' },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toHaveLength(1);
+    expect(result.error?.issues[0]?.path).toEqual(['defaultValue', 'en']);
+  });
+
+  it('rejects a textarea defaultValue outside the range too', () => {
+    expect(
+      parseTextFieldDef({
+        fieldType: 'textarea',
+        max: 3,
+        defaultValue: { de: 'abcd' },
+      }).success
+    ).toBe(false);
+  });
+
+  it('refuses a language the schema does not know', () => {
+    const result = textFieldDefinitionSchema.safeParse({
+      ...makeTextFieldDef({}),
+      defaultValue: { xx: 'Contact' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('refuses a default on a unique field, in every language', () => {
+    const result = parseTextFieldDef({
+      isUnique: true,
+      defaultValue: { en: 'Contact', de: 'Kontakt' },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toMatch(
+      /unique field cannot have a default/i
+    );
   });
 
   it('counts a defaultValue in code points, as the Value it has to pass does', () => {
@@ -467,19 +562,19 @@ describe('textFieldDefinitionSchema defaultValue length refinement', () => {
     const twoEmoji = '\u{1F600}\u{1F600}';
 
     expect(z.string().min(2).max(2).safeParse(twoEmoji).success).toBe(true);
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ min: 2, max: 2, defaultValue: twoEmoji })
-      )
-    ).not.toThrow();
+    expect(
+      parseTextFieldDef({ min: 2, max: 2, defaultValue: { en: twoEmoji } })
+        .success
+    ).toBe(true);
   });
 
   it('rejects a defaultValue of more code points than max', () => {
-    expect(() =>
-      textFieldDefinitionSchema.parse(
-        makeTextFieldDef({ max: 2, defaultValue: '\u{1F600}'.repeat(3) })
-      )
-    ).toThrow();
+    expect(
+      parseTextFieldDef({
+        max: 2,
+        defaultValue: { en: '\u{1F600}'.repeat(3) },
+      }).success
+    ).toBe(false);
   });
 });
 
@@ -620,23 +715,24 @@ describe('rangeFieldDefinitionSchema defaultValue range refinement', () => {
 describe('unique string fields cannot carry a default (per field type)', () => {
   // The Add Field editor validates a single field against its per-type leaf
   // schema, so every string field type has to carry the unique/default rule.
-  // It lives on the shared string base, which is what makes that automatic.
+  // `text` and `textarea` hold a default per language, so they apply the rule
+  // beside the shared string base rather than through it.
   const stringFieldTypes: {
     fieldType: string;
     schema: z.ZodType;
-    defaultValue: string;
+    defaultValue: string | Partial<Record<SupportedLanguage, string>>;
     extra?: Record<string, unknown>;
   }[] = [
     {
       fieldType: 'text',
       schema: textFieldDefinitionSchema,
-      defaultValue: 'foo',
+      defaultValue: { en: 'foo', de: 'foo' },
       extra: { min: null, max: null },
     },
     {
       fieldType: 'textarea',
       schema: textareaFieldDefinitionSchema,
-      defaultValue: 'foo',
+      defaultValue: { en: 'foo', de: 'foo' },
       extra: { min: null, max: null },
     },
     {
@@ -685,7 +781,7 @@ describe('unique string fields cannot carry a default (per field type)', () => {
   const makeFieldDef = (
     fieldType: string,
     isUnique: boolean,
-    defaultValue: string | null,
+    defaultValue: string | Partial<Record<SupportedLanguage, string>> | null,
     extra: Record<string, unknown> = {}
   ) => ({
     id: uuid(),

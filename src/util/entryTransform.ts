@@ -1,4 +1,4 @@
-import type { Uuid } from '../schema/baseSchema.js';
+import type { SupportedLanguage, Uuid } from '../schema/baseSchema.js';
 import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
@@ -11,11 +11,10 @@ import {
   lossOfRemovedField,
   narrowAllowlists,
 } from './contentLoss.js';
-import { buildDefaultValue } from './defaultValueBuilder.js';
 import type { EntryIssue, EntryIssueType } from './entryIssue.js';
 import type { FieldChange } from './fieldDefinitionDiff.js';
 import { isDeepStrictEqual } from 'node:util';
-import { CoreError } from './shared.js';
+import { CoreError, defaultValueOf } from './shared.js';
 
 /**
  * Rejects a resolution naming a field the new definitions do not declare,
@@ -57,6 +56,43 @@ export interface TransformResult {
   values: Record<string, Value>;
   changed: boolean;
   issues: EntryIssue[];
+}
+
+/** True when the Value holds nothing a person wrote in that one language. */
+function isEmptyIn(
+  value: Exclude<Value, { valueType: 'component' }>,
+  language: SupportedLanguage
+): boolean {
+  const content = value.content[language];
+  if (content === undefined || content === null) {
+    return true;
+  }
+  return Array.isArray(content) && content.length === 0;
+}
+
+/**
+ * What a required field the update adds still asks for: one entry per
+ * language the Value it starts with leaves empty, so a resolution knows which
+ * words are missing.
+ *
+ * An optional field asks for nothing, because an empty language is an answer
+ * for it. A `dynamic` field holds one list for every language, so it answers
+ * with one entry naming no language.
+ */
+export function missingRequiredOf(
+  fieldDefinition: FieldDefinition,
+  value: Value,
+  languages: ProjectLanguages
+): { language?: SupportedLanguage }[] {
+  if (fieldDefinition.isRequired === false) {
+    return [];
+  }
+  if (value.valueType === 'component') {
+    return value.content.length === 0 ? [{}] : [];
+  }
+  return languages
+    .filter((language) => isEmptyIn(value, language))
+    .map((language) => ({ language }));
 }
 
 /**
@@ -198,18 +234,23 @@ export function transformEntryValues(
   // Step 2: Process added fields - populate with defaults
   for (const fieldId of addedFieldIds) {
     const fieldDef = uuidToNewFieldDef.get(fieldId)!;
-    const defaultValue = buildDefaultValue(fieldDef, languages);
+    const defaultValue = defaultValueOf(fieldDef, languages);
+    newValues[fieldDef.slug] = defaultValue;
 
-    if (defaultValue !== null) {
-      newValues[fieldDef.slug] = defaultValue;
-    } else {
-      // Cannot auto-resolve - required field with no default
+    // A required field the default leaves empty cannot auto-resolve, in each
+    // language it leaves empty
+    for (const missing of missingRequiredOf(
+      fieldDef,
+      defaultValue,
+      languages
+    )) {
       issues.push({
         entryId,
         collectionId,
         fieldDefinitionId: fieldId,
         fieldSlug: fieldDef.slug,
         issue: 'missing_required',
+        ...missing,
         transformedValues: {}, // Will be filled after full rebuild
       });
     }

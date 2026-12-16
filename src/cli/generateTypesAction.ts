@@ -1,7 +1,7 @@
 import Path from 'node:path';
 import Fs from 'fs-extra';
 import CodeBlockWriter from 'code-block-writer';
-import { keysOf } from '../util/typedObject.js';
+import { entriesOf, keysOf } from '../util/typedObject.js';
 import { refuseUnreadable } from '../util/unreadable.js';
 import {
   flattenFieldDefinitions,
@@ -13,6 +13,7 @@ import {
   type MarkdownFeatures,
   type Project,
   type GenerateTypesProps,
+  type SupportedLanguage,
   type ValueType,
 } from '../index.node.js';
 import {
@@ -185,6 +186,65 @@ function markdownFeatureLiteral(
 }
 
 /**
+ * Renders a default a field definition gives per language, naming exactly the
+ * languages it gives. A language it leaves out is absent from the type, which
+ * is what an empty language is.
+ */
+function translatableDefaultType<T>(
+  defaultValue: Partial<Record<SupportedLanguage, T>>,
+  render: (value: T) => string
+): string {
+  const slots: string[] = [];
+  for (const [language, value] of entriesOf(defaultValue)) {
+    if (value === undefined) {
+      continue;
+    }
+    slots.push(`${language}: ${render(value)}`);
+  }
+  return `{ ${slots.join('; ')} }`;
+}
+
+/**
+ * Renders a field definition's `defaultValue` as a TypeScript type, or
+ * nothing for a field type that carries none.
+ *
+ * `text`, `textarea` and `markdown` hold one default per language. A markdown
+ * tree emits the broad `MdAstRoot` instead of the literal tree, the same
+ * posture `getNarrowedValueType` takes, and `MdAstRoot` is imported whenever a
+ * markdown field is present.
+ */
+function defaultValueType(
+  fieldDefinition: FieldDefinition
+): string | undefined {
+  if (!('defaultValue' in fieldDefinition)) {
+    return undefined;
+  }
+  switch (fieldDefinition.fieldType) {
+    case 'text':
+    case 'textarea':
+      return fieldDefinition.defaultValue === null
+        ? 'null'
+        : translatableDefaultType(
+            fieldDefinition.defaultValue,
+            (text) => `'${escapeForSingleQuotedString(text)}'`
+          );
+    case 'markdown':
+      return fieldDefinition.defaultValue === null
+        ? 'null'
+        : translatableDefaultType(
+            fieldDefinition.defaultValue,
+            () => 'MdAstRoot'
+          );
+    default:
+      return fieldDefinition.defaultValue === null
+        ? 'null'
+        : typeof fieldDefinition.defaultValue === 'string'
+          ? `'${escapeForSingleQuotedString(fieldDefinition.defaultValue)}'`
+          : String(fieldDefinition.defaultValue);
+  }
+}
+
+/**
  * Writes the narrowed properties of a field definition as an intersection
  * type. Structural properties become literals, and `label` and `description`
  * are narrowed to `Record<ProjectLanguage, string>` like every other
@@ -229,35 +289,12 @@ function writeFieldDefinitionNarrowing(
     .newLine();
 
   // defaultValue - present on direct fields
-  if ('defaultValue' in fieldDefinition) {
-    if (fieldDefinition.defaultValue === null) {
-      writer
-        .indent(baseIndent + 1)
-        .write(`defaultValue: null;`)
-        .newLine();
-    } else if (typeof fieldDefinition.defaultValue === 'string') {
-      writer
-        .indent(baseIndent + 1)
-        .write(
-          `defaultValue: '${escapeForSingleQuotedString(fieldDefinition.defaultValue)}';`
-        )
-        .newLine();
-    } else if (typeof fieldDefinition.defaultValue === 'object') {
-      // mdast root tree. Emit the broad node type instead of serialising the
-      // whole literal tree, matching the broad mdast posture in
-      // getNarrowedValueType. MdAstRoot is imported whenever a markdown field
-      // is present.
-      writer
-        .indent(baseIndent + 1)
-        .write(`defaultValue: MdAstRoot;`)
-        .newLine();
-    } else {
-      // number | boolean
-      writer
-        .indent(baseIndent + 1)
-        .write(`defaultValue: ${fieldDefinition.defaultValue};`)
-        .newLine();
-    }
+  const defaultValue = defaultValueType(fieldDefinition);
+  if (defaultValue !== undefined) {
+    writer
+      .indent(baseIndent + 1)
+      .write(`defaultValue: ${defaultValue};`)
+      .newLine();
   }
 
   // min / max - present on text, number, range, asset, entry, dynamic

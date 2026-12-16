@@ -9,11 +9,11 @@ import {
   lossOfRemovedField,
   narrowAllowlists,
 } from './contentLoss.js';
-import { buildDefaultValue } from './defaultValueBuilder.js';
 import type { EntryIssue, EntryIssueType } from './entryIssue.js';
-import type { TransformResult } from './entryTransform.js';
+import { missingRequiredOf, type TransformResult } from './entryTransform.js';
 import type { FieldChange } from './fieldDefinitionDiff.js';
 import { getValueSchemaFromFieldDefinition } from '../schema/schemaFromFieldDefinition.js';
+import { defaultValueOf } from './shared.js';
 
 /**
  * Rebuilds an Entry's component item values when a Component's field
@@ -195,16 +195,20 @@ export function transformComponentValues(
       // Add new fields
       for (const fieldId of addedFieldIds) {
         const fieldDef = uuidToNewFieldDef.get(fieldId)!;
-        const defaultValue = buildDefaultValue(fieldDef, languages);
-        if (defaultValue !== null) {
-          rebuiltValues[fieldDef.slug] = defaultValue;
-        } else {
+        const defaultValue = defaultValueOf(fieldDef, languages);
+        rebuiltValues[fieldDef.slug] = defaultValue;
+        for (const missing of missingRequiredOf(
+          fieldDef,
+          defaultValue,
+          languages
+        )) {
           itemIssues.push({
             entryId,
             collectionId,
             fieldDefinitionId: fieldId,
             fieldSlug: fieldDef.slug,
             issue: 'missing_required',
+            ...missing,
             componentItemId: item.id,
             transformedValues: {}, // Filled later
           });

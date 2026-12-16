@@ -263,7 +263,7 @@ describe('transformEntryValues', () => {
     expect(result.issues).toHaveLength(0);
   });
 
-  it('populates added field with defaultValue', () => {
+  it('populates added field with its default in each language', () => {
     const existingId = uuid();
     const newId = uuid();
     const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
@@ -273,7 +273,7 @@ describe('transformEntryValues', () => {
         id: newId,
         slug: 'subtitle',
         isRequired: true,
-        defaultValue: 'Default text',
+        defaultValue: { en: 'Contact', de: 'Kontakt' },
       }),
     ];
     const values: Record<string, Value> = {
@@ -294,9 +294,77 @@ describe('transformEntryValues', () => {
     expect(result.values['subtitle']).toEqual({
       objectType: 'value',
       valueType: 'string',
-      content: { en: 'Default text', de: 'Default text' },
+      content: { en: 'Contact', de: 'Kontakt' },
     });
     expect(result.issues).toHaveLength(0);
+  });
+
+  it('leaves a language the added field has no default for empty', () => {
+    const existingId = uuid();
+    const newId = uuid();
+    const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
+    const newDefs = [
+      makeTextField({ id: existingId, slug: 'title' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        defaultValue: { en: 'Contact' },
+      }),
+    ];
+    const values: Record<string, Value> = {
+      title: makeStringValue({ en: 'Hello', de: 'Hello' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.values['subtitle']).toEqual({
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: 'Contact', de: null },
+    });
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('names the language a required added field is left empty in', () => {
+    const existingId = uuid();
+    const newId = uuid();
+    const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
+    const newDefs = [
+      makeTextField({ id: existingId, slug: 'title' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        isRequired: true,
+        defaultValue: { en: 'Contact' },
+      }),
+    ];
+    const values: Record<string, Value> = {
+      title: makeStringValue({ en: 'Hello', de: 'Hello' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'missing_required', fieldSlug: 'subtitle', language: 'de' },
+    ]);
   });
 
   it('reports missing_required for added required field without default', () => {
@@ -328,11 +396,20 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]!.issue).toBe('missing_required');
+    // One per language, because a required field is open in each of them
+    expect(result.issues).toHaveLength(2);
+    expect(result.issues.map((issue) => issue.issue)).toEqual([
+      'missing_required',
+      'missing_required',
+    ]);
     expect(result.issues[0]!.fieldSlug).toBe('email');
     expect(result.issues[0]!.entryId).toBe(entryId);
     expect(result.issues[0]!.collectionId).toBe(collectionId);
+    expect(
+      result.issues.map((issue) =>
+        issue.issue === 'missing_required' ? issue.language : undefined
+      )
+    ).toEqual(['en', 'de']);
   });
 
   it('reports type_mismatch when valueType changes', () => {
@@ -428,7 +505,7 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
+    expect(result.issues).toHaveLength(2);
     expect(result.issues[0]!.transformedValues['title']).toEqual(
       makeStringValue({ en: 'Hello', de: 'Hello' })
     );
