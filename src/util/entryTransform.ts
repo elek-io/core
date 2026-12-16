@@ -96,6 +96,32 @@ export function missingRequiredOf(
 }
 
 /**
+ * Where a refused parse of an existing Value sits: one entry per language the
+ * new schema refuses the content of, so an editor is told which word is too
+ * long rather than that the Value as a whole is wrong.
+ *
+ * A Value keeps its content per language, so a tightened `min` or `max`
+ * refuses the languages that no longer pass and leaves the others as they
+ * are. A refusal naming no language under `content`, such as the one list a
+ * `dynamic` field holds for every language, answers with one entry naming
+ * none.
+ */
+export function constraintRefusalsOf(
+  issues: readonly { path: readonly PropertyKey[] }[],
+  languages: ProjectLanguages
+): { language?: SupportedLanguage }[] {
+  const refused = languages.filter((language) =>
+    issues.some(
+      (issue) => issue.path[0] === 'content' && issue.path[1] === language
+    )
+  );
+  if (refused.length === 0) {
+    return [{}];
+  }
+  return refused.map((language) => ({ language }));
+}
+
+/**
  * Rebuilds an Entry's values record on a field definition change, matching by
  * UUID, so a slug swap or a rename plus an add with the same slug is safe.
  *
@@ -211,20 +237,31 @@ export function transformEntryValues(
         const oldFieldDef = oldFieldDefinitions.find(
           (fieldDefinition) => fieldDefinition.id === fieldUuid
         );
-        const issueType: EntryIssueType =
-          oldFieldDef && oldFieldDef.valueType !== newFieldDef.valueType
-            ? 'type_mismatch'
-            : 'constraint_violation';
+        const isTypeMismatch =
+          oldFieldDef !== undefined &&
+          oldFieldDef.valueType !== newFieldDef.valueType;
+        const issueType: EntryIssueType = isTypeMismatch
+          ? 'type_mismatch'
+          : 'constraint_violation';
 
-        issues.push({
-          entryId,
-          collectionId,
-          fieldDefinitionId: fieldUuid,
-          fieldSlug: newFieldDef.slug,
-          issue: issueType,
-          currentValue: value,
-          transformedValues: {}, // Will be filled after full rebuild
-        });
+        // A changed `valueType` is no question of one language, so it names
+        // none. A tightened constraint is, so each language it refuses gets
+        // its own issue
+        const refusals = isTypeMismatch
+          ? [{}]
+          : constraintRefusalsOf(result.error.issues, languages);
+        for (const refusal of refusals) {
+          issues.push({
+            entryId,
+            collectionId,
+            fieldDefinitionId: fieldUuid,
+            fieldSlug: newFieldDef.slug,
+            issue: issueType,
+            currentValue: value,
+            ...refusal,
+            transformedValues: {}, // Will be filled after full rebuild
+          });
+        }
       }
     }
 

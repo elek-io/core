@@ -364,6 +364,63 @@ describe('transformComponentValues', () => {
     });
   });
 
+  it('names each language a tightened max refuses inside an item', () => {
+    const componentId = uuid();
+    const fieldId = uuid();
+    const itemId = uuid();
+
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'words' })];
+    const newDefs = [makeTextField({ id: fieldId, slug: 'words', max: 3 })];
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const entryValues: Record<string, Value> = {
+      blocks: {
+        objectType: 'value',
+        valueType: 'component',
+        content: [
+          {
+            id: itemId,
+            componentId,
+            values: {
+              words: {
+                objectType: 'value',
+                valueType: 'string',
+                content: { en: 'Hi', de: 'Kontaktieren', fr: 'Contacter' },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformComponentValues(
+      entryId,
+      collectionId,
+      entryValues,
+      componentId,
+      oldDefs,
+      newDefs,
+      changes,
+      ['blocks'],
+      ['en', 'de', 'fr']
+    );
+
+    expect(result.issues).toMatchObject([
+      {
+        issue: 'constraint_violation',
+        fieldSlug: 'words',
+        componentItemId: itemId,
+        language: 'de',
+      },
+      {
+        issue: 'constraint_violation',
+        fieldSlug: 'words',
+        componentItemId: itemId,
+        language: 'fr',
+      },
+    ]);
+  });
+
   it('skips component items that do not match the target componentId', () => {
     const targetComponentId = uuid();
     const otherComponentId = uuid();

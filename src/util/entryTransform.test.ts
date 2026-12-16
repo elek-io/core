@@ -453,6 +453,8 @@ describe('transformEntryValues', () => {
     expect(issue.issue === 'type_mismatch' && issue.currentValue).toEqual(
       makeStringValue({ en: 'not a number', de: 'not a number' })
     );
+    // A changed valueType is no question of one language
+    expect(issue).not.toHaveProperty('language');
   });
 
   it('reports constraint_violation when value fails new constraints', () => {
@@ -478,8 +480,75 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]!.issue).toBe('constraint_violation');
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'title', language: 'en' },
+      { issue: 'constraint_violation', fieldSlug: 'title', language: 'de' },
+    ]);
+  });
+
+  it('names only the language a tightened max refuses', () => {
+    const fieldId = uuid();
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'words' })];
+    const newDefs = [makeTextField({ id: fieldId, slug: 'words', max: 3 })];
+    const values: Record<string, Value> = {
+      words: makeStringValue({ en: 'Hi', de: 'Kontaktieren' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'words', language: 'de' },
+    ]);
+  });
+
+  it('names no language where the refusal is of the one list a dynamic field holds', () => {
+    const fieldId = uuid();
+    const dynamicField = (min: number | null): FieldDefinition => ({
+      id: fieldId,
+      slug: 'blocks',
+      valueType: 'component' as const,
+      fieldType: 'dynamic' as const,
+      label: { en: 'Blocks', de: 'Blocks' },
+      description: null,
+      isRequired: false,
+      isDisabled: false,
+      isUnique: false,
+      inputWidth: '12' as const,
+      ofComponents: [],
+      min,
+      max: null,
+    });
+    const oldDefs = [dynamicField(null)];
+    const newDefs = [dynamicField(1)];
+    const values: Record<string, Value> = {
+      blocks: { objectType: 'value', valueType: 'component', content: [] },
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages,
+      () => []
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'blocks' },
+    ]);
+    expect(result.issues[0]!).not.toHaveProperty('language');
   });
 
   it('includes transformedValues in issues', () => {

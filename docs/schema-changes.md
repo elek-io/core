@@ -63,8 +63,8 @@ A newly added field's value is built per its type, by `defaultValueOf()`:
 An update Core cannot carry out as sent fails with a `CoreError` of type `Conflict`. Its `cause` lists every issue of that one call, so you see everything about one update at once. The five issue types:
 
 - `missing_required` - a required field was added and its default leaves a language empty. `language` names that language, except on a `dynamic` field, which holds one list for every language.
-- `type_mismatch` - a field's `valueType` changed and an existing value doesn't fit the new type.
-- `constraint_violation` - a constraint tightened (e.g. `min`/`max`, or `isRequired` toggled on) and an existing value no longer satisfies it.
+- `type_mismatch` - a field's `valueType` changed and an existing value doesn't fit the new type. It names no language, because the whole Value is of the old type.
+- `constraint_violation` - a constraint tightened (e.g. `min`/`max`, or `isRequired` toggled on) and an existing value no longer satisfies it. `language` names the language whose content it refuses, one issue per language, except on a `dynamic` field, which holds one list for every language.
 - `unique_collision` - a field was made unique (or a `slug` field was added) over a Collection that already holds the same value in more than one Entry for the same language. The first holder is kept and every other Entry is flagged.
 - `content_loss` - the change would delete stored content. You accept it rather than resolving it, see [accepting content loss](#accepting-content-loss).
 
