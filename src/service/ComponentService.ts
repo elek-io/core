@@ -135,6 +135,7 @@ export class ComponentService
       resolveComponentIdSchema,
       props
     );
+    await this.assertProjectOpens('resolveComponentId', parsed.projectId);
     return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
@@ -161,6 +162,7 @@ export class ComponentService
       createComponentSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -221,6 +223,7 @@ export class ComponentService
       readComponentSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         if (!validatedProps.commitHash) {
           const componentFile = await this.jsonFileService.read(
             this.pathTo.componentFile(
@@ -294,6 +297,7 @@ export class ComponentService
       componentHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -330,6 +334,7 @@ export class ComponentService
       updateComponentSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -779,6 +784,7 @@ export class ComponentService
   public async delete(props: DeleteComponentProps): Promise<void> {
     return this.mutating('delete', deleteComponentSchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertProjectOpens('delete', props.projectId);
       await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntities = await this.findReferences(
@@ -825,6 +831,7 @@ export class ComponentService
     props: ListComponentsProps
   ): Promise<PaginatedList<T>> {
     return this.validated('list', listComponentsSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const offset = props.offset || 0;
       const limit = props.limit ?? 15;
 
@@ -861,6 +868,7 @@ export class ComponentService
    */
   public async count(props: CountComponentsProps): Promise<number> {
     return this.validated('count', countComponentsSchema, props, async () => {
+      await this.assertProjectOpens('count', props.projectId);
       const refs = await this.listReferences(
         objectTypeSchema.enum.component,
         props.projectId
@@ -880,6 +888,7 @@ export class ComponentService
    * Returns all Component UUIDs for a given project
    */
   public async listAllIds(projectId: string): Promise<string[]> {
+    await this.assertProjectOpens('listAllIds', projectId);
     const { index } = await this.getSlugIndex(projectId);
     return Object.keys(index);
   }

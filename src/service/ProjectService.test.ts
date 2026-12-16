@@ -13,6 +13,27 @@ import {
   projectUpdateProps,
 } from '../test/util.js';
 
+/**
+ * Writes `project.json` under the given Core version and commits, which is
+ * what another Core left behind. Reads and writes the file itself, because
+ * Core opens no Project of another major and minor. Answers the version the
+ * file carried before.
+ */
+async function wroteCoreVersion(
+  projectId: string,
+  coreVersion: string
+): Promise<string> {
+  const filePath = core.util.pathTo.projectFile(projectId);
+  const file = projectFileSchema.parse(await Fs.readJson(filePath));
+  await Fs.writeJson(filePath, { ...file, coreVersion });
+  await core.git.add(core.util.pathTo.project(projectId), [filePath]);
+  await core.git.commit(core.util.pathTo.project(projectId), {
+    method: 'update',
+    reference: { objectType: 'project', id: projectId },
+  });
+  return file.coreVersion;
+}
+
 describe('ProjectService', function () {
   let project: Project & { destroy: () => Promise<void> };
   let clonedProject: Project;
@@ -173,23 +194,13 @@ describe('ProjectService', function () {
   it('should throw when trying to upgrade a Project with a lower version of Core than the Project was created with', async function ({
     task,
   }) {
-    const readProject = await core.projects.read({ id: project.id });
-    readProject.coreVersion = '999.0.0';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    const installed = await wroteCoreVersion(project.id, '999.0.0');
 
     await expect(
       core.projects.upgrade({ id: project.id })
     ).rejects.toMatchObject({ type: 'UpgradeFailed' });
+
+    await wroteCoreVersion(project.id, installed);
     await ensureCleanGitStatus(task, project.id);
   });
 
@@ -222,66 +233,32 @@ describe('ProjectService', function () {
   });
 
   it('should list outdated Projects but not ones newer than Core', async function () {
-    // The previous test committed coreVersion 999.0.0. That Project is
-    // skewed, not outdated, so it must not be offered for an upgrade
     const before = await core.projects.listOutdated();
     expect(before.list).toEqual([]);
     expect(before.unreadable).toEqual([]);
 
-    const readProject = await core.projects.read({ id: project.id });
-    const newerCoreVersion = readProject.coreVersion;
-    readProject.coreVersion = '0.0.1';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    const installed = await wroteCoreVersion(project.id, '0.0.1');
 
     const outdatedProjects = await core.projects.listOutdated();
     expect(outdatedProjects.list.length).toEqual(1);
     expect(outdatedProjects.total).toEqual(1);
-    // The returned file is migrated in memory, never on disk
-    expect(outdatedProjects.list[0]?.coreVersion).toEqual(core.coreVersion);
+    // The file comes back as it is on disk, because a migration raises no
+    // version of its own any more
+    expect(outdatedProjects.list[0]?.coreVersion).toEqual('0.0.1');
 
-    // Restore the state the previous test left behind
-    readProject.coreVersion = newerCoreVersion;
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    await wroteCoreVersion(project.id, installed);
   });
 
   it('should be able to upgrade a Project with a higher version of Core than the Project was created with', async function ({
     task,
   }) {
-    const readProject = await core.projects.read({ id: project.id });
-    readProject.coreVersion = '0.0.0';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    await wroteCoreVersion(project.id, '0.0.1');
 
     await core.projects.upgrade({ id: project.id });
+
+    expect((await core.projects.read({ id: project.id })).coreVersion).toEqual(
+      core.coreVersion
+    );
     await ensureCleanGitStatus(task, project.id);
   });
 

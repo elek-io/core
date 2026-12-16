@@ -104,6 +104,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('create', validatedProps.projectId);
+        await this.assertProjectOpens('create', validatedProps.projectId);
         await this.assertOnDraft('create', validatedProps.projectId);
 
         const id = uuid();
@@ -175,6 +176,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    */
   public read(props: ReadAssetProps): Promise<Asset> {
     return this.validated('read', readAssetSchema, props, async () => {
+      await this.assertProjectOpens('read', props.projectId);
       if (!props.commitHash) {
         const assetFile = await this.jsonFileService.read(
           this.pathTo.assetFile(props.projectId, props.id),
@@ -237,6 +239,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    */
   public history(props: AssetHistoryProps): Promise<GitCommit[]> {
     return this.validated('history', assetHistorySchema, props, async () => {
+      await this.assertProjectOpens('history', props.projectId);
       return this.gitService.log(this.pathTo.project(props.projectId), {
         filePath: this.pathTo.assetFile(props.projectId, props.id),
       });
@@ -253,6 +256,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    */
   public save(props: SaveAssetProps): Promise<void> {
     return this.validated('save', saveAssetSchema, props, async () => {
+      await this.assertProjectOpens('save', props.projectId);
       const asset = await this.read({
         projectId: props.projectId,
         id: props.id,
@@ -283,6 +287,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('update', validatedProps.projectId);
+        await this.assertProjectOpens('update', validatedProps.projectId);
         await this.assertOnDraft('update', validatedProps.projectId);
 
         const projectPath = this.pathTo.project(validatedProps.projectId);
@@ -392,6 +397,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
   public delete(props: DeleteAssetProps): Promise<void> {
     return this.mutating('delete', deleteAssetSchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertProjectOpens('delete', props.projectId);
       await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntries =
@@ -443,6 +449,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    */
   public list(props: ListAssetsProps): Promise<PaginatedList<Asset>> {
     return this.validated('list', listAssetsSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const offset = props.offset || 0;
       const limit = props.limit ?? 15;
 
@@ -476,6 +483,7 @@ export class AssetService extends AbstractSlugIndexedEntityService<AssetFile> {
    */
   public count(props: CountAssetsProps): Promise<number> {
     return this.validated('count', countAssetsSchema, props, async () => {
+      await this.assertProjectOpens('count', props.projectId);
       const refs = await this.listReferences(
         objectTypeSchema.enum.asset,
         props.projectId

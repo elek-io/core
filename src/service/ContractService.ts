@@ -114,6 +114,7 @@ export class ContractService extends AbstractEntityService {
       contractFromProjectSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('export', validatedProps.projectId);
         const collections = await this.readCollections(
           validatedProps.projectId
         );
@@ -311,6 +312,7 @@ export class ContractService extends AbstractEntityService {
       readContractSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         const contractFile = await this.jsonFileService.read(
           this.pathTo.contractFile(validatedProps.projectId, validatedProps.id),
           contractFileSchema
@@ -338,6 +340,7 @@ export class ContractService extends AbstractEntityService {
       readContractVersionSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('readVersion', validatedProps.projectId);
         return this.jsonFileService.read(
           this.pathTo.contractVersionFile(
             validatedProps.projectId,
@@ -366,6 +369,7 @@ export class ContractService extends AbstractEntityService {
       listContractsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('list', validatedProps.projectId);
         const limit = validatedProps.limit ?? 15;
         const offset = validatedProps.offset ?? 0;
         const ids = await this.contractIds(validatedProps.projectId);
@@ -400,6 +404,7 @@ export class ContractService extends AbstractEntityService {
       countContractsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('count', validatedProps.projectId);
         return (await this.contractIds(validatedProps.projectId)).length;
       }
     );

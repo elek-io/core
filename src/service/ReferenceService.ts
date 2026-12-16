@@ -80,6 +80,7 @@ export class ReferenceService extends AbstractEntityService {
     projectId: Uuid,
     entryFilePath: string
   ): Promise<EntryFile> {
+    await this.assertProjectOpens('readEntryFileMigrating', projectId);
     try {
       return await this.jsonFileService.read(entryFilePath, entryFileSchema);
     } catch (error) {
@@ -109,6 +110,7 @@ export class ReferenceService extends AbstractEntityService {
   public async findEntriesReferencing(
     target: ReferenceTarget
   ): Promise<ReferencingEntry[]> {
+    await this.assertProjectOpens('findEntriesReferencing', target.projectId);
     const results: ReferencingEntry[] = [];
     const isSkippingUnreadable =
       'entryId' in target && (await this.isUnreadableEntry(target));
@@ -261,6 +263,7 @@ export class ReferenceService extends AbstractEntityService {
   public async findDanglingReferences(
     projectId: string
   ): Promise<DanglingReference[]> {
+    await this.assertProjectOpens('findDanglingReferences', projectId);
     const results: DanglingReference[] = [];
 
     for (const collectionReference of await this.listReferences(
@@ -348,6 +351,7 @@ export class ReferenceService extends AbstractEntityService {
     resolver: ComponentResolver,
     componentPath: ReferenceComponentPathSegment[] = []
   ): Promise<EntryReferenceIssue[]> {
+    await this.assertProjectOpens('validateValueReferences', projectId);
     const issues: EntryReferenceIssue[] = [];
 
     for (const fieldDef of fieldDefinitions) {

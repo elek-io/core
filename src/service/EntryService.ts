@@ -122,6 +122,7 @@ export class EntryService
       createEntrySchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
@@ -226,6 +227,7 @@ export class EntryService
    */
   public read<T extends Entry = Entry>(props: ReadEntryProps): Promise<T> {
     return this.validated('read', readEntrySchema, props, async () => {
+      await this.assertProjectOpens('read', props.projectId);
       if (!props.commitHash) {
         const entryFile = await this.jsonFileService.read(
           this.pathTo.entryFile(props.projectId, props.collectionId, props.id),
@@ -266,6 +268,7 @@ export class EntryService
    */
   public history(props: EntryHistoryProps): Promise<GitCommitWithRelease[]> {
     return this.validated('history', entryHistorySchema, props, async () => {
+      await this.assertProjectOpens('history', props.projectId);
       const projectPath = this.pathTo.project(props.projectId);
       const commits = await this.gitService.log(projectPath, {
         filePath: this.pathTo.entryFile(
@@ -302,6 +305,7 @@ export class EntryService
       updateEntrySchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
@@ -405,6 +409,7 @@ export class EntryService
   public delete(props: DeleteEntryProps): Promise<void> {
     return this.mutating('delete', deleteEntrySchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertProjectOpens('delete', props.projectId);
       await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntries =
@@ -458,6 +463,7 @@ export class EntryService
     props: ListEntriesProps
   ): Promise<PaginatedList<T>> {
     return this.validated('list', listEntriesSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const offset = props.offset || 0;
       const limit = props.limit ?? 15;
 
@@ -500,6 +506,7 @@ export class EntryService
    */
   public count(props: CountEntriesProps): Promise<number> {
     return this.validated('count', countEntriesSchema, props, async () => {
+      await this.assertProjectOpens('count', props.projectId);
       const entryReferences = await this.listReferences(
         objectTypeSchema.enum.entry,
         props.projectId,

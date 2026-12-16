@@ -765,6 +765,7 @@ export class ProjectService
    */
   public read(props: ReadProjectProps): Promise<Project> {
     return this.validated('read', readProjectSchema, props, async () => {
+      await this.assertProjectOpens('read', props.id);
       if (!props.commitHash) {
         const projectFile = await this.jsonFileService.read(
           this.pathTo.projectFile(props.id),
@@ -792,6 +793,7 @@ export class ProjectService
    */
   public history(props: ProjectHistoryProps): Promise<ProjectHistoryResult> {
     return this.validated('history', projectHistorySchema, props, async () => {
+      await this.assertProjectOpens('history', props.id);
       const projectPath = this.pathTo.project(props.id);
 
       const fullHistory = await this.gitService.log(projectPath);
@@ -819,6 +821,7 @@ export class ProjectService
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('update', validatedProps.id);
+        await this.assertProjectOpens('update', validatedProps.id);
         await this.assertOnDraft('update', validatedProps.id);
 
         const projectPath = this.pathTo.project(validatedProps.id);
@@ -932,6 +935,7 @@ export class ProjectService
         // would re-write the previous version and never bump it
         const migratedProjectFile: ProjectFile = {
           ...this.migrate(currentProjectFile),
+          coreVersion: this.coreVersion,
           updated: datetime(),
         };
         await this.jsonFileService.update(
@@ -1159,6 +1163,7 @@ export class ProjectService
         listBranchesProjectSchema,
         props,
         async () => {
+          await this.assertProjectOpens('branches.list', props.id);
           const projectPath = this.pathTo.project(props.id);
           const hasOrigin =
             await this.gitService.remotes.hasOrigin(projectPath);
@@ -1187,6 +1192,7 @@ export class ProjectService
         currentBranchProjectSchema,
         props,
         async () => {
+          await this.assertProjectOpens('branches.current', props.id);
           const projectPath = this.pathTo.project(props.id);
           return await this.gitService.branches.current(projectPath);
         }
@@ -1209,6 +1215,7 @@ export class ProjectService
         props,
         async () => {
           await this.assertNotProvisioned('switch branches', props.id);
+          await this.assertProjectOpens('switch branches', props.id);
 
           const projectPath = this.pathTo.project(props.id);
           return await this.gitService.branches.switch(
@@ -1237,6 +1244,7 @@ export class ProjectService
       props,
       async () => {
         await this.assertNotProvisioned('setRemoteOriginUrl', props.id);
+        await this.assertProjectOpens('setRemoteOriginUrl', props.id);
 
         const projectPath = this.pathTo.project(props.id);
         const hasOrigin = await this.gitService.remotes.hasOrigin(projectPath);
@@ -1330,6 +1338,7 @@ export class ProjectService
       props,
       async () => {
         await this.assertNotProvisioned('synchronize', props.id);
+        await this.assertProjectOpens('synchronize', props.id);
         await this.assertOnDraft('synchronize', props.id);
 
         const projectPath = this.pathTo.project(props.id);

@@ -121,6 +121,7 @@ export class ReleaseService extends AbstractService {
     props: ListReleasesProps
   ): Promise<{ list: ReleaseListItem[]; total: number }> {
     return this.validated('list', listReleasesSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const { list: tags } = await this.gitService.tags.list({
         path: this.pathTo.project(props.projectId),
       });
@@ -158,6 +159,7 @@ export class ReleaseService extends AbstractService {
    */
   public changes(props: ReleaseChangesProps): Promise<ReleaseDiff> {
     return this.validated('changes', releaseChangesSchema, props, async () => {
+      await this.assertProjectOpens('changes', props.projectId);
       const projectPath = this.pathTo.project(props.projectId);
       const { list: tags } = await this.gitService.tags.list({
         path: projectPath,
@@ -239,6 +241,7 @@ export class ReleaseService extends AbstractService {
    */
   public prepare(props: PrepareReleaseProps): Promise<ReleasePreparation> {
     return this.validated('prepare', prepareReleaseSchema, props, async () => {
+      await this.assertProjectOpens('prepare', props.projectId);
       const { diff, destinationIssues } = await this.diff(
         'prepare',
         props.projectId
@@ -262,6 +265,7 @@ export class ReleaseService extends AbstractService {
   public create(props: CreateReleaseProps): Promise<ReleaseResult> {
     return this.mutating('create', createReleaseSchema, props, async () => {
       await this.assertNotProvisioned('create', props.projectId);
+      await this.assertProjectOpens('create', props.projectId);
 
       const projectPath = this.pathTo.project(props.projectId);
       const projectFilePath = this.pathTo.projectFile(props.projectId);
@@ -396,6 +400,7 @@ export class ReleaseService extends AbstractService {
       props,
       async () => {
         await this.assertNotProvisioned('createPreview', props.projectId);
+        await this.assertProjectOpens('createPreview', props.projectId);
 
         const projectPath = this.pathTo.project(props.projectId);
         const projectFilePath = this.pathTo.projectFile(props.projectId);

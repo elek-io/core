@@ -170,6 +170,7 @@ export class DestinationService
       createDestinationSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
 
     return this.mutating(
@@ -232,6 +233,7 @@ export class DestinationService
       readDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         const destinationFilePath = this.pathTo.destinationFile(
           validatedProps.projectId,
           validatedProps.id
@@ -274,6 +276,7 @@ export class DestinationService
       destinationHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -308,6 +311,7 @@ export class DestinationService
       updateDestinationSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
 
     return this.mutating(
@@ -390,6 +394,7 @@ export class DestinationService
       deleteDestinationSchema
     );
     await this.assertNotProvisioned('delete', projectId);
+    await this.assertProjectOpens('delete', projectId);
     await this.assertOnDraft('delete', projectId);
 
     return this.mutating(
@@ -439,6 +444,7 @@ export class DestinationService
       listDestinationsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('list', validatedProps.projectId);
         const limit = validatedProps.limit ?? 15;
         const offset = validatedProps.offset ?? 0;
         const ids = await this.destinationIds(validatedProps.projectId);
@@ -473,6 +479,7 @@ export class DestinationService
       countDestinationsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('count', validatedProps.projectId);
         return (await this.destinationIds(validatedProps.projectId)).length;
       }
     );
@@ -528,6 +535,7 @@ export class DestinationService
       checkDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('check', validatedProps.projectId);
         const { destination, contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -603,6 +611,7 @@ export class DestinationService
       checkAllDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('checkAll', validatedProps.projectId);
         const { destination, contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -637,6 +646,10 @@ export class DestinationService
       newerDestinationVersionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens(
+          'newerVersions',
+          validatedProps.projectId
+        );
         const destination = await this.read({
           projectId: validatedProps.projectId,
           id: validatedProps.id,
@@ -678,6 +691,7 @@ export class DestinationService
       keepDestinationVersionSchema
     );
     await this.assertNotProvisioned('keepVersion', projectId);
+    await this.assertProjectOpens('keepVersion', projectId);
     await this.assertOnDraft('keepVersion', projectId);
 
     return this.mutating(
@@ -826,6 +840,7 @@ export class DestinationService
       switchDestinationVersionSchema
     );
     await this.assertNotProvisioned('switchVersion', projectId);
+    await this.assertProjectOpens('switchVersion', projectId);
     await this.assertOnDraft('switchVersion', projectId);
 
     return this.mutating(
@@ -890,6 +905,7 @@ export class DestinationService
       checkMappingSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('checkMapping', validatedProps.projectId);
         const { destination, contract } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -937,6 +953,7 @@ export class DestinationService
       destinationValuesSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('values', validatedProps.projectId);
         const { contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -1002,6 +1019,10 @@ export class DestinationService
       createdCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens(
+          'createdCollections',
+          validatedProps.projectId
+        );
         const destination = await this.read({
           projectId: validatedProps.projectId,
           id: validatedProps.id,
@@ -1043,6 +1064,7 @@ export class DestinationService
       createFromContractSchema
     );
     await this.assertNotProvisioned('createCollection', projectId);
+    await this.assertProjectOpens('createCollection', projectId);
     await this.assertOnDraft('createCollection', projectId);
 
     return this.mutating(
@@ -1247,6 +1269,7 @@ export class DestinationService
       createContractFieldSchema
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
+    await this.assertProjectOpens('createFieldDefinition', projectId);
     await this.assertOnDraft('createFieldDefinition', projectId);
 
     return this.mutating(

@@ -139,6 +139,7 @@ export class CollectionService
       resolveCollectionIdSchema,
       props
     );
+    await this.assertProjectOpens('resolveCollectionId', parsed.projectId);
     return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
@@ -165,6 +166,7 @@ export class CollectionService
       createCollectionSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -220,6 +222,7 @@ export class CollectionService
       readCollectionSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         if (!validatedProps.commitHash) {
           const collectionFile = await this.jsonFileService.read(
             this.pathTo.collectionFile(
@@ -293,6 +296,7 @@ export class CollectionService
       collectionHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -329,6 +333,7 @@ export class CollectionService
       updateCollectionSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -703,6 +708,7 @@ export class CollectionService
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('delete', validatedProps.projectId);
+        await this.assertProjectOpens('delete', validatedProps.projectId);
         await this.assertOnDraft('delete', validatedProps.projectId);
 
         const referencingEntries =
@@ -757,6 +763,7 @@ export class CollectionService
       listCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('list', validatedProps.projectId);
         const offset = validatedProps.offset || 0;
         const limit = validatedProps.limit ?? 15;
 
@@ -798,6 +805,7 @@ export class CollectionService
       countCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('count', validatedProps.projectId);
         const refs = await this.listReferences(
           objectTypeSchema.enum.collection,
           validatedProps.projectId
