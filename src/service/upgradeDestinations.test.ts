@@ -1,6 +1,10 @@
 import Fs from 'fs-extra';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import core, { type Collection, type Contract } from '../test/setup.js';
+import core, {
+  contractVersionFileSchema,
+  type Collection,
+  type Contract,
+} from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
   createCollection,
@@ -81,17 +85,23 @@ describe('upgrading a Project that has a website', function () {
     ).toEqual(core.coreVersion);
     // No file but project.json carries a Core version, the copy of the
     // Contract's version included
-    for (const filePath of [
-      destinationFilePath,
-      contractFilePath,
-      core.util.pathTo.contractVersionFile(
-        project.id,
-        website.contract.id,
-        website.contract.version
-      ),
-    ]) {
+    const copyPath = core.util.pathTo.contractVersionFile(
+      project.id,
+      website.contract.id,
+      website.contract.version
+    );
+    for (const filePath of [destinationFilePath, contractFilePath, copyPath]) {
       expect(await Fs.readJson(filePath)).not.toHaveProperty('coreVersion');
     }
+    // The Contract inside that copy carries none either, which is what lets
+    // every copy written before this Core read
+    const copy: unknown = await Fs.readJson(copyPath);
+    expect(contractVersionFileSchema.parse(copy).contract).not.toHaveProperty(
+      'coreVersion'
+    );
+    expect(
+      (copy as { contract: Record<string, unknown> }).contract
+    ).not.toHaveProperty('coreVersion');
     // The Mapping the older Core wrote is the one that comes back
     expect(
       (await core.destinations.read({ projectId: project.id, id: website.id }))
