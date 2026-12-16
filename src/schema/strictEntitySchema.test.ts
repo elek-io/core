@@ -736,6 +736,51 @@ describe('getCreateEntrySchemaFromFieldDefinitions', () => {
       expectZodIssuesAt(result.error, [['values', 'title', 'content']]);
     }
   });
+
+  it('refuses a required field left empty in one language, naming it', () => {
+    const schema = getCreateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title', de: 'Titel' })],
+      [...bilingual]
+    );
+
+    const result = schema.safeParse({
+      projectId: uuid(),
+      collectionId: uuid(),
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Contact', de: null },
+        },
+      },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expectZodIssuesAt(result.error, [['values', 'title', 'content', 'de']]);
+    }
+  });
+
+  it('takes a required field that holds a word in every language', () => {
+    const schema = getCreateEntrySchemaFromFieldDefinitions(
+      [titleFieldDef({ en: 'Title', de: 'Titel' })],
+      [...bilingual]
+    );
+
+    expect(
+      schema.safeParse({
+        projectId: uuid(),
+        collectionId: uuid(),
+        values: {
+          title: {
+            objectType: 'value',
+            valueType: 'string',
+            content: { en: 'Contact', de: 'Kontakt' },
+          },
+        },
+      }).success
+    ).toBe(true);
+  });
 });
 
 describe('getUpdateEntrySchemaFromFieldDefinitions', () => {

@@ -50,18 +50,19 @@ Removing the field definition that titles an Entry, or changing it to a type tha
 
 ### Default values for added fields
 
-A newly added field's value is built per its type:
+A newly added field's value is built per its type, by `defaultValueOf()`:
 
-- A configured `defaultValue` is replicated to every Project language.
-- Optional `string` / `number` / `mdast` fields get `null` per language. `reference` fields get an empty array per language. `dynamic` fields get an empty array.
+- A `text`, `textarea` or `markdown` `defaultValue` holds one Value per language, and each language gets its own. A language it leaves out gets `null`, and a markdown tree is copied per language.
+- Every other configured `defaultValue` is replicated to every Project language.
+- Without a default, `string` / `number` / `mdast` fields get `null` per language. `reference` fields get an empty array per language. `dynamic` fields get an empty array.
 - `boolean` (`toggle`) fields always get a value (their default, or `false`) - they are never null.
-- A **required** field with **no** default cannot be auto-filled and raises a `missing_required` issue (see below).
+- A **required** field the default leaves empty raises one `missing_required` issue per language it leaves empty (see below), because that language is what the caller has to answer with. A `dynamic` field holds one list for every language, so its issue names no language.
 
 ## The issues an update reports
 
 An update Core cannot carry out as sent fails with a `CoreError` of type `Conflict`. Its `cause` lists every issue of that one call, so you see everything about one update at once. The five issue types:
 
-- `missing_required` - a required field was added with no default.
+- `missing_required` - a required field was added and its default leaves a language empty. `language` names that language, except on a `dynamic` field, which holds one list for every language.
 - `type_mismatch` - a field's `valueType` changed and an existing value doesn't fit the new type.
 - `constraint_violation` - a constraint tightened (e.g. `min`/`max`, or `isRequired` toggled on) and an existing value no longer satisfies it.
 - `unique_collision` - a field was made unique (or a `slug` field was added) over a Collection that already holds the same value in more than one Entry for the same language. The first holder is kept and every other Entry is flagged.

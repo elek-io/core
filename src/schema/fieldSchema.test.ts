@@ -310,6 +310,17 @@ describe('markdownFieldDefinitionSchema', () => {
 
       expect(result.success).toBe(false);
     });
+
+    it('refuses a default written as one tree for every language', () => {
+      const result = markdownFieldDefinitionSchema.safeParse(
+        makeMarkdownFieldDef({
+          features: { headings: [2] },
+          defaultValue: headingTree(2),
+        })
+      );
+
+      expect(result.success).toBe(false);
+    });
   });
 
   describe('min/max constraint', () => {
@@ -541,6 +552,20 @@ describe('a text or textarea default holds one Value per language', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+
+  it('refuses a default written as one string for every language', () => {
+    for (const schema of [
+      textFieldDefinitionSchema,
+      textareaFieldDefinitionSchema,
+    ]) {
+      expect(
+        schema.safeParse({
+          ...makeTextFieldDef({}),
+          defaultValue: 'Kontakt',
+        }).success
+      ).toBe(false);
+    }
   });
 
   it('refuses a default on a unique field, in every language', () => {

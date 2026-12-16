@@ -1,0 +1,30 @@
+---
+'@elek-io/core': minor
+---
+
+**A `text`, `textarea` or `markdown` field holds its default in each language.** A theme gives its own words, such as a button's label or a footer's heading, as that field's default, one per language, so a German page never starts with the English word. Every other field type keeps one default that goes into every language.
+
+```typescript
+{
+  slug: 'contact-label',
+  fieldType: 'text',
+  valueType: 'string',
+  defaultValue: { en: 'Contact', de: 'Kontakt' },
+  // every other key unchanged
+}
+```
+
+- A language a default leaves out stays empty. Core copies no language into another, so an editor fills it in.
+- `null` is the one way to say there is no default. `{}` is refused, naming the field definition.
+- A default naming a language the Project does not hold is refused, naming the field definition and the language.
+- Each language of a `text` or `textarea` default has to meet the field's `min` and `max`, and each language of a `markdown` default its `features`. The issue names the language.
+- A required field whose default leaves a language empty raises one `missing_required` issue per language, carrying the new `language` on `EntryTransformIssue`. A `dynamic` field holds one list for every language, so its issue names none.
+- `defaultValueOf(fieldDefinition, languages)` is exported on the main entry. It gives the Value a new Entry starts with, which an app offering a create form fills from. It replaces the internal `buildDefaultValue()` and never answers `null`.
+- `elek generate:types` writes the default as one slot per language it gives, such as `defaultValue: { en: 'Contact'; de: 'Kontakt' };`.
+
+**Breaking:** a stored `text`, `textarea` or `markdown` `defaultValue` holding one string or one tree does not read, and there is no migration.
+
+- A `collection.json` or `component.json` carrying one does not read. `core.collections.read()` and `core.components.read()` throw `Internal`, and `list()` answers the entity in `unreadable` rather than in `list`.
+- A theme's `elek.contract.json` carrying one is refused with `BadRequest`, so `core.contracts.readFromTheme()` and adding a website from that theme both stop.
+- **The hand step.** In every `collections/{collectionId}/collection.json` and `components/{componentId}/component.json` of the Project, and in each Collection and Component of every Contract copy under `contracts/{contractId}/{version}.json`, replace each `text`, `textarea` and `markdown` `defaultValue` with a record keyed by language, such as `"Kontakt"` becoming `{ "de": "Kontakt" }`, then commit. A theme does the same in its `elek.contract.json` and tags the version again. A default that is already `null` needs no change.
+- `TextFieldDefinition`, `TextareaFieldDefinition`, `MarkdownFieldDefinition`, the field definitions of a `Contract` and the field definition schemas of `GET /openapi.json` all carry the new shape. A generated API client has to be generated again.

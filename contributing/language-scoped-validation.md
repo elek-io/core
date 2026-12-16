@@ -30,6 +30,7 @@ There are two distinct schema layers for translatable content:
 - **Static schemas** (`baseSchema.ts`, `valueSchema.ts`) define the broad structural types used for file I/O, type exports, and the `.pipe()` step in dynamic schema generation. These use `z.partialRecord(supportedLanguageSchema, ...)` and accept any subset of the 24 supported languages.
 - **Strict entity schemas** (`strictEntitySchema.ts`) generate language-aware validation schemas at runtime using `z.record(z.enum(languages), ...)`. These require exactly the Project's supported languages to be present.
   - Every factory in this file takes a required `languages: ProjectLanguages` parameter, a non-empty tuple type derived from the Project schema (`ProjectSettings['language']['supported']`), so the non-empty guarantee flows end-to-end without casts.
+  - One slot is scoped to the Project's languages without being complete: a field definition's `defaultValue`, through `z.partialRecord(z.enum(languages), ...)`. See [why a default is partial](#why-a-default-is-partial).
 
 ### Entry value validation flow
 
@@ -79,6 +80,11 @@ export function getCreateCollectionSchemaFromLanguages(
 ```
 
 `checkCollectionAdminMetadata` is shared with the update factory. It walks `fieldDefinitions` rather than flattening them, because a group's children are nested and a flattened index would address a definition the User never edited. A group's own label and description are admin metadata too, so they are checked alongside its children.
+
+`checkDefaultValueLanguages` walks beside it, over the same nodes:
+
+- It reads the `defaultValue` of a `text`, `textarea` or `markdown` definition alone.
+- Every other field type holds one default for all languages, and a group holds none.
 
 `.superRefine()` attaches to the existing schema (which is a `ZodEffects` once the internal `fieldDefinitionSlugUniquenessSuperRefinement` is added) without rewriting any field definition schema.
 
@@ -172,6 +178,17 @@ Building the strict schema requires runtime data (languages, and for entries the
 
 The strict schema is what enforces required-ness: required fields use `z.string().trim().min(1)` (rejects null), optional fields use `z.string().trim().min(1).nullable()` (allows null). Data always passes through the strict schema first, so a required field with null content is rejected before reaching the pipe.
 
+### Why a default is partial
+
+A `text`, `textarea` or `markdown` `defaultValue` carries a theme's own words, so it holds one Value per language. Unlike a label, it does not have to carry every language:
+
+- A theme gives the words it has. A language it leaves out stays empty in a new Entry, because Core copies no language into another.
+- So the strict layer uses `z.partialRecord(z.enum(languages), ...)`, which lets a language stay out and still refuses one the Project does not hold.
+- `z.partialRecord` lets `{}` pass too, which the field definition's own schema refuses, so `null` is the one way to say there is no default. Two ways to say it would make a Release diff report a change where nothing changed.
+- The values are already checked by the field definition's schema, so the strict layer reads only the keys and passes `z.unknown()`.
+
+`strictTranslatableString` cannot serve here. It requires every language, which would force a theme to translate a default before it can save the field definition at all.
+
 ### `z.record` enforces key completeness in Zod 4
 
 `z.record(z.enum(['en', 'de']), valueSchema)` in Zod 4:
@@ -188,7 +205,7 @@ The strict schema is what enforces required-ness: required fields use `z.string(
 
 | File | Role |
 | --- | --- |
-| `src/schema/strictEntitySchema.ts` | All strict entity schema factories (Collection / Component / Entry × Create / Update) + `strictTranslatableRecordOf` / `strictTranslatableString` primitives + `checkStrictTranslatable` helper |
+| `src/schema/strictEntitySchema.ts` | All strict entity schema factories (Collection / Component / Entry × Create / Update) + `strictTranslatableRecordOf` / `strictTranslatableString` / `partialProjectLanguageRecord` primitives + `checkStrictTranslatable` helper |
 | `src/schema/schemaFromFieldDefinition.ts` | Low-level value-from-FD builders used by the strict entity factories |
 | `src/schema/valueSchema.ts` | Static value schemas with nullable content for pipe compatibility |
 | `src/schema/projectSchema.ts` | `.nonempty()` on supported languages array. Exports `ProjectLanguages` type used by every strict factory |
@@ -208,6 +225,8 @@ If you add a new translatable field to a schema (e.g., a new `subtitle` on Colle
 1. Add it to the static schema as usual (`partialTranslatableStringSchema` or `.nullable()` variant)
 2. Add a `checkStrictTranslatable` call for it in the relevant factory in `strictEntitySchema.ts` (or in the shared `checkCollectionAdminMetadata` / `checkComponentAdminMetadata` helper)
 3. Update `generateTypesAction.ts` if the field should appear in generated narrow types
+
+A field a theme may leave a language out of is the exception, not the rule. Pass `partialProjectLanguageRecord` instead of `strictTranslatableString`, and say in `docs/` what an empty language means for it.
 
 ## See also
 
