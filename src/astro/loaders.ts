@@ -656,7 +656,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       entries.length > 1
     ) {
       named.push(
-        `- Collection "${source.slug.plural}" of Project "${alias}" fills the Collection "${through.collection.slug.plural}" of the Contract, which holds one Entry, with ${entries.length} Entries, ${entryIdsOf(entries)}, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one Entry.`
+        `- The Collection "${through.collection.slug.plural}" of the Contract holds one Entry, and Collection "${source.slug.plural}" of Project "${alias}" fills it with ${entries.length} Entries, ${entryIdsOf(entries)}, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one Entry.`
       );
     }
     if (named.length === 0) {
@@ -776,7 +776,7 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     // get past, so which one the site reads is not decided and the build stops
     if (plan.holdsOneEntry && entries.length > 1) {
       throw CoreError.conflict(
-        `Collection "${source?.id ?? props.collectionIdOrSlug}" of Project "${alias}" holds one Entry, and ${entries.length} Entries are in it, ${entryIdsOf(entries)}, so which one the site reads is not decided. Delete all but one, then build again.`
+        `Collection "${source?.id ?? props.collectionIdOrSlug}" of Project "${alias}" is set to hold one Entry, and ${entries.length} Entries are in it, ${entryIdsOf(entries)}, so which one the site reads is not decided. Delete all but one, then build again.`
       );
     }
     const seen = new Set<string>();

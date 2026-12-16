@@ -321,7 +321,7 @@ describe('the Entries loader on a Collection that holds one Entry', function () 
     expect(loaded).toMatchObject({ type: 'Conflict' });
     const message = loaded instanceof CoreError ? loaded.message : '';
     expect(message).toContain(
-      `Collection "${collection.id}" of Project "website" holds one Entry, and 2 Entries are in it`
+      `Collection "${collection.id}" of Project "website" is set to hold one Entry, and 2 Entries are in it`
     );
     expect(message).toContain(`"${entry.id}"`);
     expect(message).toContain(`"${second}"`);

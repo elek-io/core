@@ -600,7 +600,7 @@ describe('a site reading its Entries through its own Contract', function () {
       expect(error).toMatchObject({ type: 'BadRequest' });
       const message = error instanceof CoreError ? error.message : '';
       expect(message).toContain(
-        '- Collection "articles" of Project "website" fills the Collection "contact-details" of the Contract, which holds one Entry, with 2 Entries, '
+        '- The Collection "contact-details" of the Contract holds one Entry, and Collection "articles" of Project "website" fills it with 2 Entries, '
       );
       expect(message).toContain(`"${firstEntryId}"`);
       expect(message).toContain(`"${secondEntryId}"`);
@@ -646,7 +646,7 @@ describe('a site reading its Entries through its own Contract', function () {
     expect(error).toMatchObject({ type: 'BadRequest' });
     const message = error instanceof CoreError ? error.message : '';
     expect(message).toContain(
-      '- Collection "imprints" of Project "website" fills the Collection "contact-details" of the Contract, which holds one Entry, with 2 Entries, '
+      '- The Collection "contact-details" of the Contract holds one Entry, and Collection "imprints" of Project "website" fills it with 2 Entries, '
     );
     expect(message).toContain(`"${one.id}"`);
     expect(message).toContain(`"${secondId}"`);
