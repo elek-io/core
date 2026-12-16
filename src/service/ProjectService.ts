@@ -254,13 +254,9 @@ export class ProjectService
    * the remote's. To build from content, use `provision()` instead.
    *
    * A Project an older Core wrote comes down and shows with its upgrade,
-   * while one a newer Core wrote throws `VersionSkew` and leaves nothing on
-   * this computer.
-   *
-   * Throws `PreconditionFailed` when the remote has no `draft` branch,
-   * `Unauthorized` when no User is set and `Conflict` when the Project exists
-   * locally, leaving nothing behind. A read-only Core clones with no git
-   * identity to commit.
+   * while one a newer Core wrote throws `VersionSkew`. Throws
+   * `PreconditionFailed` for a remote with no `draft`, `Unauthorized`
+   * without a User and `Conflict` for a Project that exists locally.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -882,16 +878,12 @@ export class ProjectService
   /**
    * Brings the Project to the installed Core's major and minor, in one
    * commit that writes `project.json` and the files a migration changes and
-   * no other file, with an `upgrade` tag beside it.
+   * nothing else, with an `upgrade` tag beside it. It reads every file first
+   * and changes nothing while one does not read, and with a remote it takes
+   * in what teammates shared before it writes.
    *
-   * It reads every file with the installed schemas first and changes nothing
-   * while one does not read. With a remote it takes in what teammates shared
-   * before it upgrades, and shares its result in the same step.
-   *
-   * Throws `UpgradeFailed` for a Project of another major or minor to
-   * upgrade from, `VersionSkew` for a remote a newer Core wrote, `Conflict`
-   * for a file it cannot read, and `PreconditionFailed` in read-only mode,
-   * on a provisioned copy and off `draft`.
+   * Throws `UpgradeFailed` while there is nothing to upgrade from,
+   * `VersionSkew` for a newer remote and `Conflict` for an unreadable file.
    *
    * @see ../../docs/schema-changes.md
    */

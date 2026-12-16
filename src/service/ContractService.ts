@@ -147,12 +147,10 @@ export class ContractService extends AbstractEntityService {
    * the Contract's own ids, each committed as a `create` on `draft`. It
    * supports every language the Contract carries and `defaultLanguage`.
    *
-   * Throws `BadRequest` for a duplicate id or slug, a reference the Contract
-   * does not hold, Components in a ring or a Contract naming no Core
-   * version, `VersionSkew` for one a newer Core exported,
-   * `PreconditionFailed` while read-only and `Unauthorized` without a User,
-   * each leaving nothing. A write failing later removes the new Project
-   * again.
+   * Throws `BadRequest` for a duplicate id or slug, a reference the
+   * Contract does not hold, Components in a ring or a Contract naming no
+   * Core version, and `VersionSkew` for one a newer Core exported. A write
+   * failing later removes the new Project again.
    *
    * @see ../../docs/destinations.md
    */

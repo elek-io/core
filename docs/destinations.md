@@ -26,6 +26,7 @@ const contract = await core.contracts.export({
 });
 ```
 
+- `coreVersion` at its top is the exact version of the Core that exported the Contract, and the one version a Contract carries. A Core of another major or minor refuses it wherever it reads one, with `VersionSkew`, and a Contract that names none at all is refused with the step that writes one, see [`schema-changes.md`](./schema-changes.md#which-core-opens-a-project).
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.
 - So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it is a Single Entry and which field definition titles its Entries, and the labels, descriptions, default values and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - Read it before it goes into a repository other people can see. A Collection named after one client, or a description written for the office, leaves the Project with it.

@@ -177,7 +177,7 @@ await core.projects.synchronize({ id: project.id });
 One call, five steps, and nothing reaches the remote until the last:
 
 1. **Refuse a Project off `draft`, and a dirty working tree**, both with `PreconditionFailed`. A rebase against uncommitted changes fails and could cost you work, so commit or discard first.
-2. **Check the remote** and fetch, refusing a remote that holds anything but this Project. A remote without `draft` skips step 3 and gets [the first push](#the-first-push) in step 5.
+2. **Check the remote** and fetch, refusing a remote that holds anything but this Project, and one whose own `project.json` a Core of a newer major or minor wrote. A remote without `draft` skips step 3 and gets [the first push](#the-first-push) in step 5.
 3. **Rebase** onto `origin/draft` rather than pulling, then top up the LFS objects of every ref so switching branches works offline.
 4. **Scan the integrated tree** for what each write keeps out on its own but two merged writes can bring in, throwing `Conflict` if it finds any. The integrated commits stay local, so you can repair them through Core's own update or delete and synchronize again, except a file Core cannot read, see [below the steps](#a-file-core-cannot-read).
    - A file Core cannot read, which a line by line merge can make of two files that each parse, carried as an `UnreadableProjectObject` each: what a list answers an unreadable object with, its `objectType` beside it, and the `collectionId` of an Entry or the `version` of a Contract copy. It is checked first, so every other check reads only files that parse.
@@ -192,7 +192,7 @@ One call, five steps, and nothing reaches the remote until the last:
 
 A remote that advanced between the fetch and the push rejects the push as non-fast-forward. Core answers that by re-integrating and trying again, up to five attempts before the `PreconditionFailed` reaches you.
 
-Every refusal, which is every `PreconditionFailed` a sync raises, names its cause in `error.reason`, so an app can say the one thing to fix, see [A refused sync names its cause](#a-refused-sync-names-its-cause).
+Every refusal, which is every `PreconditionFailed` and every `VersionSkew` a sync raises, names its cause in `error.reason`, so an app can say the one thing to fix, see [A refused sync names its cause](#a-refused-sync-names-its-cause).
 
 There is no pre-check for an `origin`. Without one the underlying git command fails and surfaces as `Internal` carrying git's own message.
 
@@ -227,6 +227,13 @@ const project = await core.projects.clone({
 The clone lands on a local `draft` tracking `origin/draft`, whatever the remote's default branch is, so edits commit there and `core.releases` works right away. There is no local `main` until a Release creates one from the remote's.
 
 A Project remote holds both `main` and `draft`, because `create()` makes both and every Release pushes them together. Core asks the remote for its branches before cloning, and a remote without `draft` throws `PreconditionFailed` and leaves no files behind.
+
+What the Core version of the downloaded `project.json` decides, see [`schema-changes.md`](./schema-changes.md#which-core-opens-a-project):
+
+| The version it names | What the download does |
+| --- | --- |
+| An older major or minor | Keeps the Project, which then shows with its upgrade |
+| A newer major or minor | Throws `VersionSkew` and leaves nothing on this computer |
 
 After cloning, Core fetches the whole LFS history into the local store and materializes the working-tree binaries, so all Assets (including older versions) are available offline. See [Git LFS](#git-lfs).
 
@@ -354,7 +361,7 @@ See [`error-handling.md`](./error-handling.md) for the full error model.
 
 ### A refused sync names its cause
 
-A `synchronize()` refused for one of these states names it in `reason`, so an app branches on a value rather than on git's output:
+A `synchronize()` refused for one of these states names it in `reason`, so an app branches on a value rather than on git's output. Every one of them is a `PreconditionFailed`, except the two Core versions, which are a `VersionSkew`:
 
 | What stopped it | `reason` | What gets past it |
 | --- | --- | --- |

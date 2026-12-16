@@ -74,7 +74,7 @@ On top of that envelope:
 - `component.json` adds `name`, `slug` and `fieldDefinitions`.
 - An Entry file adds `values`, keyed by field-definition slug.
 - An asset metadata file adds `name`, `slug`, `description`, `extension`, `mimeType` and `size`. Its `slug` is unique within the Project, and it names the file where the Asset leaves the Project, in a site's build and in a `separate` export. A `nested` export copies no binary and keeps each Asset's own `absolutePath`.
-- `contract.json` adds `name` and the `origin` it comes from. A `{version}.json` beside it is no object file and carries the version, the commit and the Contract itself.
+- `contract.json` adds `name` and the `origin` it comes from. A `{version}.json` beside it is no object file and carries the version, the commit and the Contract itself. That copy carries no Core version of its own, because it is a file of the Project and follows its `project.json`, while a published `elek.contract.json` carries the version of the Core that exported it.
 - `destination.json` adds `name`, `kind`, the `contract` it follows with the version in use, the `mapping`, `waiting` for a newer version of the Contract with a Mapping of its own, and `createdFromTheme` for what it created from the theme. It names every one of them, so a file leaving one out is refused rather than read with a default.
 
 `project.json` is the one file carrying a `coreVersion`, the exact version of the Core that created or last upgraded the Project:
