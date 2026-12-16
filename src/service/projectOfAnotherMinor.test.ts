@@ -2,6 +2,7 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import Semver from 'semver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import ElekIoCore from '../index.node.js';
 import core, { projectFileSchema, uuid, type Project } from '../test/setup.js';
 import { readFile } from '../test/documentation.js';
 import {
@@ -56,6 +57,9 @@ describe('A Project of another Core version', function () {
    */
   async function wroteCoreVersion(coreVersion: string): Promise<void> {
     const file = projectFileSchema.parse(await Fs.readJson(projectFilePath));
+    if (file.coreVersion === coreVersion) {
+      return;
+    }
     await Fs.writeJson(projectFilePath, { ...file, coreVersion });
     await core.git.add(projectPath, [projectFilePath]);
     await core.git.commit(projectPath, {
@@ -566,6 +570,60 @@ describe('A Project of another Core version', function () {
       const outdated = await core.projects.listOutdated();
 
       expect(outdated.list.map(({ id }) => id)).toContain(project.id);
+    });
+  });
+
+  describe('a Core that writes nothing into it', function () {
+    /** A read-only Core on the same data directory, as a site's build runs */
+    async function readOnly<T>(body: (reader: ElekIoCore) => Promise<T>) {
+      const reader = new ElekIoCore({
+        isReadOnly: true,
+        log: { level: 'error' },
+      });
+      try {
+        return await body(reader);
+      } finally {
+        await reader.dispose();
+      }
+    }
+
+    it('reads a Project an older Core wrote, because it writes nothing', async function () {
+      await wroteCoreVersion(previousMinor);
+
+      const read = await readOnly((reader) =>
+        reader.projects.read({ id: project.id })
+      );
+
+      expect(read.coreVersion).toEqual(previousMinor);
+    });
+
+    it('refuses a Project a newer Core wrote all the same', async function () {
+      await wroteCoreVersion(nextMinor);
+
+      await readOnly(async (reader) => {
+        await expectCoreError(
+          reader.projects.read({ id: project.id }),
+          'VersionSkew',
+          nextMinor,
+          'newer_core_version'
+        );
+      });
+    });
+
+    it('reads a provisioned copy an older Core wrote', async function () {
+      await wroteCoreVersion(previousMinor);
+      const markerPath = core.util.pathTo.projectProvisionedMarker(project.id);
+      await Fs.writeFile(markerPath, 'Provisioned by @elek-io/core\n');
+
+      try {
+        // A writable Core reads it too, because it writes no Project a
+        // provision run overwrites
+        expect(
+          (await core.projects.read({ id: project.id })).coreVersion
+        ).toEqual(previousMinor);
+      } finally {
+        await Fs.remove(markerPath);
+      }
     });
   });
 
