@@ -104,6 +104,29 @@ describe('documentation', () => {
     }
   });
 
+  describe('prose/retired-terms', () => {
+    const doc = 'docs/concepts.md';
+    const page = readFile(doc);
+    const sentence = 'Whether it holds one Entry rather than a list.';
+
+    /** What the rule reports for a page, which is the real one with one defect. */
+    const messagesOf = (content: string) =>
+      rules
+        .filter((rule) => rule.id === 'prose/retired-terms')
+        .flatMap((rule) => rule.check(doc, content))
+        .map((violation) => violation.message);
+
+    it('reports a term the product no longer has', () => {
+      const messages = messagesOf(
+        page.replace(sentence, 'Whether it is a Single Entry Collection.')
+      );
+
+      expect(messages).toStrictEqual([
+        '"single entry" is a term the product no longer has, write "Collection that holds one Entry"',
+      ]);
+    });
+  });
+
   describe('links/reason-table', () => {
     const doc = 'docs/error-handling.md';
     const table = readFile(doc);

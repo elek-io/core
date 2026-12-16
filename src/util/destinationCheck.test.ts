@@ -113,7 +113,7 @@ function collection(
     slug: { singular: 'car', plural: 'cars' },
     description: { en: 'Cars' },
     icon: 'car',
-    isSingleEntry: false,
+    holdsOneEntry: false,
     entryTitleFieldDefinitionId: ids.titleField,
     fieldDefinitions,
   };
@@ -1320,11 +1320,11 @@ describe('mappingIssuesOf, a Mapping that cannot fill', function () {
     contractFields: FieldDefinition[];
     projectFields: FieldDefinition[];
     mapping: Mapping;
-    isSingleEntry?: boolean;
+    holdsOneEntry?: boolean;
   }) {
     const contractCars = {
       ...collection(ids.cars, props.contractFields),
-      isSingleEntry: props.isSingleEntry ?? false,
+      holdsOneEntry: props.holdsOneEntry ?? false,
     };
     return mappingIssuesOf({
       languages,
@@ -1704,10 +1704,10 @@ describe('mappingIssuesOf, a Mapping that cannot fill', function () {
     ]);
   });
 
-  it('names a Single Entry of the Contract filled from a list', function () {
+  it('names a Collection of the Contract that holds one Entry filled from a list', function () {
     expect(
       issuesOf({
-        isSingleEntry: true,
+        holdsOneEntry: true,
         contractFields: [],
         projectFields: [],
         mapping: mappingFilling({ fields: {} }),
@@ -1716,15 +1716,15 @@ describe('mappingIssuesOf, a Mapping that cannot fill', function () {
       {
         issue: 'does_not_fit',
         message:
-          'The Single Entry "cars" of the Contract is filled from the Collection "cars", which holds a list. Fill it from a Single Entry, or create it from the theme.',
+          'The Collection "cars" of the Contract, which holds one Entry, is filled from the Collection "cars", which holds a list. Fill it from a Collection that holds one Entry, or create it from the theme.',
       },
     ]);
   });
 
-  it('takes a Single Entry of the Contract filled from a Single Entry', function () {
+  it('takes a Collection of the Contract that holds one Entry filled from one that holds one', function () {
     const contractCars = {
       ...collection(ids.cars, []),
-      isSingleEntry: true,
+      holdsOneEntry: true,
     };
 
     expect(
@@ -1733,7 +1733,7 @@ describe('mappingIssuesOf, a Mapping that cannot fill', function () {
         destinationId: ids.destination,
         contract: contractOf({ collections: [contractCars] }),
         mapping: mappingFilling({ fields: {} }),
-        collections: [{ ...collection(ids.cars, []), isSingleEntry: true }],
+        collections: [{ ...collection(ids.cars, []), holdsOneEntry: true }],
       })
     ).toEqual([]);
   });

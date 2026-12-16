@@ -201,13 +201,13 @@ export function mappingIssuesOf(props: {
       )
     );
     // The Contract states how many Entries a Collection holds as well as
-    // what they hold, so a Collection holding a list fills no Single Entry
-    // of it, whichever of its Entries the website would read
-    if (contractCollection.isSingleEntry && !projectCollection.isSingleEntry) {
+    // what they hold, so a Collection holding a list fills no Collection of
+    // it that holds one Entry, whichever of its Entries the website reads
+    if (contractCollection.holdsOneEntry && !projectCollection.holdsOneEntry) {
       issues.push(
         of(
           'does_not_fit',
-          `The Single Entry "${contractCollection.slug.plural}" of the Contract is filled from the Collection "${projectCollection.slug.plural}", which holds a list. Fill it from a Single Entry, or create it from the theme.`
+          `The Collection "${contractCollection.slug.plural}" of the Contract, which holds one Entry, is filled from the Collection "${projectCollection.slug.plural}", which holds a list. Fill it from a Collection that holds one Entry, or create it from the theme.`
         )
       );
     }

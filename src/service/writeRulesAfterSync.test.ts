@@ -16,9 +16,9 @@ import {
   createMediaComponent,
   createProject,
   createRefCollection,
-  createSingleEntryCollection,
+  createOneEntryCollection,
   expectCoreError,
-  singleEntryValues,
+  oneEntryValues,
 } from '../test/util.js';
 
 /**
@@ -72,44 +72,63 @@ describe('A sync keeps every rule one write keeps', function () {
     }
   });
 
-  it('refuses a sync that would leave a Single Entry holding two Entries, naming both, and pushes nothing', async function () {
+  it('refuses a sync that would leave two Entries in each Collection that holds one, naming every Collection and Entry, and pushes nothing', async function () {
     const project = await setupClient();
-    const collection = await createSingleEntryCollection(project.id);
+    const contacts = await createOneEntryCollection(project.id);
+    // A second one, so the refusal has to name both in one sentence rather
+    // than stop at the first it finds
+    const hours = await createOneEntryCollection(project.id, 'opening-hours');
     await core.projects.synchronize({ id: project.id });
 
-    let theirs = '';
+    const theirs = new Map<string, string>();
     await pushFromOtherClient(project.id, async (copyId) => {
-      theirs = (
-        await core.entries.create({
-          projectId: copyId,
-          collectionId: collection.id,
-          values: singleEntryValues('+4930111'),
-        })
-      ).id;
+      for (const collection of [contacts, hours]) {
+        theirs.set(
+          collection.id,
+          (
+            await core.entries.create({
+              projectId: copyId,
+              collectionId: collection.id,
+              values: oneEntryValues('+4930111'),
+            })
+          ).id
+        );
+      }
     });
-    const ours = await core.entries.create({
-      projectId: project.id,
-      collectionId: collection.id,
-      values: singleEntryValues('+4930222'),
-    });
+    const crowded: Array<{ collectionId: string; entryIds: string[] }> = [];
+    for (const collection of [contacts, hours]) {
+      const ours = await core.entries.create({
+        projectId: project.id,
+        collectionId: collection.id,
+        values: oneEntryValues('+4930222'),
+      });
+      crowded.push({
+        collectionId: collection.id,
+        entryIds: [ours.id, theirs.get(collection.id) ?? ''].toSorted(),
+      });
+    }
 
     const error = await errorOf(core.projects.synchronize({ id: project.id }));
 
     expect(error).toBeInstanceOf(CoreError);
-    expect(error).toMatchObject({
-      type: 'Conflict',
-      cause: [
-        {
-          collectionId: collection.id,
-          entryIds: [ours.id, theirs].toSorted(),
-        },
-      ],
-    });
-    expect(error instanceof CoreError && error.message).toContain(
-      collection.id
+    expect(error).toMatchObject({ type: 'Conflict' });
+    expect(error instanceof CoreError ? error.cause : null).toEqual(
+      expect.arrayContaining(crowded)
     );
+    const message = error instanceof CoreError ? error.message : '';
+    for (const { collectionId, entryIds } of crowded) {
+      expect(message).toContain(
+        `the Collection "${collectionId}", which holds one Entry`
+      );
+      for (const entryId of entryIds) {
+        expect(message).toContain(`"${entryId}"`);
+      }
+    }
+    // Both Collections in one sentence, so nothing is left for the next
+    // synchronize to say
+    expect(message).toContain(', and ');
     const changes = await core.projects.getChanges({ id: project.id });
-    expect(changes.ahead).toHaveLength(1);
+    expect(changes.ahead).toHaveLength(2);
   });
 
   it('refuses a sync that would leave two Collections under one slug, naming both', async function () {

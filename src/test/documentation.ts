@@ -75,8 +75,6 @@ const capitalizedWords = new Set([
   'Component',
   'Entry',
   'Entries',
-  // Of "Single Entry", a Collection limited to one Entry
-  'Single',
   'Value',
   'Asset',
   'Release',
@@ -187,6 +185,17 @@ const blockedPhrases = [
   'api surface',
   'north star',
   'gold-plating',
+];
+
+/**
+ * Terms the product no longer has, with what to write instead. A doc that
+ * brings one back names a thing the product does not have.
+ */
+const retiredTerms = [
+  {
+    pattern: /\bsingle[ -]entr(?:y|ies)\b/,
+    instead: '"Collection that holds one Entry"',
+  },
 ];
 
 /**
@@ -1030,6 +1039,28 @@ export const rules: Rule[] = [
             file,
             line: line.number,
             message: `"${phrase}" is on the blocked phrase list, say it plainly`,
+          });
+        }
+      }
+      return violations;
+    },
+  },
+  {
+    id: 'prose/retired-terms',
+    summary: 'no term the product no longer has',
+    files: styledFiles,
+    check: (file, content) => {
+      const violations: Violation[] = [];
+      for (const line of linesOf(content)) {
+        if (line.inFence) continue;
+        const text = withoutInlineCode(line.text).toLowerCase();
+        for (const { pattern, instead } of retiredTerms) {
+          const found = pattern.exec(text);
+          if (found === null) continue;
+          violations.push({
+            file,
+            line: line.number,
+            message: `"${found[0]}" is a term the product no longer has, write ${instead}`,
           });
         }
       }

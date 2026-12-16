@@ -113,23 +113,23 @@ Collisions throw rather than overwrite, naming both sources. Two classes are rea
 
 One class that looks reachable is not: a Collection can never take the `${alias}Assets` key, because `assets` is in `reservedSlugs` ([`src/schema/baseSchema.ts`](../src/schema/baseSchema.ts)) and no other plural slug derives `Assets`. If that reservation is ever lifted, this collision becomes real and needs a test.
 
-## The store id of a Single Entry
+## The store id of the one Entry
 
-A Collection limited to one Entry derives its collection like every other one, and `elekEntriesLoader` stores its one Entry under `SINGLE_ENTRY_ID`, the string `single`. The site has nothing to look up, which is the point: the Entry's id is written nowhere a page can reach, so an editor who replaces the Entry does not change a single line of the site.
+A Collection that holds one Entry derives its collection like every other one, and `elekEntriesLoader` stores its one Entry under `ONE_ENTRY_STORE_ID`, the string `single`. The site has nothing to look up, which is the point: the Entry's id is written nowhere a page can reach, so an editor who replaces the Entry does not change a single line of the site.
 
 Two alternatives were rejected:
 
 - **The Entry's own id**, which keeps the store honest but makes every page read it from somewhere, and that somewhere is a list the Collection no longer is.
-- **One store entry under both ids**, so a reference into a Single Entry resolves by the id it carries. It doubles what `getCollection` returns and the digest work, to serve a case the Mapping covers in the Project instead.
+- **One store entry under both ids**, so a reference into such a Collection resolves by the id it carries. It doubles what `getCollection` returns and the digest work, to serve a case the Mapping covers in the Project instead.
 
-So a reference pointing into a Single Entry does not resolve by the id it carries. A page reads `single` there, which [`../docs/usage.md`](../docs/usage.md#reading-a-single-entry) says.
+So a reference pointing into such a Collection does not resolve by the id it carries. A page reads `single` there, which [`../docs/usage.md`](../docs/usage.md#reading-a-collection-that-holds-one-entry) says.
 
 `entries.create` refuses a second Entry while the Collection holds one, and that check is a scan-then-write like the one for `isUnique`, [`../docs/fields.md`](../docs/fields.md#uniqueness). Two routes reach a Collection holding more, neither of them a writer outside Core:
 
-- Two Project copies that each fill the same empty Single Entry hold two after a sync.
+- Two Project copies that each fill the same empty Collection hold two after a sync.
 - Two creates nobody serialized both pass the check.
 
-The loader takes the first and warns, naming both routes, rather than letting the loop's last write decide what the site shows.
+The loader stops the build rather than letting the loop's last write decide what the site shows. On the Project's own Collection it throws `Conflict`, naming the Collection, the Project and the id of every Entry in it. Through a Destination it throws `BadRequest`, naming the Contract's Collection, the Project's Collection, the Project and the id of each Entry the Mapping takes.
 
 ## Selecting what is derived
 
@@ -167,7 +167,7 @@ A loader collects every issue of its Collection before it throws, and throws bef
 The issues come out of [`destinationCheck.ts`](../src/util/destinationCheck.ts), the same functions `core.destinations.check()` composes, so a build and the editor's check word the same problem the same way. Nothing else runs them, a Release included. Two things differ:
 
 - The Contract each reads. `check()` reads the Project's kept copy of the version in use, or of the one that waits, a build the site's own file.
-- The build adds one issue of its own, several Entries filling a Single Entry of the Contract, which neither `check()` nor `checkAll()` reports because both read one Entry at a time.
+- The build adds one issue of its own, several Entries filling a Collection of the Contract that holds one, which neither `check()` nor `checkAll()` reports because both read one Entry at a time.
 
 ## The generated schema and the generated types
 

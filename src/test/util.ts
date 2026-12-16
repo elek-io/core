@@ -13,6 +13,7 @@ import ElekIoCore, {
   logClosePartNames,
   type DisposeResult,
 } from '../index.node.js';
+import { collectionUpdateProps } from '../util/collection.js';
 import { CoreError } from '../util/shared.js';
 import { finishesWithin } from '../util/teardown.js';
 import { cleanupTimeoutMs } from './budgets.js';
@@ -26,7 +27,6 @@ import type {
   MarkdownFeatures,
   Project,
   UpdateAssetProps,
-  UpdateCollectionProps,
   UpdateComponentProps,
   UpdateProjectProps,
   Value,
@@ -419,23 +419,10 @@ export function projectUpdateProps(project: Project): UpdateProjectProps {
   };
 }
 
-/** A Collection as `collections.update()` takes it, as above. */
-export function collectionUpdateProps(
-  projectId: string,
-  collection: Collection
-): UpdateCollectionProps {
-  return {
-    projectId,
-    id: collection.id,
-    name: collection.name,
-    slug: collection.slug,
-    description: collection.description,
-    icon: collection.icon,
-    isSingleEntry: collection.isSingleEntry,
-    fieldDefinitions: collection.fieldDefinitions,
-    entryTitleFieldDefinitionId: collection.entryTitleFieldDefinitionId,
-  };
-}
+// A Collection as `collections.update()` takes it, as above. Core builds the
+// same props where it writes a Collection it read back, so a test takes them
+// from there rather than keeping a second list of the same keys.
+export { collectionUpdateProps };
 
 /** A Component as `components.update()` takes it, as above. */
 export function componentUpdateProps(
@@ -932,22 +919,23 @@ export async function createPagesCollection(
 
 /**
  * Collection limited to one Entry, slug `contact-details`, with one required
- * text field `phone`, which titles its one Entry. One per Project, the slug
- * is fixed.
+ * text field `phone`, which titles its one Entry. A second one in the same
+ * Project takes a slug of its own, which is what `slug` is for.
  */
-export async function createSingleEntryCollection(
-  projectId: string
+export async function createOneEntryCollection(
+  projectId: string,
+  slug = 'contact-details'
 ): Promise<Collection> {
   const phoneFieldDefinitionId = uuid();
   return core.collections.create({
     projectId,
     icon: 'phone',
-    isSingleEntry: true,
+    holdsOneEntry: true,
     name: {
       singular: { en: 'Contact details', de: 'Kontaktdaten' },
       plural: { en: 'Contact details', de: 'Kontaktdaten' },
     },
-    slug: { singular: 'contact-details', plural: 'contact-details' },
+    slug: { singular: slug, plural: slug },
     description: { en: 'How to reach us', de: 'Wie man uns erreicht' },
     entryTitleFieldDefinitionId: phoneFieldDefinitionId,
     fieldDefinitions: [
@@ -968,8 +956,8 @@ export async function createSingleEntryCollection(
   });
 }
 
-/** The one Value an Entry of `createSingleEntryCollection` holds. */
-export function singleEntryValues(phone: string): Record<string, Value> {
+/** The one Value an Entry of `createOneEntryCollection` holds. */
+export function oneEntryValues(phone: string): Record<string, Value> {
   return {
     phone: {
       objectType: 'value',

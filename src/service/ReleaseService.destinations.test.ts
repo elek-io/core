@@ -845,7 +845,7 @@ describe('Releasing a Project that has a website', function () {
           collectionId: created.createdFromTheme.collectionIds[0],
           changeType: 'added',
           bump: 'minor',
-          isSingleEntry: false,
+          holdsOneEntry: false,
         },
       ]);
       expect(released.diff.bump).toEqual('minor');

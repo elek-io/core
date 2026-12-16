@@ -143,9 +143,11 @@ export abstract class AbstractEntityService extends AbstractService {
    * Reads and parses `project.json`, through `JsonFileService`'s cache when
    * caching is on.
    *
-   * A missing or schema-invalid file raises a raw fs error or a `ZodError`
-   * here, becoming a `CoreError` only once the `validated()` boundary
-   * converts it. So callers must not reach for this outside one.
+   * An fs failure other than a missing file raises a raw error here,
+   * becoming a `CoreError` only once the `validated()` boundary converts it,
+   * so callers must not reach for this outside one. A file no schema of
+   * this Core reads already arrives as a `CoreError` naming it, with the
+   * `ZodError` on its cause.
    */
   protected async readProjectFile(projectId: Uuid): Promise<ProjectFile> {
     return this.jsonFileService.read(
