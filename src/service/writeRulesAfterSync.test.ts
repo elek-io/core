@@ -106,7 +106,7 @@ describe('A sync keeps every rule one write keeps', function () {
       ],
     });
     expect(error instanceof CoreError && error.message).toContain(
-      collection.id
+      `the Collection "${collection.id}", which holds one Entry`
     );
     const changes = await core.projects.getChanges({ id: project.id });
     expect(changes.ahead).toHaveLength(1);

@@ -134,7 +134,7 @@ describe('A Collection that holds one Entry', function () {
         values: oneEntryValues('+493087654321'),
       }),
       'Conflict',
-      `already holds Entry "${entry.id}"`
+      `holds one Entry and already holds Entry "${entry.id}"`
     );
     // The refusal comes before anything is written, so the one Entry it
     // holds is still the one that was created first
@@ -191,7 +191,7 @@ describe('A Collection that holds one Entry', function () {
         holdsOneEntry: false,
       }),
       'Conflict',
-      'is set when the Collection is created'
+      'holds one Entry. It is set when the Collection is created'
     );
     await expectCoreError(
       core.collections.update({
@@ -199,7 +199,7 @@ describe('A Collection that holds one Entry', function () {
         holdsOneEntry: true,
       }),
       'Conflict',
-      'is set when the Collection is created'
+      'holds one Entry. It is set when the Collection is created'
     );
 
     // An update repeating what the Collection was created as goes through,
