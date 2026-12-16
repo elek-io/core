@@ -1843,31 +1843,14 @@ describe('CollectionService - the field definition that titles an Entry', functi
 
 describe('CollectionService - a default per language', function () {
   let project: Project & { destroy: () => Promise<void> };
-  let collectionId: string;
-  let entryId: string;
-  const titleFieldId = uuid();
-
-  /** The Collection as it stands, plus one field definition of the theme */
-  const withField = (fieldDefinition: FieldDefinitionOrGroup) => ({
-    projectId: project.id,
-    id: collectionId,
-    icon: 'home' as const,
-    name: {
-      singular: { en: 'Navigation', de: 'Navigation' },
-      plural: { en: 'Navigations', de: 'Navigationen' },
-    },
-    description: { en: 'The words of the theme', de: 'Die Worte des Themes' },
-    slug: { singular: 'navigation', plural: 'navigations' },
-    entryTitleFieldDefinitionId: titleFieldId,
-    fieldDefinitions: [titleFieldDefinition(titleFieldId), fieldDefinition],
-  });
 
   /** A text field of the theme, with the default it gives per language */
   const wordsField = (
+    id: string,
     defaultValue: Record<string, string> | null,
     isRequired = false
   ) => ({
-    id: uuid(),
+    id,
     slug: 'contact-label',
     valueType: 'string' as const,
     fieldType: 'text' as const,
@@ -1882,9 +1865,12 @@ describe('CollectionService - a default per language', function () {
     defaultValue,
   });
 
-  beforeAll(async function () {
-    project = await createProject('CollectionService Default Per Language');
-
+  /**
+   * A Collection of its own holding one Entry, so no test of this describe
+   * depends on whether another one's update went through.
+   */
+  async function navigation(slug: string) {
+    const titleFieldId = uuid();
     const collection = await core.collections.create({
       projectId: project.id,
       icon: 'home',
@@ -1893,16 +1879,15 @@ describe('CollectionService - a default per language', function () {
         plural: { en: 'Navigations', de: 'Navigationen' },
       },
       description: { en: 'The words of the theme', de: 'Die Worte des Themes' },
-      slug: { singular: 'navigation', plural: 'navigations' },
+      slug: { singular: slug, plural: `${slug}s` },
       isSingleEntry: true,
       entryTitleFieldDefinitionId: titleFieldId,
       fieldDefinitions: [titleFieldDefinition(titleFieldId)],
     });
-    collectionId = collection.id;
 
     const entry = await core.entries.create({
       projectId: project.id,
-      collectionId,
+      collectionId: collection.id,
       values: {
         title: {
           objectType: 'value',
@@ -1911,7 +1896,24 @@ describe('CollectionService - a default per language', function () {
         },
       },
     });
-    entryId = entry.id;
+
+    /** The same Collection, plus one field definition of the theme */
+    const withField = (fieldDefinition: FieldDefinitionOrGroup) => ({
+      projectId: project.id,
+      id: collection.id,
+      icon: 'home' as const,
+      name: collection.name,
+      description: collection.description,
+      slug: collection.slug,
+      entryTitleFieldDefinitionId: titleFieldId,
+      fieldDefinitions: [titleFieldDefinition(titleFieldId), fieldDefinition],
+    });
+
+    return { collectionId: collection.id, entryId: entry.id, withField };
+  }
+
+  beforeAll(async function () {
+    project = await createProject('CollectionService Default Per Language');
   });
 
   afterAll(async function () {
@@ -1919,22 +1921,30 @@ describe('CollectionService - a default per language', function () {
   });
 
   it('refuses a default in a language the Project does not hold', async function () {
+    const { withField } = await navigation('refused-language');
+
     await expect(
       core.collections.update(
-        withField(wordsField({ en: 'Contact', fr: 'Contact' }))
+        withField(wordsField(uuid(), { en: 'Contact', fr: 'Contact' }))
       )
     ).rejects.toMatchObject({ type: 'BadRequest' });
   });
 
   it('refuses a required field whose default leaves a language empty', async function () {
+    const { withField } = await navigation('required-language');
+
     await expect(
-      core.collections.update(withField(wordsField({ en: 'Contact' }, true)))
+      core.collections.update(
+        withField(wordsField(uuid(), { en: 'Contact' }, true))
+      )
     ).rejects.toThrow(/require entry resolutions/);
   });
 
   it("starts the Entry with each language's own words", async function () {
+    const { collectionId, entryId, withField } = await navigation('words');
+
     await core.collections.update(
-      withField(wordsField({ en: 'Contact', de: 'Kontakt' }))
+      withField(wordsField(uuid(), { en: 'Contact', de: 'Kontakt' }))
     );
 
     const entry = await core.entries.read({
