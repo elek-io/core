@@ -1,0 +1,669 @@
+import Fs from 'fs-extra';
+import Path from 'node:path';
+import Semver from 'semver';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import core, { projectFileSchema, uuid, type Project } from '../test/setup.js';
+import { readFile } from '../test/documentation.js';
+import {
+  createProject,
+  expectCoreError,
+  titleFieldDefinition,
+} from '../test/util.js';
+
+/**
+ * A Core opens a Project only while the major and the minor of the
+ * `coreVersion` in its `project.json` match its own, whichever patch is
+ * newer. An older Core used to read a Project a newer one saved and drop
+ * what it did not know at the next save.
+ *
+ * One row per public method that works on a working copy, because a method
+ * added later is one row, and a row that cannot be written is a method
+ * nobody decided the refusal of.
+ *
+ * @see ../../docs/schema-changes.md
+ */
+
+const installed = core.coreVersion;
+const nextMinor = `${Semver.major(installed)}.${Semver.minor(installed) + 1}.0`;
+const previousMinor =
+  Semver.minor(installed) > 0
+    ? `${Semver.major(installed)}.${Semver.minor(installed) - 1}.0`
+    : `${Semver.major(installed) - 1}.0.0`;
+const newerPatch = `${Semver.major(installed)}.${Semver.minor(installed)}.${
+  Semver.patch(installed) + 1
+}`;
+
+describe('A Project of another Core version', function () {
+  let project: Project & { destroy: () => Promise<void> };
+  let projectPath = '';
+  let projectFilePath = '';
+
+  beforeAll(async function () {
+    project = await createProject('Another minor');
+    projectPath = core.util.pathTo.project(project.id);
+    projectFilePath = core.util.pathTo.projectFile(project.id);
+  });
+
+  afterAll(async function () {
+    await wroteCoreVersion(installed);
+    await project.destroy();
+  });
+
+  /**
+   * Writes `project.json` under the given Core version, which is the state
+   * another Core left behind. Written through git rather than through Core,
+   * because Core writes no version but its own.
+   */
+  async function wroteCoreVersion(coreVersion: string): Promise<void> {
+    const file = projectFileSchema.parse(await Fs.readJson(projectFilePath));
+    await Fs.writeJson(projectFilePath, { ...file, coreVersion });
+    await core.git.add(projectPath, [projectFilePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+  }
+
+  /**
+   * Every public method that reads or writes a working copy, each with props
+   * that parse, because the guard runs once the call knows which Project it
+   * is about. Nothing any of them names has to exist.
+   */
+  function calls(): [label: string, run: () => Promise<unknown>][] {
+    const id = uuid();
+    const collectionId = uuid();
+    const titleFieldId = uuid();
+    const name = {
+      singular: { en: 'A', de: 'A' },
+      plural: { en: 'A', de: 'A' },
+    };
+    return [
+      // Projects
+      ['projects.read', () => core.projects.read({ id: project.id })],
+      ['projects.history', () => core.projects.history({ id: project.id })],
+      [
+        'projects.update',
+        () =>
+          core.projects.update({
+            id: project.id,
+            name: 'Never renamed',
+            description: project.description,
+            settings: project.settings,
+          }),
+      ],
+      [
+        'projects.branches.list',
+        () => core.projects.branches.list({ id: project.id }),
+      ],
+      [
+        'projects.branches.current',
+        () => core.projects.branches.current({ id: project.id }),
+      ],
+      [
+        'projects.branches.switch',
+        () => core.projects.branches.switch({ id: project.id, branch: 'main' }),
+      ],
+      [
+        'projects.setRemoteOriginUrl',
+        () =>
+          core.projects.setRemoteOriginUrl({
+            id: project.id,
+            url: 'https://example.com/never.git',
+          }),
+      ],
+      [
+        'projects.synchronize',
+        () => core.projects.synchronize({ id: project.id }),
+      ],
+      // Collections
+      [
+        'collections.create',
+        () =>
+          core.collections.create({
+            projectId: project.id,
+            icon: 'home',
+            name,
+            slug: { singular: 'never', plural: 'nevers' },
+            description: { en: 'Never', de: 'Never' },
+            entryTitleFieldDefinitionId: titleFieldId,
+            fieldDefinitions: [titleFieldDefinition(titleFieldId)],
+          }),
+      ],
+      [
+        'collections.read',
+        () => core.collections.read({ projectId: project.id, id }),
+      ],
+      [
+        'collections.readBySlug',
+        () =>
+          core.collections.readBySlug({
+            projectId: project.id,
+            slug: 'nevers',
+          }),
+      ],
+      [
+        'collections.resolveCollectionId',
+        () =>
+          core.collections.resolveCollectionId({
+            projectId: project.id,
+            idOrSlug: 'any',
+          }),
+      ],
+      [
+        'collections.history',
+        () => core.collections.history({ projectId: project.id, id }),
+      ],
+      [
+        'collections.update',
+        () =>
+          core.collections.update({
+            projectId: project.id,
+            id,
+            icon: 'home',
+            name,
+            slug: { singular: 'never', plural: 'nevers' },
+            description: { en: 'Never', de: 'Never' },
+            entryTitleFieldDefinitionId: titleFieldId,
+            fieldDefinitions: [titleFieldDefinition(titleFieldId)],
+          }),
+      ],
+      [
+        'collections.delete',
+        () => core.collections.delete({ projectId: project.id, id }),
+      ],
+      [
+        'collections.list',
+        () => core.collections.list({ projectId: project.id }),
+      ],
+      [
+        'collections.count',
+        () => core.collections.count({ projectId: project.id }),
+      ],
+      // Components
+      [
+        'components.create',
+        () =>
+          core.components.create({
+            projectId: project.id,
+            name: { en: 'Never', de: 'Never' },
+            slug: 'never',
+            description: { en: 'Never', de: 'Never' },
+            fieldDefinitions: [],
+          }),
+      ],
+      [
+        'components.read',
+        () => core.components.read({ projectId: project.id, id }),
+      ],
+      [
+        'components.readBySlug',
+        () =>
+          core.components.readBySlug({ projectId: project.id, slug: 'never' }),
+      ],
+      [
+        'components.resolveComponentId',
+        () =>
+          core.components.resolveComponentId({
+            projectId: project.id,
+            idOrSlug: 'a',
+          }),
+      ],
+      [
+        'components.history',
+        () => core.components.history({ projectId: project.id, id }),
+      ],
+      [
+        'components.update',
+        () =>
+          core.components.update({
+            projectId: project.id,
+            id,
+            name: { en: 'Never', de: 'Never' },
+            slug: 'never',
+            description: { en: 'Never', de: 'Never' },
+            fieldDefinitions: [],
+          }),
+      ],
+      [
+        'components.delete',
+        () => core.components.delete({ projectId: project.id, id }),
+      ],
+      [
+        'components.list',
+        () => core.components.list({ projectId: project.id }),
+      ],
+      [
+        'components.count',
+        () => core.components.count({ projectId: project.id }),
+      ],
+      ['components.listAllIds', () => core.components.listAllIds(project.id)],
+      // Entries
+      [
+        'entries.create',
+        () =>
+          core.entries.create({
+            projectId: project.id,
+            collectionId,
+            values: {},
+          }),
+      ],
+      [
+        'entries.read',
+        () => core.entries.read({ projectId: project.id, collectionId, id }),
+      ],
+      [
+        'entries.history',
+        () => core.entries.history({ projectId: project.id, collectionId, id }),
+      ],
+      [
+        'entries.update',
+        () =>
+          core.entries.update({
+            projectId: project.id,
+            collectionId,
+            id,
+            values: {},
+          }),
+      ],
+      [
+        'entries.delete',
+        () => core.entries.delete({ projectId: project.id, collectionId, id }),
+      ],
+      [
+        'entries.list',
+        () => core.entries.list({ projectId: project.id, collectionId }),
+      ],
+      [
+        'entries.count',
+        () => core.entries.count({ projectId: project.id, collectionId }),
+      ],
+      // Assets
+      [
+        'assets.create',
+        () =>
+          core.assets.create({
+            projectId: project.id,
+            filePath: 'src/test/data/150x150.png',
+            name: 'Never',
+            slug: 'never',
+            description: 'Never',
+          }),
+      ],
+      ['assets.read', () => core.assets.read({ projectId: project.id, id })],
+      [
+        'assets.history',
+        () => core.assets.history({ projectId: project.id, id }),
+      ],
+      [
+        'assets.save',
+        () =>
+          core.assets.save({
+            projectId: project.id,
+            id,
+            filePath: Path.join(core.util.pathTo.tmp, `${id}.png`),
+          }),
+      ],
+      [
+        'assets.update',
+        () =>
+          core.assets.update({
+            projectId: project.id,
+            id,
+            name: 'Never',
+            slug: 'never',
+            description: 'Never',
+          }),
+      ],
+      [
+        'assets.delete',
+        () =>
+          core.assets.delete({ projectId: project.id, id, extension: 'png' }),
+      ],
+      ['assets.list', () => core.assets.list({ projectId: project.id })],
+      ['assets.count', () => core.assets.count({ projectId: project.id })],
+      // Contracts
+      [
+        'contracts.export',
+        () =>
+          core.contracts.export({
+            projectId: project.id,
+            name: '@acme/never',
+            version: '1.0.0',
+          }),
+      ],
+      [
+        'contracts.read',
+        () => core.contracts.read({ projectId: project.id, id }),
+      ],
+      [
+        'contracts.readVersion',
+        () =>
+          core.contracts.readVersion({
+            projectId: project.id,
+            id,
+            version: '1.0.0',
+          }),
+      ],
+      ['contracts.list', () => core.contracts.list({ projectId: project.id })],
+      [
+        'contracts.count',
+        () => core.contracts.count({ projectId: project.id }),
+      ],
+      // Destinations
+      [
+        'destinations.create',
+        () =>
+          core.destinations.create({
+            projectId: project.id,
+            kind: 'website',
+            name: 'never.example',
+            url: 'https://example.com/never.git',
+          }),
+      ],
+      [
+        'destinations.read',
+        () => core.destinations.read({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.history',
+        () => core.destinations.history({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.update',
+        () =>
+          core.destinations.update({
+            projectId: project.id,
+            id,
+            name: 'never.example',
+            mapping: { collections: {} },
+          }),
+      ],
+      [
+        'destinations.delete',
+        () => core.destinations.delete({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.list',
+        () => core.destinations.list({ projectId: project.id }),
+      ],
+      [
+        'destinations.count',
+        () => core.destinations.count({ projectId: project.id }),
+      ],
+      [
+        'destinations.check',
+        () =>
+          core.destinations.check({
+            projectId: project.id,
+            id,
+            collectionId,
+            entryId: uuid(),
+          }),
+      ],
+      [
+        'destinations.checkAll',
+        () => core.destinations.checkAll({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.newerVersions',
+        () => core.destinations.newerVersions({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.keepVersion',
+        () => core.destinations.keepVersion({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.switchVersion',
+        () => core.destinations.switchVersion({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.checkMapping',
+        () =>
+          core.destinations.checkMapping({
+            projectId: project.id,
+            id,
+            mapping: { collections: {} },
+          }),
+      ],
+      [
+        'destinations.values',
+        () =>
+          core.destinations.values({
+            projectId: project.id,
+            id,
+            contractCollectionId: uuid(),
+            entryId: uuid(),
+          }),
+      ],
+      [
+        'destinations.createdCollections',
+        () =>
+          core.destinations.createdCollections({ projectId: project.id, id }),
+      ],
+      [
+        'destinations.createCollection',
+        () =>
+          core.destinations.createCollection({
+            projectId: project.id,
+            id,
+            contractCollectionId: uuid(),
+          }),
+      ],
+      [
+        'destinations.createFieldDefinition',
+        () =>
+          core.destinations.createFieldDefinition({
+            projectId: project.id,
+            id,
+            contractCollectionId: uuid(),
+            contractFieldDefinitionId: uuid(),
+          }),
+      ],
+      // Releases
+      ['releases.list', () => core.releases.list({ projectId: project.id })],
+      [
+        'releases.changes',
+        () => core.releases.changes({ projectId: project.id, tagId: uuid() }),
+      ],
+      [
+        'releases.prepare',
+        () => core.releases.prepare({ projectId: project.id }),
+      ],
+      [
+        'releases.create',
+        () => core.releases.create({ projectId: project.id }),
+      ],
+      [
+        'releases.createPreview',
+        () => core.releases.createPreview({ projectId: project.id }),
+      ],
+      // References
+      [
+        'references.readEntryFileMigrating',
+        () =>
+          core.references.readEntryFileMigrating(
+            project.id,
+            core.util.pathTo.entryFile(project.id, collectionId, id)
+          ),
+      ],
+      [
+        'references.findEntriesReferencing',
+        () =>
+          core.references.findEntriesReferencing({
+            projectId: project.id,
+            collectionId,
+            entryId: id,
+          }),
+      ],
+      [
+        'references.findDanglingReferences',
+        () => core.references.findDanglingReferences(project.id),
+      ],
+      [
+        'references.validateValueReferences',
+        () =>
+          core.references.validateValueReferences({}, [], project.id, () => []),
+      ],
+    ];
+  }
+
+  describe('a newer Core wrote it', function () {
+    let tipBefore = '';
+
+    beforeAll(async function () {
+      await wroteCoreVersion(nextMinor);
+      tipBefore = await core.git.revParse(projectPath, 'HEAD');
+    });
+
+    it.each(calls())('refuses %s', async function (_label, run) {
+      await expectCoreError(
+        run(),
+        'VersionSkew',
+        `was written by @elek-io/core "${nextMinor}" while "${installed}" is installed`,
+        'newer_core_version'
+      );
+    });
+
+    it('names the update of the dependency as the way out', async function () {
+      await expectCoreError(
+        core.projects.read({ id: project.id }),
+        'VersionSkew',
+        `Update the "@elek-io/core" dependency to "${nextMinor}" or newer.`,
+        'newer_core_version'
+      );
+    });
+
+    it('changed nothing on disk while refusing all of them', async function () {
+      expect(await core.git.revParse(projectPath, 'HEAD')).toEqual(tipBefore);
+      expect((await core.git.status(projectPath)).files).toEqual([]);
+    });
+  });
+
+  describe('an older Core wrote it', function () {
+    beforeAll(async function () {
+      await wroteCoreVersion(previousMinor);
+    });
+
+    it.each(calls())('refuses %s', async function (_label, run) {
+      await expectCoreError(
+        run(),
+        'VersionSkew',
+        `was written by @elek-io/core "${previousMinor}" while "${installed}" is installed`,
+        'older_core_version'
+      );
+    });
+
+    it('names the upgrade of the Project as the way out', async function () {
+      await expectCoreError(
+        core.projects.read({ id: project.id }),
+        'VersionSkew',
+        'Upgrade the Project with "projects.upgrade()"',
+        'older_core_version'
+      );
+    });
+
+    it('answers it as one to upgrade rather than refusing the list', async function () {
+      const outdated = await core.projects.listOutdated();
+
+      expect(outdated.list.map(({ id }) => id)).toContain(project.id);
+    });
+  });
+
+  describe('another patch of its own minor', function () {
+    beforeAll(async function () {
+      await wroteCoreVersion(newerPatch);
+    });
+
+    it.each(calls().filter(([label]) => label.endsWith('.read')))(
+      'opens for %s',
+      async function (_label, run) {
+        // Whatever the call answers, it is not the version that refused it
+        const error = await run().then(
+          () => null,
+          (caught: unknown) => caught
+        );
+
+        expect(error === null || (error as { type?: string }).type).not.toEqual(
+          'VersionSkew'
+        );
+      }
+    );
+
+    it('is no Project to upgrade, because the minor is the installed one', async function () {
+      const outdated = await core.projects.listOutdated();
+
+      expect(outdated.list.map(({ id }) => id)).not.toContain(project.id);
+    });
+  });
+
+  describe('the methods a row has to exist for', function () {
+    /** Every public method a service file declares, by its source */
+    function publicMethodsOf(file: string): string[] {
+      const source = readFile(`src/service/${file}.ts`);
+      const declared = [
+        ...source.matchAll(/^ {2}public (?:async )?([a-zA-Z]+)[(<]/gm),
+      ]
+        .map(([, name]) => name ?? '')
+        // The constructor is no method a call reaches
+        .filter((name) => name !== 'constructor');
+      const inNamespace = [
+        ...source.matchAll(/^ {4}([a-zA-Z]+): \(props/gm),
+      ].map(([, name]) => name ?? '');
+      return [...declared, ...inNamespace];
+    }
+
+    /**
+     * What works on no working copy of a Project, each with why. A method
+     * this does not name and the table does not hold fails below.
+     */
+    const outside: Record<string, string[]> = {
+      ProjectService: [
+        // Answers a Project of another minor rather than refusing
+        'list',
+        'listOutdated',
+        // Makes or checks the copy itself, before there is one to guard
+        'create',
+        'clone',
+        'provision',
+        // Keeps its own guards, so a Project that does not open still goes
+        'delete',
+        'getChanges',
+        // What takes the Project onto this Core's version
+        'upgrade',
+        // Touches no Project folder
+        'count',
+        'isProject',
+        'migrate',
+      ],
+      CollectionService: ['isCollection', 'migrate'],
+      ComponentService: ['isComponent', 'migrate'],
+      EntryService: ['isEntry', 'migrate'],
+      AssetService: ['isAsset', 'migrate'],
+      ContractService: [
+        // Reads a theme's address rather than a Project
+        'readFromTheme',
+        'versionsFromTheme',
+        // Makes the Project it answers
+        'import',
+        'migrate',
+      ],
+      DestinationService: ['isDestination', 'migrate'],
+      ReleaseService: [],
+      ReferenceService: [],
+    };
+
+    it.each(Object.keys(outside))('%s', function (file) {
+      const covered = new Set(
+        calls().map(([label]) => label.split('.').at(-1) ?? '')
+      );
+      const missing = publicMethodsOf(file).filter((name) => {
+        return (
+          covered.has(name) === false &&
+          (outside[file] ?? []).includes(name) === false
+        );
+      });
+
+      expect(missing).toEqual([]);
+    });
+  });
+});

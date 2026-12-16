@@ -4,6 +4,7 @@ import { afterAll, assert, describe, expect, it } from 'vitest';
 import core, { projectFileSchema, type Project } from '../test/setup.js';
 import {
   createAsset,
+  createBareRemoteOf,
   createCollection,
   createEntry,
   createLocalRemoteRepository,
@@ -316,6 +317,106 @@ describe('ProjectService', function () {
       await unknown.destroy();
       await newer.destroy();
     }
+  });
+
+  it('names every Project it cannot open or read with its name and its remote', async function () {
+    const newer = await createProject('saved by a newer elek.io');
+    const older = await createProject('saved by an older elek.io');
+    const refused = await createProject('a file the schema refuses');
+    const broken = await createProject('no valid JSON');
+    const missing = await createProject('no project.json');
+    const remote = await createBareRemoteOf(newer.id);
+    await core.projects.setRemoteOriginUrl({ id: newer.id, url: remote });
+    try {
+      await wroteCoreVersion(newer.id, '999.0.0');
+      await wroteCoreVersion(older.id, '0.0.1');
+      await Fs.writeJson(core.util.pathTo.projectFile(refused.id), {
+        ...(await Fs.readJson(core.util.pathTo.projectFile(refused.id))),
+        settings: 42,
+      });
+      await Fs.writeFile(
+        core.util.pathTo.projectFile(broken.id),
+        '{ "name": "no valid JSON"'
+      );
+      await Fs.remove(core.util.pathTo.projectFile(missing.id));
+
+      const { list, unreadable, total } = await core.projects.list({
+        limit: 0,
+      });
+      const of = (id: string) => unreadable.find((item) => item.id === id);
+
+      expect(list.map(({ id }) => id)).not.toContain(newer.id);
+      expect(total).toBeGreaterThanOrEqual(5);
+      // A newer Core wrote it, so this one says which Project it is and
+      // where its Git repository is, and nothing more about it
+      expect(of(newer.id)).toEqual({
+        id: newer.id,
+        type: 'VersionSkew',
+        reason: 'newer_core_version',
+        message: expect.stringContaining('999.0.0') as string,
+        name: 'saved by a newer elek.io',
+        remoteOriginUrl: remote,
+      });
+      expect(of(older.id)).toMatchObject({
+        type: 'VersionSkew',
+        reason: 'older_core_version',
+        name: 'saved by an older elek.io',
+        // A Project this computer alone holds names no remote
+        remoteOriginUrl: null,
+      });
+      // The type each read raises, and the name wherever the file still
+      // holds a text as one
+      expect(of(refused.id)).toMatchObject({
+        type: 'Internal',
+        name: 'a file the schema refuses',
+      });
+      expect(of(broken.id)).toMatchObject({ type: 'Internal', name: null });
+      expect(of(missing.id)).toMatchObject({ type: 'NotFound', name: null });
+    } finally {
+      await Fs.remove(remote);
+      for (const project of [newer, older, refused, broken, missing]) {
+        await Fs.remove(core.util.pathTo.project(project.id));
+      }
+    }
+  });
+
+  it('names a Project whose git cannot answer at all', async function () {
+    const project = await createProject('no repository at all');
+    await Fs.remove(Path.join(core.util.pathTo.project(project.id), '.git'));
+
+    try {
+      const { unreadable } = await core.projects.list({ limit: 0 });
+      const item = unreadable.find((candidate) => candidate.id === project.id);
+
+      // A folder holding no repository answers no remote, and the Project is
+      // still named by the name its file carries
+      expect(item).toMatchObject({
+        name: 'no repository at all',
+        remoteOriginUrl: null,
+      });
+    } finally {
+      await Fs.remove(core.util.pathTo.project(project.id));
+    }
+  });
+
+  it('deletes a Project a newer Core wrote, checking the remote first', async function () {
+    const project = await createProject('deleted though it does not open');
+    const remote = await createBareRemoteOf(project.id);
+    await core.projects.setRemoteOriginUrl({ id: project.id, url: remote });
+    await wroteCoreVersion(project.id, '999.0.0');
+
+    // The commit above is one the remote lacks, which the delete refuses
+    // before it looks at the Project's own version
+    await expect(
+      core.projects.delete({ id: project.id })
+    ).rejects.toMatchObject({ type: 'Conflict' });
+
+    await core.projects.delete({ id: project.id, force: true });
+
+    expect(await Fs.pathExists(core.util.pathTo.project(project.id))).toBe(
+      false
+    );
+    await Fs.remove(remote);
   });
 
   it('should be able to list the branches of a Project', async function () {
