@@ -9,7 +9,7 @@ To add a field type:
    - A per-field rule belongs on the lowest schema that declares every key it reads, so each field type inherits the rules that apply to it.
    - The string base carries "a unique field cannot have a default value". The number base carries "min must be less than or equal to max" and "the default value must be within the range".
    - Rules that read a key only some types declare (string length bounds, select options) stay on those types.
-   - Narrowing an inherited key, a stricter `defaultValue` for example, needs `.safeExtend()`, because those rules are refinements and zod refuses to overwrite a key on a refined schema through `.extend()`. `.safeExtend()` only narrows, so a key whose new type the base's output does not cover cannot inherit at all.
+   - Narrowing an inherited key, a stricter `defaultValue` for example, needs `.safeExtend()`, because those rules are refinements and zod refuses to overwrite a key on a refined schema through `.extend()`. `.safeExtend()` only narrows in TypeScript: the parse takes a wider key, but `tsc` refuses one whose new type the base's output does not cover, so such a key cannot inherit at all.
    - `text` and `textarea` are built from `stringFieldDefinitionShape` rather than from the string base for exactly that reason: their `defaultValue` holds one Value per language, which no narrowing of `string | null` reaches. Each applies the unique rule itself.
 3. Decide whether the new type's `defaultValue` holds one Value per language, which a type carrying a theme's own words does, see [`../docs/fields.md`](../docs/fields.md#default-values-per-language).
    - Give it `partialTranslatableRecordOf()`, and the rule that `null` is the one way to say there is no default.
