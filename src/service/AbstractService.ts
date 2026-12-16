@@ -177,10 +177,9 @@ export abstract class AbstractService {
    * Project is read, saved or deleted by a Core that does not open it.
    *
    * Called by every public method at the point where the Project id is first
-   * known, beside `assertNotProvisioned`. A read-only Core and a provisioned
-   * copy read an older Project too, because they write nothing, and so does
-   * a call that passes `runsOnAnOlderProject`. A Project delete is exempt
-   * and keeps its own guards. A newer Project is refused either way.
+   * known, beside `assertNotProvisioned`. A read-only Core, a provisioned
+   * copy and a call passing `runsOnAnOlderProject` read an older Project
+   * too. A Project delete is exempt, and a newer Project is refused always.
    *
    * @see ../../docs/schema-changes.md
    */

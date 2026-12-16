@@ -1487,13 +1487,9 @@ export class ProjectService
      * Throws `PreconditionFailed` on a provisioned copy, and git fails on
      * uncommitted changes unless `options.discardChanges` is set, which
      * throws that work away. Not blocked in read-only mode, nor by the
-     * branch the Project is on.
-     *
-     * A plain switch to `draft`, with no options at all, also runs on a
-     * Project an older Core wrote, because it commits nothing and discards
-     * nothing and is what makes the upgrade reachable. Every other branch,
-     * every switch that carries options and a Project a newer Core wrote
-     * are refused with `VersionSkew`.
+     * branch the Project is on, nor, for a plain switch to `draft` with no
+     * options at all, by a Core version older than this one, see
+     * `../../docs/schema-changes.md`.
      */
     switch: (props: SwitchBranchProjectProps): Promise<void> => {
       return this.validated(
