@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import { uuidSchema } from '../schema/baseSchema.js';
 import { contractSchema } from '../schema/contractSchema.js';
 import { contentRefSchema } from '../schema/projectSchema.js';
+import { assertContractOpens } from '../util/contract.js';
 import { CoreError } from '../util/shared.js';
 
 /**
@@ -145,12 +146,17 @@ const elekConfigSchema = z
 
 /**
  * Validates an elek config and throws a `BadRequest` naming what is
- * wrong and where
+ * wrong and where, or a `VersionSkew` for a Contract a newer Core exported.
  *
  * Every entry point runs this on the config it receives, so a config
  * that skipped defineElekConfig fails the same way everywhere.
  */
 export function assertElekConfig(config: ElekConfig): void {
+  // Before the config is parsed, so a Contract that names no Core version is
+  // refused with the step that writes one rather than with a schema's words
+  if (config.contract !== undefined) {
+    assertContractOpens(config.contract, "This site's own Contract");
+  }
   const parsed = elekConfigSchema.safeParse(config);
   if (parsed.success) {
     return;

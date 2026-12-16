@@ -214,13 +214,33 @@ describe('ContractService', function () {
     /** Asserts the import refused with the type and words given, making nothing */
     async function expectRefused(
       contract: Contract,
-      type: 'BadRequest',
+      type: 'BadRequest' | 'VersionSkew',
       text: string
     ) {
       const before = await core.projects.count();
       await expectCoreError(imported(contract), type, text);
       expect(await core.projects.count()).toEqual(before);
     }
+
+    it('refuses a Contract that names no Core version, with the step that writes one', async function () {
+      const { coreVersion: _, ...withoutTheVersion } = await exported();
+
+      await expectRefused(
+        withoutTheVersion as Contract,
+        'BadRequest',
+        'The Contract names no Core version of its own'
+      );
+    });
+
+    it('refuses a Contract a newer Core exported, naming both versions', async function () {
+      const contract = await exported();
+
+      await expectRefused(
+        { ...contract, coreVersion: '999.0.0' },
+        'VersionSkew',
+        '999.0.0'
+      );
+    });
 
     it("creates a Project holding the Contract's Collections and Components under its own ids", async function () {
       const contract = await exported();

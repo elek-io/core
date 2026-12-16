@@ -250,6 +250,35 @@ describe('API', function () {
     );
   });
 
+  it('names a Project it cannot open with its name and its remote', async function () {
+    const newer = await createProject('saved by a newer elek.io');
+    const filePath = core.util.pathTo.projectFile(newer.id);
+    await Fs.writeJson(filePath, {
+      ...(await Fs.readJson(filePath)),
+      coreVersion: '999.0.0',
+    });
+
+    try {
+      const res = await client.content.v1.projects.$get({
+        query: { limit: '0' },
+      });
+
+      expect(res.status).toEqual(200);
+      const projects = await res.json();
+      const item = projects.unreadable.find(
+        (candidate) => candidate.id === newer.id
+      );
+      expect(item?.type).toEqual('VersionSkew');
+      expect(item?.reason).toEqual('newer_core_version');
+      // Read off the typed response, so the route's own schema has to carry
+      // what the Projects list answers
+      expect(item?.name).toEqual('saved by a newer elek.io');
+      expect(item?.remoteOriginUrl).toBeNull();
+    } finally {
+      await Fs.remove(core.util.pathTo.project(newer.id));
+    }
+  });
+
   it('should be able to read a Project via API', async function () {
     const res = await client.content.v1.projects[':projectId'].$get({
       param: { projectId: project.id },

@@ -136,6 +136,7 @@ describe('importContractAction', function () {
   it('refuses a file that is no Contract, and makes no Project', async function () {
     const foreign = Path.join(core.options.dataDir, 'foreign-theme');
     await Fs.outputJson(Path.join(foreign, CONTRACT_FILE_NAME), {
+      coreVersion: core.coreVersion,
       something: 'else',
     });
     const before = await core.projects.count();
@@ -144,6 +145,22 @@ describe('importContractAction', function () {
       importContractAction({ dir: foreign, defaultLanguage: 'en' }),
       'BadRequest',
       'is no Contract'
+    );
+
+    expect(await core.projects.count()).toEqual(before);
+  });
+
+  it('refuses a Contract that names no Core version, and makes no Project', async function () {
+    const versionless = Path.join(core.options.dataDir, 'versionless-theme');
+    await Fs.outputJson(Path.join(versionless, CONTRACT_FILE_NAME), {
+      something: 'else',
+    });
+    const before = await core.projects.count();
+
+    await expectCoreError(
+      importContractAction({ dir: versionless, defaultLanguage: 'en' }),
+      'BadRequest',
+      'names no Core version of its own'
     );
 
     expect(await core.projects.count()).toEqual(before);

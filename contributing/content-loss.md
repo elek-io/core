@@ -17,6 +17,7 @@ The guard is Core's, not a UI's, because guard code belongs where it always runs
 - **One rule, asked by both transforms.** [`contentLoss.ts`](../src/util/contentLoss.ts) decides what a change deletes. `transformEntryValues` asks it per Entry and `transformComponentValues` per Component item, so both answer alike. A second copy is how the two drifted apart, leaving the Component side answering `constraint_violation` for a narrowed allowlist.
 - **The rule is driven by the Value, not by the diff of the two allowlists.** It asks what the new allowlist excludes of what is stored, so a swapped, a reordered and a widened list all come out right without a case each.
 - **Nothing is written before the refusal.** Both cascades transform every affected Entry in memory, collect the issues, and only then write. The git rollback is the backstop for a failure during the writes, not the mechanism that undoes a refusal.
+- **An upgrade keeps that rule across a whole Project.** `ProjectService.upgrade()` reads and migrates every file in memory and names each one it cannot read before it writes anything.
 - **A refusal reports in the same list as a resolution.** One call answers everything about one update, so a caller never fixes one kind of issue only to meet the next.
 - **The message carries no Value.** It is logged at the service boundary, and [`logging.md`](./logging.md) keeps authored content out of a log file. What would go rides on the error's `cause`, which is never logged.
 

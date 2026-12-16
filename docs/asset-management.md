@@ -23,7 +23,7 @@ The metadata file (`AssetFile`) carries:
   extension: string,     // derived from the file, readonly
   mimeType: string,      // derived from the file, readonly
   size: number,          // bytes, readonly
-  coreVersion, created, updated,
+  created, updated,
 }
 ```
 

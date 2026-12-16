@@ -26,10 +26,16 @@ export type ContractName = z.infer<typeof contractNameSchema>;
 
 /**
  * What a theme states it needs, as Collections and Components in Core's own
- * schemas. This is the `elek.contract.json` of a theme's repository, and the
- * copy a Project keeps per version in use.
+ * schemas. This is the `elek.contract.json` of a theme's repository, which
+ * `contracts.export()` writes and carries the Core version that wrote it.
+ *
+ * A Core reads one of its own major and minor, or of an older one. The copy
+ * a Project keeps carries no version of its own, see
+ * `contractVersionFileSchema`.
  */
 export const contractSchema = z.object({
+  /** The exact version of the Core that exported this Contract */
+  coreVersion: versionSchema,
   name: contractNameSchema,
   version: versionSchema,
   collections: z.array(collectionFileSchema),
@@ -64,13 +70,24 @@ export type ContractFile = z.infer<typeof contractFileSchema>;
 /**
  * `contracts/<id>/<version>.json`, one copy of the Contract at one version,
  * with the commit of its origin it was read from.
+ *
+ * The copy carries no Core version, because it is a file of the Project and
+ * follows that Project's own `project.json` like every other file. Only a
+ * Core of the Project's minor writes one, after the check the Contract came
+ * in through.
  */
 export const contractVersionFileSchema = z.object({
   version: versionSchema,
   commit: z.string().trim().min(1),
-  contract: contractSchema,
+  contract: contractSchema.omit({ coreVersion: true }),
 });
 export type ContractVersionFile = z.infer<typeof contractVersionFileSchema>;
+
+/**
+ * A Contract as every check reads it, which compares its Collections and its
+ * Components alone: the copy a Project keeps, and a published Contract too.
+ */
+export type ContractCopy = ContractVersionFile['contract'];
 
 /** A Contract the Project keeps, with the versions it holds a copy of */
 export const keptContractSchema = contractFileSchema.extend({
@@ -120,8 +137,17 @@ export const themeContractSchema = z.object({
 });
 export type ThemeContract = z.infer<typeof themeContractSchema>;
 
+/**
+ * The Core version a published Contract carries, read on its own, so a
+ * Contract that names none is refused with the step that adds it rather
+ * than with a schema's own words.
+ */
+export const contractCoreVersionSchema = z.looseObject(
+  contractSchema.pick({ coreVersion: true }).shape
+);
+
 export const migrateContractSchema = z.looseObject(
-  contractFileSchema.pick({ id: true, coreVersion: true }).shape
+  contractFileSchema.pick({ id: true }).shape
 );
 export type MigrateContractProps = z.infer<typeof migrateContractSchema>;
 

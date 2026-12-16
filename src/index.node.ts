@@ -279,7 +279,6 @@ export default class ElekIoCore {
       this.gitCredentialRelay
     );
     this.referenceService = new ReferenceService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -288,7 +287,6 @@ export default class ElekIoCore {
       this.cacheService
     );
     this.collectionService = new CollectionService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -298,7 +296,6 @@ export default class ElekIoCore {
       this.referenceService
     );
     this.componentService = new ComponentService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -307,7 +304,6 @@ export default class ElekIoCore {
       this.gitService
     );
     this.entryService = new EntryService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -319,7 +315,6 @@ export default class ElekIoCore {
       this.referenceService
     );
     this.assetService = new AssetService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -354,7 +349,6 @@ export default class ElekIoCore {
       this.projectService
     );
     this.destinationService = new DestinationService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,
@@ -366,7 +360,6 @@ export default class ElekIoCore {
       this.componentService
     );
     this.releaseService = new ReleaseService(
-      this.coreVersion,
       this.options,
       this.pathTo,
       this.logService,

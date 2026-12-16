@@ -71,7 +71,6 @@ export const createComponentSchema = componentFileSchema
   .omit({
     id: true,
     objectType: true,
-    coreVersion: true,
     created: true,
     updated: true,
   })
@@ -138,7 +137,7 @@ export const countComponentsSchema = z.strictObject({
 export type CountComponentsProps = z.infer<typeof countComponentsSchema>;
 
 export const migrateComponentSchema = z.looseObject(
-  componentFileSchema.pick({ id: true, coreVersion: true }).shape
+  componentFileSchema.pick({ id: true }).shape
 );
 export type MigrateComponentProps = z.infer<typeof migrateComponentSchema>;
 

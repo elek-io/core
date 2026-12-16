@@ -39,6 +39,7 @@ import {
   type FieldDefinition,
   type ProjectLanguages,
   type Uuid,
+  type Version,
   type Value,
   projectScopeSchema,
 } from '../schema/index.js';
@@ -85,7 +86,6 @@ export class CollectionService
   extends AbstractSlugIndexedEntityService<CollectionFile>
   implements CrudServiceWithListCount<Collection>
 {
-  private coreVersion: string;
   private referenceService: ReferenceService;
 
   protected entityFileSchema = collectionFileSchema;
@@ -102,7 +102,6 @@ export class CollectionService
   }
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -121,7 +120,6 @@ export class CollectionService
       gitService
     );
 
-    this.coreVersion = coreVersion;
     this.referenceService = referenceService;
   }
 
@@ -141,6 +139,7 @@ export class CollectionService
       resolveCollectionIdSchema,
       props
     );
+    await this.assertProjectOpens('resolveCollectionId', parsed.projectId);
     return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
@@ -167,6 +166,7 @@ export class CollectionService
       createCollectionSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -187,7 +187,6 @@ export class CollectionService
           ...validatedCollectionProps,
           objectType: 'collection',
           id,
-          coreVersion: this.coreVersion,
           isSingleEntry: validatedProps.isSingleEntry ?? false,
           slug: {
             singular: slug(validatedProps.slug.singular),
@@ -223,6 +222,7 @@ export class CollectionService
       readCollectionSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         if (!validatedProps.commitHash) {
           const collectionFile = await this.jsonFileService.read(
             this.pathTo.collectionFile(
@@ -242,7 +242,13 @@ export class CollectionService
             ),
             validatedProps.commitHash
           );
-          const collectionFile = this.migrate(JSON.parse(content));
+          const collectionFile = this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          );
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the caller's narrowing claim, see contributing/linting.md
           return this.toCollection(collectionFile) as T;
         }
@@ -290,6 +296,7 @@ export class CollectionService
       collectionHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -326,6 +333,7 @@ export class CollectionService
       updateCollectionSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -700,6 +708,7 @@ export class CollectionService
       props,
       async (validatedProps) => {
         await this.assertNotProvisioned('delete', validatedProps.projectId);
+        await this.assertProjectOpens('delete', validatedProps.projectId);
         await this.assertOnDraft('delete', validatedProps.projectId);
 
         const referencingEntries =
@@ -754,6 +763,7 @@ export class CollectionService
       listCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('list', validatedProps.projectId);
         const offset = validatedProps.offset || 0;
         const limit = validatedProps.limit ?? 15;
 
@@ -795,6 +805,7 @@ export class CollectionService
       countCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('count', validatedProps.projectId);
         const refs = await this.listReferences(
           objectTypeSchema.enum.collection,
           validatedProps.projectId
@@ -817,15 +828,19 @@ export class CollectionService
   }
 
   /**
-   * Migrates a potentially outdated Collection file to the current schema.
+   * Migrates a potentially outdated Collection file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedCollectionFile: unknown) {
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedCollectionFile: unknown
+  ) {
     return migrateCollectionFile(
-      this.coreVersion,
+      fromVersion,
       potentiallyOutdatedCollectionFile
     );
   }

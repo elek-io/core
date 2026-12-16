@@ -4,6 +4,7 @@ import { afterAll, assert, describe, expect, it } from 'vitest';
 import core, { projectFileSchema, type Project } from '../test/setup.js';
 import {
   createAsset,
+  createBareRemoteOf,
   createCollection,
   createEntry,
   createLocalRemoteRepository,
@@ -12,6 +13,27 @@ import {
   expectTimestampBetween,
   projectUpdateProps,
 } from '../test/util.js';
+
+/**
+ * Writes `project.json` under the given Core version and commits, which is
+ * what another Core left behind. Reads and writes the file itself, because
+ * Core opens no Project of another major and minor. Answers the version the
+ * file carried before.
+ */
+async function wroteCoreVersion(
+  projectId: string,
+  coreVersion: string
+): Promise<string> {
+  const filePath = core.util.pathTo.projectFile(projectId);
+  const file = projectFileSchema.parse(await Fs.readJson(filePath));
+  await Fs.writeJson(filePath, { ...file, coreVersion });
+  await core.git.add(core.util.pathTo.project(projectId), [filePath]);
+  await core.git.commit(core.util.pathTo.project(projectId), {
+    method: 'update',
+    reference: { objectType: 'project', id: projectId },
+  });
+  return file.coreVersion;
+}
 
 describe('ProjectService', function () {
   let project: Project & { destroy: () => Promise<void> };
@@ -173,23 +195,13 @@ describe('ProjectService', function () {
   it('should throw when trying to upgrade a Project with a lower version of Core than the Project was created with', async function ({
     task,
   }) {
-    const readProject = await core.projects.read({ id: project.id });
-    readProject.coreVersion = '999.0.0';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    const installed = await wroteCoreVersion(project.id, '999.0.0');
 
     await expect(
       core.projects.upgrade({ id: project.id })
     ).rejects.toMatchObject({ type: 'UpgradeFailed' });
+
+    await wroteCoreVersion(project.id, installed);
     await ensureCleanGitStatus(task, project.id);
   });
 
@@ -222,66 +234,32 @@ describe('ProjectService', function () {
   });
 
   it('should list outdated Projects but not ones newer than Core', async function () {
-    // The previous test committed coreVersion 999.0.0. That Project is
-    // skewed, not outdated, so it must not be offered for an upgrade
     const before = await core.projects.listOutdated();
     expect(before.list).toEqual([]);
     expect(before.unreadable).toEqual([]);
 
-    const readProject = await core.projects.read({ id: project.id });
-    const newerCoreVersion = readProject.coreVersion;
-    readProject.coreVersion = '0.0.1';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    const installed = await wroteCoreVersion(project.id, '0.0.1');
 
     const outdatedProjects = await core.projects.listOutdated();
     expect(outdatedProjects.list.length).toEqual(1);
     expect(outdatedProjects.total).toEqual(1);
-    // The returned file is migrated in memory, never on disk
-    expect(outdatedProjects.list[0]?.coreVersion).toEqual(core.coreVersion);
+    // The file comes back as it is on disk, because a migration raises no
+    // version of its own any more
+    expect(outdatedProjects.list[0]?.coreVersion).toEqual('0.0.1');
 
-    // Restore the state the previous test left behind
-    readProject.coreVersion = newerCoreVersion;
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    await wroteCoreVersion(project.id, installed);
   });
 
   it('should be able to upgrade a Project with a higher version of Core than the Project was created with', async function ({
     task,
   }) {
-    const readProject = await core.projects.read({ id: project.id });
-    readProject.coreVersion = '0.0.0';
-    await Fs.writeFile(
-      core.util.pathTo.projectFile(project.id),
-      JSON.stringify(projectFileSchema.parse(readProject))
-    );
-    await core.git.add(core.util.pathTo.project(project.id), [
-      core.util.pathTo.projectFile(project.id),
-    ]);
-    await core.git.commit(core.util.pathTo.project(project.id), {
-      method: 'update',
-      reference: { objectType: 'project', id: project.id },
-    });
+    await wroteCoreVersion(project.id, '0.0.1');
 
     await core.projects.upgrade({ id: project.id });
+
+    expect((await core.projects.read({ id: project.id })).coreVersion).toEqual(
+      core.coreVersion
+    );
     await ensureCleanGitStatus(task, project.id);
   });
 
@@ -339,6 +317,104 @@ describe('ProjectService', function () {
       await unknown.destroy();
       await newer.destroy();
     }
+  });
+
+  it('names every Project it cannot open or read with its name and its remote', async function () {
+    const newer = await createProject('saved by a newer elek.io');
+    const older = await createProject('saved by an older elek.io');
+    const refused = await createProject('a file the schema refuses');
+    const broken = await createProject('no valid JSON');
+    const missing = await createProject('no project.json');
+    const remote = await createBareRemoteOf(newer.id);
+    await core.projects.setRemoteOriginUrl({ id: newer.id, url: remote });
+    try {
+      await wroteCoreVersion(newer.id, '999.0.0');
+      await wroteCoreVersion(older.id, '0.0.1');
+      await Fs.writeJson(core.util.pathTo.projectFile(refused.id), {
+        ...(await Fs.readJson(core.util.pathTo.projectFile(refused.id))),
+        settings: 42,
+      });
+      await Fs.writeFile(
+        core.util.pathTo.projectFile(broken.id),
+        '{ "name": "no valid JSON"'
+      );
+      await Fs.remove(core.util.pathTo.projectFile(missing.id));
+
+      const { list, unreadable, total } = await core.projects.list({
+        limit: 0,
+      });
+      const of = (id: string) => unreadable.find((item) => item.id === id);
+
+      expect(list.map(({ id }) => id)).not.toContain(newer.id);
+      expect(total).toBeGreaterThanOrEqual(5);
+      // A newer Core wrote it, so this one says which Project it is and
+      // where its Git repository is, and nothing more about it
+      expect(of(newer.id)).toEqual({
+        id: newer.id,
+        type: 'VersionSkew',
+        reason: 'newer_core_version',
+        message: expect.stringContaining('999.0.0') as string,
+        name: 'saved by a newer elek.io',
+        remoteOriginUrl: remote,
+      });
+      expect(of(older.id)).toMatchObject({
+        type: 'VersionSkew',
+        reason: 'older_core_version',
+        name: 'saved by an older elek.io',
+        // A Project this computer alone holds names no remote
+        remoteOriginUrl: null,
+      });
+      // The type each read raises, and the name wherever the file still
+      // holds a text as one
+      expect(of(refused.id)).toMatchObject({
+        type: 'Internal',
+        name: 'a file the schema refuses',
+      });
+      expect(of(broken.id)).toMatchObject({ type: 'Internal', name: null });
+      expect(of(missing.id)).toMatchObject({ type: 'NotFound', name: null });
+    } finally {
+      await Fs.remove(remote);
+      for (const each of [newer, older, refused, broken, missing]) {
+        await Fs.remove(core.util.pathTo.project(each.id));
+      }
+    }
+  });
+
+  it('names a Project whose git cannot answer at all', async function () {
+    const broken = await createProject('no repository at all');
+    await Fs.remove(Path.join(core.util.pathTo.project(broken.id), '.git'));
+
+    try {
+      const { unreadable } = await core.projects.list({ limit: 0 });
+      const item = unreadable.find((candidate) => candidate.id === broken.id);
+
+      // A folder holding no repository answers no remote, and the Project is
+      // still named by the name its file carries
+      expect(item).toMatchObject({
+        name: 'no repository at all',
+        remoteOriginUrl: null,
+      });
+    } finally {
+      await Fs.remove(core.util.pathTo.project(broken.id));
+    }
+  });
+
+  it('deletes a Project a newer Core wrote, checking the remote first', async function () {
+    const newer = await createProject('deleted though it does not open');
+    const remote = await createBareRemoteOf(newer.id);
+    await core.projects.setRemoteOriginUrl({ id: newer.id, url: remote });
+    await wroteCoreVersion(newer.id, '999.0.0');
+
+    // The commit above is one the remote lacks, which the delete refuses
+    // before it looks at the Project's own version
+    await expect(core.projects.delete({ id: newer.id })).rejects.toMatchObject({
+      type: 'Conflict',
+    });
+
+    await core.projects.delete({ id: newer.id, force: true });
+
+    expect(await Fs.pathExists(core.util.pathTo.project(newer.id))).toBe(false);
+    await Fs.remove(remote);
   });
 
   it('should be able to list the branches of a Project', async function () {
