@@ -72,7 +72,7 @@ export class JsonFileService extends AbstractService {
         meta: { 'file.path': path },
       });
       const json = this.cache.get(path);
-      return schema.parse(json);
+      return this.parsed(json, schema, path);
     }
 
     this.logService.debug({
@@ -82,7 +82,7 @@ export class JsonFileService extends AbstractService {
     });
     const data = await this.readFile(path);
     const json = this.deserialize(data, path);
-    const value: z.output<T> = schema.parse(json);
+    const value: z.output<T> = this.parsed(json, schema, path);
     if (this.cacheService.isEnabled) {
       this.cache.set(path, value);
     }
@@ -222,5 +222,31 @@ export class JsonFileService extends AbstractService {
         error
       );
     }
+  }
+
+  /**
+   * Validates a file's content against its schema, naming the file in front
+   * of what Zod answered.
+   *
+   * Zod says which key does not match and nothing about where that key is,
+   * and every entity read passes through here, so a file whose shape this
+   * Core no longer reads says which file it is. Its issues stay on the cause
+   * as well, for whoever reads them as data.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private parsed<T extends z.ZodTypeAny>(
+    json: unknown,
+    schema: T,
+    path: string
+  ): z.output<T> {
+    const result = schema.safeParse(json);
+    if (result.success === false) {
+      throw CoreError.internal(
+        `File "${path}" does not match its schema: ${result.error.message}`,
+        result.error
+      );
+    }
+    return result.data;
   }
 }

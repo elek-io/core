@@ -249,17 +249,22 @@ describe('A Collection that holds one Entry', function () {
     ).toEqual([{ id: single.id, holdsOneEntry: true }]);
   });
 
-  it('refuses a collection.json carrying the old key, naming the key and the Collection', async function () {
+  it('refuses a collection.json carrying the old key, naming the file and the key', async function () {
     const project = await createProject();
     onTestFinished(project.destroy);
     const older = await writeCollectionWithTheOldKey(project.id);
 
-    // The old key names where it is, the key the file misses, and the
-    // Collection it is in, rather than reading as a Collection holding a list
+    // The refusal names the file it read and the key that file misses, rather
+    // than reading the Collection as one holding a list
     await expectCoreError(
       core.collections.read({ projectId: project.id, id: older.id }),
       'Internal',
       'holdsOneEntry'
+    );
+    await expectCoreError(
+      core.collections.read({ projectId: project.id, id: older.id }),
+      'Internal',
+      older.filePath
     );
     const page = await core.collections.list({
       projectId: project.id,
@@ -293,6 +298,13 @@ describe('A Collection that holds one Entry', function () {
       core.contracts.readFromTheme({ url: theme.url }),
       'BadRequest',
       'holdsOneEntry'
+    );
+    // The file it read and the tag it read it at, so the person knows which
+    // theme and which of its versions to export again
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      `The ${CONTRACT_FILE_NAME} of the theme at "v1.0.0"`
     );
     // So adding the website the theme states stops there too
     await expectCoreError(
@@ -338,6 +350,17 @@ describe('A Collection that holds one Entry', function () {
       }),
       'Internal',
       'holdsOneEntry'
+    );
+    // The copy's own file, which carries the Contract id and the version in
+    // its path, so the person knows which copy to delete
+    await expectCoreError(
+      core.contracts.readVersion({
+        projectId: project.id,
+        id,
+        version: contract.version,
+      }),
+      'Internal',
+      core.util.pathTo.contractVersionFile(project.id, id, contract.version)
     );
   });
 });
