@@ -18,9 +18,15 @@ describe('refuseUnreadable', function () {
   /** An object a read could not take, as a failed read answers it */
   function unreadable(
     id: string,
-    type: UnreadableObject['type']
+    type: UnreadableObject['type'],
+    reason?: UnreadableObject['reason']
   ): UnreadableObject {
-    return { id, type, message: `Reading "${id}" failed` };
+    return {
+      id,
+      type,
+      ...(reason === undefined ? {} : { reason }),
+      message: `Reading "${id}" failed`,
+    };
   }
 
   /** The refusal itself, so a test reads the message a caller shows */
@@ -57,6 +63,27 @@ describe('refuseUnreadable', function () {
 
     expect(refusal.message).toEqual(
       `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (VersionSkew). Each is on the cause with why. A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names, then try again.`
+    );
+  });
+
+  it('should ask for the upgrade of a Project an older Core wrote', function () {
+    const refusal = refusalOf([
+      unreadable(ids.collection, 'VersionSkew', 'older_core_version'),
+    ]);
+
+    expect(refusal.message).toEqual(
+      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew). Each is on the cause with why. An older Core wrote each VersionSkew naming "older_core_version", so upgrade that Project, then try again.`
+    );
+  });
+
+  it('should ask for each remedy while both directions of the skew are there', function () {
+    const refusal = refusalOf([
+      unreadable(ids.collection, 'VersionSkew', 'newer_core_version'),
+      unreadable(ids.entry, 'VersionSkew', 'older_core_version'),
+    ]);
+
+    expect(refusal.message).toContain(
+      'update the "@elek-io/core" dependency to at least the version its cause names. An older Core wrote each VersionSkew naming "older_core_version", so upgrade that Project, then try again.'
     );
   });
 

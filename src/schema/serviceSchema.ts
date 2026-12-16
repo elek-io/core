@@ -106,15 +106,34 @@ export type UnreadableProjectObject = z.infer<
 >;
 
 /**
- * One page of a list, with what it could not read beside it. `unreadable`
- * is empty when every object read.
+ * A Project a list could not open or read, with the name and the Git
+ * repository Core reads for it anyway, so an app draws a card naming it and
+ * can delete the Project.
+ *
+ * `name` is null while `project.json` is missing, holds no valid JSON or no
+ * text as its name. `remoteOriginUrl` is null for a folder whose git names
+ * no remote or cannot answer.
  */
-export interface PaginatedList<T> {
+export const unreadableProjectSchema = unreadableObjectSchema.extend({
+  name: z.string().nullable(),
+  remoteOriginUrl: z.string().nullable(),
+});
+export type UnreadableProject = z.infer<typeof unreadableProjectSchema>;
+
+/**
+ * One page of a list, with what it could not read beside it. `unreadable`
+ * is empty when every object read, and holds more about a Project than
+ * about an object inside one.
+ */
+export interface PaginatedList<
+  T,
+  U extends UnreadableObject = UnreadableObject,
+> {
   total: number;
   limit: number;
   offset: number;
   list: T[];
-  unreadable: UnreadableObject[];
+  unreadable: U[];
 }
 
 /**

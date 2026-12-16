@@ -1,8 +1,8 @@
 import { createRouter } from '../../../lib/util.js';
 import { createRoute, z } from '@hono/zod-openapi';
 import {
-  paginatedListOf,
   projectSchema,
+  projectsListSchema,
   uuidSchema,
 } from '../../../../schema/index.js';
 
@@ -33,7 +33,7 @@ const router = createRouter()
         [200]: {
           content: {
             'application/json': {
-              schema: paginatedListOf(projectSchema),
+              schema: projectsListSchema,
             },
           },
           description: 'A list of Projects you have access to',

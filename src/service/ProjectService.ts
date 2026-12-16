@@ -13,6 +13,7 @@ import type {
   FileReference,
   ObjectType,
   UnreadableObject,
+  UnreadableProject,
   UnreadableProjectObject,
   Uuid,
   Version,
@@ -39,6 +40,7 @@ import {
   objectTypeSchema,
   migrateProjectSchema,
   projectBranchSchema,
+  projectNameSchema,
   projectFileSchema,
   projectFolderSchema,
   projectHistorySchema,
@@ -2083,12 +2085,14 @@ export class ProjectService
    *
    * `limit` defaults to 15 and `limit: 0` returns everything from `offset`.
    * `total` counts every Project folder while `list` holds only those that
-   * could be read. A Project whose `project.json` is missing or fails
-   * validation goes into `unreadable` with its error, so a page can be short.
+   * could be read. A Project this Core does not open, one whose
+   * `project.json` is missing and one that fails validation go into
+   * `unreadable` with the error, the name and the Git repository Core can
+   * read for it, so a page can be short.
    */
   public async list(
     props?: ListProjectsProps
-  ): Promise<PaginatedList<Project>> {
+  ): Promise<PaginatedList<Project, UnreadableProject>> {
     if (props) {
       const parsed = listProjectsSchema.safeParse(props);
       if (!parsed.success) {
@@ -2118,8 +2122,51 @@ export class ProjectService
       limit,
       offset,
       list,
-      unreadable,
+      unreadable: await Promise.all(
+        unreadable.map((item) => this.namedUnreadable(item))
+      ),
     };
+  }
+
+  /**
+   * The name and the Git repository of a Project this Core could not open or
+   * read, so an app says which Project it is and can delete it.
+   *
+   * Both are read the way `toProject` reads them and neither needs the
+   * Project's schema or its Core version. The name is a text somebody typed,
+   * so it is read as text and never reaches a log record.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private async namedUnreadable(
+    item: UnreadableObject
+  ): Promise<UnreadableProject> {
+    const name = await this.jsonFileService
+      .unsafeRead(this.pathTo.projectFile(item.id))
+      .then((json) => projectNameSchema.safeParse(json))
+      .catch(() => null);
+    const remoteOriginUrl = await this.remoteOriginUrlOf(item.id);
+    return {
+      ...item,
+      name: name?.success === true ? name.data.name : null,
+      remoteOriginUrl,
+    };
+  }
+
+  /**
+   * The remote `origin` of a Project folder, or null where git names none or
+   * cannot answer at all, such as a folder holding no repository
+   */
+  private async remoteOriginUrlOf(projectId: string): Promise<string | null> {
+    const projectPath = this.pathTo.project(projectId);
+    try {
+      const hasOrigin = await this.gitService.remotes.hasOrigin(projectPath);
+      return hasOrigin
+        ? await this.gitService.remotes.getOriginUrl(projectPath)
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

@@ -28,22 +28,32 @@ export function refuseUnreadable(
 }
 
 /**
- * What the refusal ends with, for the error types the list holds. Removing a
- * file a newer Core wrote would delete content nobody can see, so a
- * `VersionSkew` names the dependency update instead, and a list holding both
- * names each remedy for the items it fits.
+ * What the refusal ends with, for the error types and reasons the list
+ * holds. Nothing in a file another Core wrote is broken, so a `VersionSkew`
+ * names the dependency update or the upgrade instead of a repair, and a list
+ * holding several kinds names each remedy for the items it fits.
  */
 function remedyFor(unreadable: readonly UnreadableObject[]): string {
-  const skewed = unreadable.filter(({ type }) => type === 'VersionSkew').length;
-  if (skewed === 0) {
+  const skewed = unreadable.filter(({ type }) => type === 'VersionSkew');
+  const older = skewed.filter(({ reason }) => {
+    return reason === 'older_core_version';
+  }).length;
+  const newer = skewed.length - older;
+  const remedies = [
+    newer === 0
+      ? null
+      : 'A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names',
+    older === 0
+      ? null
+      : 'An older Core wrote each VersionSkew naming "older_core_version", so upgrade that Project',
+  ].filter((remedy) => remedy !== null);
+  if (remedies.length === 0) {
     return 'Repair or remove each, then try again.';
   }
-  const update =
-    'A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names';
-  if (skewed === unreadable.length) {
-    return `${update}, then try again.`;
+  if (skewed.length === unreadable.length) {
+    return `${remedies.join('. ')}, then try again.`;
   }
-  return `${update}. Repair or remove each other one, then try again.`;
+  return `${remedies.join('. ')}. Repair or remove each other one, then try again.`;
 }
 
 /**
