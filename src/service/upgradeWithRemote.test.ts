@@ -1,7 +1,12 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import core, { projectFileSchema, uuid, type Project } from '../test/setup.js';
+import core, {
+  collectionFileSchema,
+  projectFileSchema,
+  uuid,
+  type Project,
+} from '../test/setup.js';
 import {
   createCollection,
   createLocalRemoteRepository,
@@ -77,7 +82,7 @@ describe('A Project two teammates share', function () {
 
   /** The Core version the working copy's `project.json` carries right now */
   async function coreVersionOf(path: string): Promise<string> {
-    const file = await Fs.readJson(Path.join(path, 'project.json'));
+    const file: unknown = await Fs.readJson(Path.join(path, 'project.json'));
     return projectFileSchema.parse(file).coreVersion;
   }
 
@@ -208,11 +213,12 @@ describe('A Project two teammates share', function () {
     // makes and a merge of two can leave
     const twinId = uuid();
     await pushedByTheOther(async (copyId, copyPath) => {
-      const file = await Fs.readJson(
+      const file: unknown = await Fs.readJson(
         core.util.pathTo.collectionFile(copyId, collection.id)
       );
+      const twin = collectionFileSchema.parse(file);
       const twinPath = core.util.pathTo.collectionFile(copyId, twinId);
-      await Fs.outputJson(twinPath, { ...file, id: twinId });
+      await Fs.outputJson(twinPath, { ...twin, id: twinId });
       await core.git.add(copyPath, [twinPath]);
       await core.git.commit(copyPath, {
         method: 'create',
