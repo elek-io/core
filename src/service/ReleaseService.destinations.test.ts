@@ -1484,7 +1484,9 @@ describe('Releasing a Project that has a website', function () {
       // whether this Core reads the Project at all
       const projectPath = core.util.pathTo.project(project.id);
       const projectFilePath = core.util.pathTo.projectFile(project.id);
-      const asWritten = await Fs.readJson(projectFilePath);
+      const asWritten = projectFileSchema.parse(
+        await Fs.readJson(projectFilePath)
+      );
       await Fs.writeJson(projectFilePath, {
         ...asWritten,
         coreVersion: '99.0.0',
