@@ -190,6 +190,16 @@ describe('A Project two teammates share', function () {
     });
     await wroteCoreVersion(path, '0.0.1');
     await core.git.push(path);
+    // Something to take in, so a refusal after the integration would show
+    const theirs = `theirs-${uuid()}.md`;
+    await pushedByTheOther(async (_copyId, copyPath) => {
+      await Fs.writeFile(Path.join(copyPath, theirs), 'Shared by the other\n');
+      await core.git.add(copyPath, [Path.join(copyPath, theirs)]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'project', id: project.id },
+      });
+    });
     const before = await core.git.revParse(path, 'HEAD');
 
     await expectCoreError(
@@ -200,6 +210,8 @@ describe('A Project two teammates share', function () {
 
     expect(await coreVersionOf(path)).toEqual('0.0.1');
     expect(await core.git.revParse(path, 'HEAD')).toEqual(before);
+    // Nothing of the remote was taken in either
+    expect(await Fs.pathExists(Path.join(path, theirs))).toBe(false);
   });
 
   it('keeps its upgrade without sharing it while a rule of the sync breaks', async function () {
