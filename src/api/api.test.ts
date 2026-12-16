@@ -250,6 +250,35 @@ describe('API', function () {
     );
   });
 
+  it('names a Project it cannot open with its name and its remote', async function () {
+    const newer = await createProject('saved by a newer elek.io');
+    const filePath = core.util.pathTo.projectFile(newer.id);
+    await Fs.writeJson(filePath, {
+      ...(await Fs.readJson(filePath)),
+      coreVersion: '999.0.0',
+    });
+
+    try {
+      const res = await client.content.v1.projects.$get({
+        query: { limit: '0' },
+      });
+
+      expect(res.status).toEqual(200);
+      const projects = await res.json();
+      const item = projects.unreadable.find(
+        (candidate) => candidate.id === newer.id
+      );
+      expect(item).toMatchObject({
+        type: 'VersionSkew',
+        reason: 'newer_core_version',
+        name: 'saved by a newer elek.io',
+        remoteOriginUrl: null,
+      });
+    } finally {
+      await Fs.remove(core.util.pathTo.project(newer.id));
+    }
+  });
+
   it('should be able to read a Project via API', async function () {
     const res = await client.content.v1.projects[':projectId'].$get({
       param: { projectId: project.id },
