@@ -1,12 +1,14 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import type { ZodType } from 'zod';
+import { z } from '@hono/zod-openapi';
 import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   componentFileSchema,
   contractFileSchema,
   destinationFileSchema,
+  entryFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
@@ -17,6 +19,7 @@ import {
   type ContractFile,
   type DestinationFile,
   type ElekIoCoreOptions,
+  type EntryFile,
   type FileReference,
   type ObjectType,
   type ProjectFile,
@@ -27,6 +30,7 @@ import {
   type Version,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
+import { migrateEntryFile } from './migrations/index.js';
 import { unreadableOf } from '../util/unreadable.js';
 import {
   files,
@@ -124,6 +128,38 @@ export abstract class AbstractEntityService extends AbstractService {
       this.pathTo.projectFile(projectId),
       projectFileSchema
     );
+  }
+
+  /**
+   * Reads an Entry file, fast-pathing a current-version file (which also
+   * populates the cache) and falling back to `migrateEntryFile(unsafeRead)`
+   * only on a Zod shape mismatch. Older Entries, such as those a pull brought
+   * in, are upgraded through the migration chain instead of throwing. Any
+   * other read error is a real failure and propagates.
+   *
+   * The migration starts from the Core version of the Project's own
+   * `project.json`, read on that fallback alone.
+   *
+   * It carries no version guard, because every scan that calls it in a loop
+   * guards its Project once at its own entry point. Nothing of a Project
+   * this Core does not open reaches it that way.
+   */
+  protected async readMigratedEntryFile(
+    projectId: Uuid,
+    entryFilePath: string
+  ): Promise<EntryFile> {
+    try {
+      return await this.jsonFileService.read(entryFilePath, entryFileSchema);
+    } catch (error) {
+      if (!(error instanceof z.ZodError)) {
+        throw error;
+      }
+      const projectFile = await this.readProjectFile(projectId);
+      return migrateEntryFile(
+        projectFile.coreVersion,
+        await this.jsonFileService.unsafeRead(entryFilePath)
+      );
+    }
   }
 
   /**

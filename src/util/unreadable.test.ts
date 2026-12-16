@@ -57,12 +57,12 @@ describe('refuseUnreadable', function () {
 
   it('should ask for the dependency update alone while every object is a version skew', function () {
     const refusal = refusalOf([
-      unreadable(ids.collection, 'VersionSkew'),
-      unreadable(ids.entry, 'VersionSkew'),
+      unreadable(ids.collection, 'VersionSkew', 'newer_core_version'),
+      unreadable(ids.entry, 'VersionSkew', 'newer_core_version'),
     ]);
 
     expect(refusal.message).toEqual(
-      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (VersionSkew). Each is on the cause with why. A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names, then try again.`
+      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (VersionSkew). Each is on the cause with why. A newer Core wrote "${ids.collection}", "${ids.entry}", so update the "@elek-io/core" dependency to at least the version each cause names, then try again.`
     );
   });
 
@@ -72,7 +72,7 @@ describe('refuseUnreadable', function () {
     ]);
 
     expect(refusal.message).toEqual(
-      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew). Each is on the cause with why. An older Core wrote each VersionSkew naming "older_core_version", so upgrade that Project, then try again.`
+      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew). Each is on the cause with why. An older Core wrote "${ids.collection}", so upgrade each of those Projects, then try again.`
     );
   });
 
@@ -82,19 +82,21 @@ describe('refuseUnreadable', function () {
       unreadable(ids.entry, 'VersionSkew', 'older_core_version'),
     ]);
 
-    expect(refusal.message).toContain(
-      'update the "@elek-io/core" dependency to at least the version its cause names. An older Core wrote each VersionSkew naming "older_core_version", so upgrade that Project, then try again.'
+    // Each remedy names the ids it fits, so a list holding both
+    // directions tells the reader which Project each step is about
+    expect(refusal.message).toEqual(
+      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (VersionSkew). Each is on the cause with why. A newer Core wrote "${ids.collection}", so update the "@elek-io/core" dependency to at least the version each cause names. An older Core wrote "${ids.entry}", so upgrade each of those Projects, then try again.`
     );
   });
 
   it('should ask for both while a version skew sits beside another error', function () {
     const refusal = refusalOf([
-      unreadable(ids.collection, 'VersionSkew'),
+      unreadable(ids.collection, 'VersionSkew', 'newer_core_version'),
       unreadable(ids.entry, 'BadRequest'),
     ]);
 
     expect(refusal.message).toEqual(
-      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (BadRequest). Each is on the cause with why. A newer Core wrote each VersionSkew, so update the "@elek-io/core" dependency to at least the version its cause names. Repair or remove each other one, then try again.`
+      `Some objects to release cannot be read: "${ids.collection}" (VersionSkew), "${ids.entry}" (BadRequest). Each is on the cause with why. A newer Core wrote "${ids.collection}", so update the "@elek-io/core" dependency to at least the version each cause names. Repair or remove each other one, then try again.`
     );
   });
 });

@@ -7,6 +7,7 @@ import core, {
   uuid,
   type Project,
 } from '../test/setup.js';
+import { CoreError } from '../util/shared.js';
 import {
   createCollection,
   createLocalRemoteRepository,
@@ -131,15 +132,59 @@ describe('A Project two teammates share', function () {
     await pushedByTheOther(async (copyId) => {
       await core.projects.upgrade({ id: copyId });
     });
+    const theirUpgrade = await core.git.revParse(remotePath ?? '', 'draft');
 
     await core.projects.upgrade({ id: project.id });
 
     // The upgrade that came in is the one the Project carries, so this copy
-    // sits exactly on the remote rather than on an upgrade of its own
+    // sits exactly on the remote rather than on an upgrade of its own, and
+    // the remote holds no commit and no tag more than it did
     expect(await coreVersionOf(path)).toEqual(core.coreVersion);
-    expect(await core.git.revParse(path, 'HEAD')).toEqual(
-      await core.git.revParse(remotePath ?? '', 'draft')
+    expect(await core.git.revParse(path, 'HEAD')).toEqual(theirUpgrade);
+    expect(await core.git.revParse(remotePath ?? '', 'draft')).toEqual(
+      theirUpgrade
     );
+    expect((await core.git.tags.list({ path })).list).toEqual([]);
+  });
+
+  it('changes nothing while a file the other teammate shared does not read', async function () {
+    const project = await clonedProject();
+    const path = core.util.pathTo.project(project.id);
+    const collection = await createCollection(project.id);
+    await core.projects.synchronize({ id: project.id });
+    await wroteCoreVersion(path, '0.0.1');
+    await core.git.push(path);
+    const collectionFilePath = core.util.pathTo.collectionFile(
+      project.id,
+      collection.id
+    );
+    // The other teammate breaks that file and shares it, by hand because no
+    // Core writes into a Project it does not open
+    await pushedByTheOther(async (copyId, copyPath) => {
+      const filePath = core.util.pathTo.collectionFile(copyId, collection.id);
+      await Fs.writeJson(filePath, { broken: true });
+      await core.git.add(copyPath, [filePath]);
+      await core.git.commit(copyPath, {
+        method: 'update',
+        reference: { objectType: 'collection', id: collection.id },
+      });
+    });
+    const before = await core.git.revParse(path, 'HEAD');
+
+    await expectCoreError(
+      core.projects.upgrade({ id: project.id }),
+      'Conflict',
+      `the collection "${collection.id}"`
+    );
+
+    // What the refusal says: nothing was changed, so `draft` sits where the
+    // upgrade found it and the file it names is this copy's own
+    expect(await core.git.revParse(path, 'HEAD')).toEqual(before);
+    expect(await coreVersionOf(path)).toEqual('0.0.1');
+    expect(
+      collectionFileSchema.parse(await Fs.readJson(collectionFilePath)).id
+    ).toEqual(collection.id);
+    expect((await core.git.status(path)).isClean).toBe(true);
   });
 
   it('changes nothing while the remote holds a newer version', async function () {
@@ -283,10 +328,23 @@ describe('A Project two teammates share', function () {
       });
     });
 
-    await expectCoreError(
-      core.projects.upgrade({ id: project.id }),
-      'Conflict',
-      'under one slug'
+    const refusal = await core.projects.upgrade({ id: project.id }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    // The refusal names the call the editor made, says the upgrade is in
+    // place and asks for a synchronize, not for another upgrade
+    expect(refusal).toBeInstanceOf(CoreError);
+    const message = refusal instanceof CoreError ? refusal.message : '';
+    expect(refusal instanceof CoreError && refusal.type).toEqual('Conflict');
+    expect(message).toContain(
+      `The upgrade of Project "${project.id}" is in place and sharing it would leave the collections`
+    );
+    expect(message).toContain(collection.id);
+    expect(message).toContain(twinId);
+    expect(message).toContain(
+      'under one slug. Rename all but one of each, then synchronize.'
     );
 
     // The Project opens in this version, so the editor fixes what the

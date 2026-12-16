@@ -1,3 +1,4 @@
+import Fs from 'fs-extra';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CoreError, uuid, type CoreErrorReason } from '../test/setup.js';
 import core from '../test/setup.js';
@@ -268,5 +269,41 @@ describe('an entity that is not there is NotFound', function () {
     expect(error).toBeInstanceOf(CoreError);
     expect((error as CoreError).type).toEqual('NotFound');
     expect((error as CoreError).statusCode).toEqual(404);
+  });
+});
+
+describe('a project.json the version guard cannot read at all', function () {
+  let blockedId = '';
+  let blocked: () => Promise<void>;
+
+  beforeAll(async function () {
+    const project = await createProject();
+    blockedId = project.id;
+    blocked = project.destroy;
+    // A path that is a folder rather than a file, so the read of it fails
+    // with neither a missing file nor JSON that does not parse
+    const filePath = core.util.pathTo.projectFile(blockedId);
+    await Fs.remove(filePath);
+    await Fs.ensureDir(filePath);
+  });
+
+  afterAll(async function () {
+    await Fs.remove(core.util.pathTo.projectFile(blockedId));
+    await blocked();
+  });
+
+  it('fails with a CoreError for a call that parses its props in two stages', async function () {
+    // The guard of this call runs before the boundary that turns whatever a
+    // body throws into a CoreError, so it carries the read's own error
+    const error = await rejection(() =>
+      core.collections.resolveCollectionId({
+        projectId: blockedId,
+        idOrSlug: 'a',
+      })
+    );
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).type).toEqual('Internal');
+    expect((error as CoreError).statusCode).toEqual(500);
   });
 });

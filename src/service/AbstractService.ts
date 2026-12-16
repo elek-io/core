@@ -228,6 +228,7 @@ export abstract class AbstractService {
    * A file that is not there, does not hold JSON or names no readable
    * version refuses with the error of that read, because the guard runs
    * outside `validated()` for a call that parses its props in two stages.
+   * Every refusal is a logged `CoreError`, so such a call answers one too.
    */
   private async readProjectCoreVersion(
     context: string,
@@ -244,7 +245,10 @@ export abstract class AbstractService {
           CoreError.notFound(`File "${path}" does not exist`)
         );
       }
-      throw error;
+      // Every other read failure, such as a path that is no file at all,
+      // carries the error of that read as its cause, because the guard runs
+      // outside the boundary that would normalize it
+      throw this.logged(context, CoreError.fromUnknown(error));
     }
     let json: unknown;
     try {

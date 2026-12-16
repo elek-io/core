@@ -1,7 +1,7 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import Semver from 'semver';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import ElekIoCore from '../index.node.js';
 import core, { projectFileSchema, uuid, type Project } from '../test/setup.js';
 import { readFile } from '../test/documentation.js';
@@ -9,6 +9,7 @@ import {
   createProject,
   expectCoreError,
   titleFieldDefinition,
+  titleFieldSlug,
 } from '../test/util.js';
 
 /**
@@ -654,6 +655,111 @@ describe('A Project of another Core version', function () {
     });
   });
 
+  describe('the way back to draft', function () {
+    /**
+     * Both branches under an older Core version with the tree on `main`,
+     * which is where an upgrade, a Release or a switch made before the
+     * update leaves a Project. Set through git, because no call of this Core
+     * writes into a Project it does not open.
+     */
+    async function treeOnMain(coreVersion: string): Promise<void> {
+      await wroteCoreVersion(installed);
+      await core.git.branches.switch(projectPath, 'main');
+      await wroteCoreVersion(coreVersion);
+    }
+
+    afterAll(async function () {
+      await core.git.branches.switch(projectPath, 'draft');
+    });
+
+    it('switches back while an older Core wrote the Project', async function () {
+      await treeOnMain(previousMinor);
+
+      await core.projects.branches.switch({
+        id: project.id,
+        branch: 'draft',
+      });
+
+      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+    });
+
+    it('switches back while a newer Core wrote the Project', async function () {
+      await treeOnMain(nextMinor);
+
+      await core.projects.branches.switch({
+        id: project.id,
+        branch: 'draft',
+      });
+
+      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+    });
+
+    it('refuses the switch to every other branch all the same', async function () {
+      await wroteCoreVersion(previousMinor);
+
+      await expectCoreError(
+        core.projects.branches.switch({ id: project.id, branch: 'main' }),
+        'VersionSkew',
+        `was written by @elek-io/core "${previousMinor}"`,
+        'older_core_version'
+      );
+      expect(await core.git.branches.current(projectPath)).toEqual('draft');
+    });
+  });
+
+  describe('the guard in a scan of every Entry', function () {
+    let scanned: Project & { destroy: () => Promise<void> };
+
+    beforeAll(async function () {
+      scanned = await createProject('Scanned');
+      const titleId = uuid();
+      const collection = await core.collections.create({
+        projectId: scanned.id,
+        icon: 'home',
+        name: {
+          singular: { en: 'Page', de: 'Page' },
+          plural: { en: 'Pages', de: 'Pages' },
+        },
+        slug: { singular: 'page', plural: 'pages' },
+        description: { en: 'A Collection', de: 'A Collection' },
+        entryTitleFieldDefinitionId: titleId,
+        fieldDefinitions: [titleFieldDefinition(titleId)],
+      });
+      for (const content of ['One', 'Two', 'Three']) {
+        await core.entries.create({
+          projectId: scanned.id,
+          collectionId: collection.id,
+          values: {
+            [titleFieldSlug]: {
+              objectType: 'value',
+              valueType: 'string',
+              content: { en: content, de: content },
+            },
+          },
+        });
+      }
+    });
+
+    afterAll(async function () {
+      await scanned.destroy();
+    });
+
+    it('reads project.json once rather than once per Entry', async function () {
+      const scannedFilePath = core.util.pathTo.projectFile(scanned.id);
+      const spy = vi.spyOn(Fs, 'readFile');
+
+      await core.references.findDanglingReferences(scanned.id);
+
+      const reads = spy.mock.calls.filter(([path]) => {
+        return path === scannedFilePath;
+      }).length;
+      spy.mockRestore();
+      // The one read of the guard at the public entry point, rather than
+      // one per Entry of the scan
+      expect(reads).toEqual(1);
+    });
+  });
+
   describe('the methods a row has to exist for', function () {
     /** Every public method a service file declares, by its source */
     function publicMethodsOf(file: string): string[] {
@@ -664,8 +770,11 @@ describe('A Project of another Core version', function () {
         .map(([, name]) => name ?? '')
         // The constructor is no method a call reaches
         .filter((name) => name !== 'constructor');
+      // `\s*` after the bracket, because prettier moves the props of a
+      // method with a long signature onto the next line, which is what
+      // `branches.list` itself looks like
       const inNamespace = [
-        ...source.matchAll(/^ {4}([a-zA-Z]+): \(props/gm),
+        ...source.matchAll(/^ {4}([a-zA-Z]+): \(\s*props/gm),
       ].map(([, name]) => name ?? '');
       return [...declared, ...inNamespace];
     }

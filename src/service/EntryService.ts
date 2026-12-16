@@ -620,7 +620,9 @@ export class EntryService
         collectionId,
         otherId
       );
-      const otherEntry = await this.referenceService.readEntryFileMigrating(
+      // Read without the guard, which `create` and `update` ran once for
+      // this Project before they reached the scan
+      const otherEntry = await this.readMigratedEntryFile(
         projectId,
         otherEntryPath
       );

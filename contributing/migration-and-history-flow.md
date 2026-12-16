@@ -100,6 +100,13 @@ With a remote: list its refs, fetch, and read its own project.json
   |    what came in is migrated from the version the remote's project.json
   |    carries
   |
+  +--> One of them does not read? --> Conflict naming each, with draft reset
+  |    to the commit the upgrade found it on, so nothing changed
+  |
+  +--> The integrated project.json holds the installed major and minor? -->
+  |    The teammate's upgrade that came in is the upgrade, so nothing of its
+  |    own is written and it goes on with the check below
+  |
   v
 Create upgrade branch: upgrade/core-{from}-to-{to}
   |
@@ -132,7 +139,7 @@ If any step inside the `try` block fails:
 2. Force-delete the upgrade branch
 3. Re-throw the error
 
-The `draft` branch remains unchanged since all upgrade work happened on the temporary upgrade branch. A refusal before that branch exists writes nothing at all, and one after the squash merge keeps the upgrade, which is what makes a broken rule of the sync something the editor fixes in the Project rather than something that undoes the upgrade.
+Every write of the upgrade happens on the temporary upgrade branch, so that rollback leaves `draft` on its own last commit. With a remote, a failure after the rebase resets `draft` to the commit the upgrade found it on, so what the remote brought in is undone with it. That is what lets a refusal say that nothing was changed. A refusal before the rebase writes nothing at all, and one after the squash merge keeps the upgrade, which is what makes a broken rule of the sync something the editor fixes in the Project rather than something that undoes the upgrade.
 
 ## Reading from Git history
 

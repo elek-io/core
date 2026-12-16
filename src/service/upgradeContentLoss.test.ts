@@ -67,6 +67,17 @@ function textField(id: string, slug: string): FieldDefinition {
 }
 
 /**
+ * The path git names a file of the Project by, which it spells with a
+ * forward slash on every platform, including the Windows that `Path.sep`
+ * writes a backslash on.
+ */
+function inProject(projectId: string, filePath: string): string {
+  return Path.relative(core.util.pathTo.project(projectId), filePath)
+    .split(Path.sep)
+    .join('/');
+}
+
+/**
  * Writes `project.json` under the given Core version and commits, which is
  * the state an older Core left behind and the one version every file of the
  * Project is migrated from.
@@ -183,9 +194,9 @@ describe('upgrading a Project whose migration deletes content', function () {
     expect(written.split('\n').filter(Boolean).toSorted()).toEqual(
       [
         'project.json',
-        Path.relative(core.util.pathTo.project(project.id), collectionFilePath),
-        Path.relative(
-          core.util.pathTo.project(project.id),
+        inProject(project.id, collectionFilePath),
+        inProject(
+          project.id,
           core.util.pathTo.entryFile(project.id, collection.id, entry.id)
         ),
       ].toSorted()

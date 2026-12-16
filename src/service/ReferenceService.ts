@@ -1,5 +1,4 @@
 import Fs from 'fs-extra';
-import { z } from '@hono/zod-openapi';
 import {
   assetFileSchema,
   entryFileSchema,
@@ -27,7 +26,6 @@ import {
   type FoundReference,
 } from '../util/valueReferences.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
-import { migrateEntryFile } from './migrations/index.js';
 import type { GitService } from './GitService.js';
 import type { CacheService } from './CacheService.js';
 import type { JsonFileService } from './JsonFileService.js';
@@ -74,25 +72,15 @@ export class ReferenceService extends AbstractEntityService {
    *
    * The migration starts from the Core version of the Project's own
    * `project.json`, read on that fallback alone. Shared by every on-demand
-   * Entry scan, `EntryService.findUniqueValueConflicts` included.
+   * Entry scan, `EntryService.findUniqueValueConflicts` included, which guard
+   * the Project once and then read every Entry without the guard.
    */
   public async readEntryFileMigrating(
     projectId: Uuid,
     entryFilePath: string
   ): Promise<EntryFile> {
     await this.assertProjectOpens('readEntryFileMigrating', projectId);
-    try {
-      return await this.jsonFileService.read(entryFilePath, entryFileSchema);
-    } catch (error) {
-      if (!(error instanceof z.ZodError)) {
-        throw error;
-      }
-      const projectFile = await this.readProjectFile(projectId);
-      return migrateEntryFile(
-        projectFile.coreVersion,
-        await this.jsonFileService.unsafeRead(entryFilePath)
-      );
-    }
+    return this.readMigratedEntryFile(projectId, entryFilePath);
   }
 
   /**
@@ -155,7 +143,7 @@ export class ReferenceService extends AbstractEntityService {
         );
         let entryFile: EntryFile;
         try {
-          entryFile = await this.readEntryFileMigrating(
+          entryFile = await this.readMigratedEntryFile(
             target.projectId,
             entryFilePath
           );
@@ -278,7 +266,7 @@ export class ReferenceService extends AbstractEntityService {
         collectionId
       )) {
         const entryId = entryReference.id;
-        const entryFile = await this.readEntryFileMigrating(
+        const entryFile = await this.readMigratedEntryFile(
           projectId,
           this.pathTo.entryFile(projectId, collectionId, entryId)
         );

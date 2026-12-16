@@ -255,8 +255,8 @@ export class ProjectService
    *
    * A Project an older Core wrote comes down and shows with its upgrade,
    * while one a newer Core wrote throws `VersionSkew`. Throws
-   * `PreconditionFailed` for a remote with no `draft`, `Unauthorized`
-   * without a User and `Conflict` for a Project that exists locally.
+   * `PreconditionFailed` for a remote with no `draft` and `Conflict` for a
+   * Project that exists locally. It writes no commit, so it needs no User.
    *
    * @see ../../docs/git-and-sync.md
    */
@@ -936,16 +936,93 @@ export class ProjectService
 
     // Before anything changes, so a Project this Core cannot read whole
     // stays exactly as it was found
-    await this.migratedObjectFiles(props.id, fromVersion);
+    const checked = await this.migratedObjectFiles(props.id, fromVersion);
 
     const hasOrigin = await this.gitService.remotes.hasOrigin(projectPath);
-    const integrated = hasOrigin
-      ? await this.integrateBeforeUpgrade(props.id, projectPath, draft)
-      : { coreVersion: fromVersion, firstPushRefs: null };
-    const migrated = await this.migratedObjectFiles(
+    if (hasOrigin === false) {
+      await this.writeUpgrade(
+        props.id,
+        fromVersion,
+        upgradeBranchName,
+        checked
+      );
+      this.logUpgraded(props.id, fromVersion, checked.length);
+      return;
+    }
+
+    // Where `draft` stood before anything of the remote came in, so a
+    // refusal of the integrated tree leaves this copy as the upgrade found
+    // it rather than holding a teammate's state under a message that says
+    // nothing was changed
+    const tipBefore = await this.gitService.revParse(projectPath, draft);
+    const integrated = await this.integrateBeforeUpgrade(
       props.id,
-      integrated.coreVersion
+      projectPath,
+      draft
     );
+    // A teammate's upgrade that came in with the remote is the upgrade, so
+    // nothing of its own is written. `force` on a Project that already holds
+    // the installed version writes its own, because nothing came in for it
+    const tookTheirUpgrade =
+      compareCoreVersion(fromVersion) !== 'same' &&
+      compareCoreVersion(integrated.coreVersion) === 'same';
+    let written = 0;
+    try {
+      // Read again only where the integration moved the tree, because the
+      // files to check and the version to migrate from are another set then
+      const migrated =
+        (await this.gitService.revParse(projectPath, draft)) === tipBefore
+          ? checked
+          : await this.migratedObjectFiles(props.id, integrated.coreVersion);
+      if (tookTheirUpgrade === false) {
+        await this.writeUpgrade(
+          props.id,
+          integrated.coreVersion,
+          upgradeBranchName,
+          migrated
+        );
+        written = migrated.length;
+      }
+    } catch (error) {
+      await this.undoIntegration(projectPath, tipBefore);
+      throw error;
+    }
+
+    // The upgrade is in place from here on. What a sync checks before it
+    // pushes is checked the same way, and a broken rule keeps the upgraded
+    // tree rather than undoing it, so the editor fixes it in the Project
+    // this Core now opens and synchronizes
+    await this.assertSharable(props.id);
+    await this.gitService.push(
+      projectPath,
+      integrated.firstPushRefs === null
+        ? undefined
+        : {
+            refs: integrated.firstPushRefs,
+            atomic: true,
+            setUpstream: true,
+          }
+    );
+
+    this.logUpgraded(props.id, fromVersion, written, tookTheirUpgrade);
+  }
+
+  /**
+   * Writes the upgrade itself: every file a migration changed and
+   * `project.json`, on a branch of its own that is squashed into `draft` as
+   * one commit with an `upgrade` tag beside it.
+   *
+   * A failure switches back to `draft` and removes that branch, so the
+   * Project keeps nothing half-written.
+   */
+  private async writeUpgrade(
+    projectId: string,
+    fromVersion: Version,
+    upgradeBranchName: string,
+    migrated: MigratedObjectFile[]
+  ): Promise<void> {
+    const projectPath = this.pathTo.project(projectId);
+    const { draft } = projectBranchSchema.enum;
 
     try {
       await this.gitService.branches.switch(projectPath, upgradeBranchName, {
@@ -958,8 +1035,8 @@ export class ProjectService
       // not meet a conflict at the next sync
       for (const file of migrated) {
         await this.upgradeObjectFile(
-          props.id,
-          integrated.coreVersion,
+          projectId,
+          fromVersion,
           file.objectType,
           file.reference,
           file.collectionId
@@ -969,7 +1046,7 @@ export class ProjectService
       // Persist the migrated Project file directly. update() intentionally
       // omits coreVersion (not a user-updatable field), so routing through it
       // would re-write the previous version and never bump it
-      const projectFilePath = this.pathTo.projectFile(props.id);
+      const projectFilePath = this.pathTo.projectFile(projectId);
       const migratedProjectFile: ProjectFile = {
         ...this.migrate(await this.jsonFileService.unsafeRead(projectFilePath)),
         coreVersion: this.coreVersion,
@@ -1009,30 +1086,42 @@ export class ProjectService
       await this.cleanupFailedUpgrade(projectPath, upgradeBranchName);
       throw error;
     }
+  }
 
-    // The upgrade is in place from here on. What a sync checks before it
-    // pushes is checked the same way, and a broken rule keeps the upgraded
-    // tree rather than undoing it, so the editor fixes it in the Project
-    // this Core now opens and synchronizes
-    if (hasOrigin) {
-      await this.assertSharable(props.id);
-      await this.gitService.push(
-        projectPath,
-        integrated.firstPushRefs === null
-          ? undefined
-          : {
-              refs: integrated.firstPushRefs,
-              atomic: true,
-              setUpstream: true,
-            }
-      );
+  /**
+   * Puts `draft` and the working tree back on the commit the upgrade found
+   * them on, so a refusal after the remote came in leaves this copy as it
+   * was and the refusal that says nothing was changed stays true.
+   *
+   * Its own failure is swallowed, so the refusal that got here is the one
+   * the caller sees.
+   */
+  private async undoIntegration(
+    projectPath: string,
+    tipBefore: string
+  ): Promise<void> {
+    try {
+      await this.gitService.reset(projectPath, 'hard', tipBefore);
+    } catch {
+      // Best-effort undo
     }
+  }
 
+  /** What an upgrade that went through writes to the log */
+  private logUpgraded(
+    projectId: string,
+    fromVersion: Version,
+    written: number,
+    tookTheirUpgrade = false
+  ): void {
+    const how = tookTheirUpgrade
+      ? 'taking in the upgrade a teammate shared and writing nothing of its own'
+      : `writing ${written} file(s) a migration changed`;
     this.logService.info({
       source: 'core',
-      message: `Successfully upgraded Project "${props.id}" to Core version "${this.coreVersion}", writing ${migrated.length} file(s) a migration changed`,
+      message: `Successfully upgraded Project "${projectId}" to Core version "${this.coreVersion}", ${how}`,
       meta: {
-        'elek.project.id': props.id,
+        'elek.project.id': projectId,
         'elek.upgrade.from_version': fromVersion,
         'elek.upgrade.to_version': this.coreVersion,
       },
@@ -1092,19 +1181,24 @@ export class ProjectService
   /**
    * Throws `Conflict` while the upgraded tree breaks a rule a sync checks,
    * so nothing the editor has to fix first reaches the remote. The tree
-   * keeps the upgrade either way, as a sync keeps its own.
+   * keeps the upgrade either way, as a sync keeps its own, which is what
+   * every refusal here says before it names the next step.
    */
   private async assertSharable(projectId: string): Promise<void> {
+    const refusal: IntegrationRefusal = {
+      opens: `The upgrade of Project "${projectId}" is in place and sharing it would leave`,
+      closes: 'then synchronize',
+    };
     const merged = await this.readMerged(projectId);
     const danglingReferences =
       await this.referenceService.findDanglingReferences(projectId);
     if (danglingReferences.length > 0) {
       throw CoreError.conflict(
-        'The upgrade would share dangling references',
+        `${refusal.opens} references that lead nowhere. Repair each, ${refusal.closes}.`,
         danglingReferences
       );
     }
-    await this.assertWriteRulesHold(merged);
+    await this.assertWriteRulesHold(merged, refusal);
   }
 
   /**
@@ -1392,6 +1486,11 @@ export class ProjectService
      * uncommitted changes unless `options.discardChanges` is set, which
      * throws that work away. Not blocked in read-only mode, and not by the
      * branch the Project is on, which is what gets it back to `draft`.
+     *
+     * A switch back to `draft` is not blocked by the Core version either,
+     * because it writes no file of the Project and `draft` is the branch an
+     * upgrade needs. Every other branch is refused with `VersionSkew` while
+     * the Project does not open.
      */
     switch: (props: SwitchBranchProjectProps): Promise<void> => {
       return this.validated(
@@ -1400,7 +1499,9 @@ export class ProjectService
         props,
         async () => {
           await this.assertNotProvisioned('switch branches', props.id);
-          await this.assertProjectOpens('switch branches', props.id);
+          if (props.branch !== projectBranchSchema.enum.draft) {
+            await this.assertProjectOpens('switch branches', props.id);
+          }
 
           const projectPath = this.pathTo.project(props.id);
           return await this.gitService.branches.switch(
@@ -1580,7 +1681,10 @@ export class ProjectService
               danglingReferences
             );
           }
-          await this.assertWriteRulesHold(merged);
+          await this.assertWriteRulesHold(merged, {
+            opens: 'Synchronize would leave',
+            closes: 'then synchronize again',
+          });
 
           try {
             // The first push lands `main` and `draft` together or not at
@@ -1750,9 +1854,15 @@ export class ProjectService
    * Contract does not hold, or two Collections, Components, Assets or
    * Destinations under one slug or name. Ids are on the cause.
    *
+   * `refusal` words every message for the call that integrated the tree, so
+   * an upgrade never tells the editor about a sync that did not run.
+   *
    * @see ../../contributing/reference-integrity.md
    */
-  private async assertWriteRulesHold(merged: MergedProject): Promise<void> {
+  private async assertWriteRulesHold(
+    merged: MergedProject,
+    refusal: IntegrationRefusal
+  ): Promise<void> {
     const rows = merged.destinations.flatMap((destination) =>
       [
         { version: destination.contract.version, mapping: destination.mapping },
@@ -1777,7 +1887,7 @@ export class ProjectService
         return `${field}the Collection "${row.contractCollectionId}" in the Mapping of Destination "${row.destinationId}" at version ${row.version}`;
       });
       throw CoreError.conflict(
-        `Synchronize would leave Mapping rows the Contract does not hold: ${named.join(', ')}. Remove each row, then synchronize again.`,
+        `${refusal.opens} Mapping rows the Contract does not hold: ${named.join(', ')}. Remove each row, ${refusal.closes}.`,
         rows
       );
     }
@@ -1808,7 +1918,7 @@ export class ProjectService
         return `the Single Entry "${collectionId}" holding ${quotedIds(entryIds)}`;
       });
       throw CoreError.conflict(
-        `Synchronize would leave ${named.join(', and ')}. Keep one Entry in each, then synchronize again.`,
+        `${refusal.opens} ${named.join(', and ')}. Keep one Entry in each, ${refusal.closes}.`,
         crowded
       );
     }
@@ -1818,7 +1928,7 @@ export class ProjectService
         return `the unique field "${collision.fieldDefinitionId}" of the Collection "${collision.collectionId}" in "${collision.language}" holding one Value in ${quotedIds(collision.entryIds)}`;
       });
       throw CoreError.conflict(
-        `Synchronize would leave ${named.join(', and ')}. Change all but one, then synchronize again.`,
+        `${refusal.opens} ${named.join(', and ')}. Change all but one, ${refusal.closes}.`,
         clashing
       );
     }
@@ -1852,7 +1962,7 @@ export class ProjectService
         }
       );
       throw CoreError.conflict(
-        `Synchronize would leave ${named.join(', and ')}, which is not there. Remove it from the field or bring the Component back, then synchronize again.`,
+        `${refusal.opens} ${named.join(', and ')}, which is not there. Remove it from the field or bring the Component back, ${refusal.closes}.`,
         missing
       );
     }
@@ -1875,7 +1985,7 @@ export class ProjectService
         return ring.map((id) => `"${id}"`).join(' → ');
       });
       throw CoreError.conflict(
-        `Synchronize would leave Components pointing at each other in a ring: ${named.join(', and ')}. Remove one Component from a field of each ring, then synchronize again.`,
+        `${refusal.opens} Components pointing at each other in a ring: ${named.join(', and ')}. Remove one Component from a field of each ring, ${refusal.closes}.`,
         [...rings.values()]
       );
     }
@@ -1904,7 +2014,7 @@ export class ProjectService
         return `the ${objectType}s ${quotedIds(ids)} under one ${under}`;
       });
       throw CoreError.conflict(
-        `Synchronize would leave ${named.join(', and ')}. Rename all but one of each, then synchronize again.`,
+        `${refusal.opens} ${named.join(', and ')}. Rename all but one of each, ${refusal.closes}.`,
         shared
       );
     }
@@ -2611,6 +2721,18 @@ function quotedIds(ids: readonly string[]): string {
   return quoted.length === 0
     ? (last ?? '')
     : `${quoted.join(', ')} and ${last ?? ''}`;
+}
+
+/**
+ * How a refusal of an integrated tree words itself, because a sync and an
+ * upgrade check the same rules while they leave the tree in different
+ * states: a sync holds no commit of its own, an upgrade is in place.
+ */
+interface IntegrationRefusal {
+  /** What every message opens with, such as `Synchronize would leave` */
+  opens: string;
+  /** What every message closes with, the step that shares the tree */
+  closes: string;
 }
 
 /** One object file of a Project a migration changes, which the upgrade writes */
