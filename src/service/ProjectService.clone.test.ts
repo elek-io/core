@@ -81,7 +81,7 @@ describe('ProjectService clone', function () {
     await expectCoreError(
       core.projects.clone({ url: remotePath }),
       'VersionSkew',
-      '999.0.0',
+      `The Project at "${remotePath}" was written by @elek-io/core "999.0.0"`,
       'newer_core_version'
     );
 
