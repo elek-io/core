@@ -6,6 +6,7 @@ import {
   createCollection,
   createProject,
   ensureCleanGitStatus,
+  execGit,
 } from '../test/util.js';
 
 /**
@@ -96,6 +97,15 @@ describe('upgrading a Project that has a website', function () {
       (await core.destinations.read({ projectId: project.id, id: website.id }))
         .mapping.collections[collection.id]?.from.collectionId
     ).toEqual(collection.id);
+    // No migration changed a file, so the upgrade wrote project.json alone
+    // and a teammate's edit of any other file meets no conflict
+    const written = await execGit(core.util.pathTo.project(project.id), [
+      'show',
+      '--name-only',
+      '--format=',
+      'HEAD',
+    ]);
+    expect(written.split('\n').filter(Boolean)).toEqual(['project.json']);
     await ensureCleanGitStatus(task, project.id);
   });
 });

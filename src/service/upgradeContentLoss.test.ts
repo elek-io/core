@@ -1,4 +1,5 @@
 import Fs from 'fs-extra';
+import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import core, {
   CoreError,
@@ -12,6 +13,7 @@ import {
   createComponent,
   createEntry,
   createProject,
+  execGit,
 } from '../test/util.js';
 
 /**
@@ -170,6 +172,24 @@ describe('upgrading a Project whose migration deletes content', function () {
     expect(after.values[dropped.slug]).toBeUndefined();
     expect(after.values['title']).toEqual(entry.values['title']);
 
+    // The migration changed that Collection and the Entry it cascaded into,
+    // so the upgrade wrote those two files and project.json, and no other
+    const written = await execGit(core.util.pathTo.project(project.id), [
+      'show',
+      '--name-only',
+      '--format=',
+      'HEAD',
+    ]);
+    expect(written.split('\n').filter(Boolean).toSorted()).toEqual(
+      [
+        'project.json',
+        Path.relative(core.util.pathTo.project(project.id), collectionFilePath),
+        Path.relative(
+          core.util.pathTo.project(project.id),
+          core.util.pathTo.entryFile(project.id, collection.id, entry.id)
+        ),
+      ].toSorted()
+    );
     // The one record of the loss points at the Collection that lost it,
     // and carries ids, a path and a count only
     expect(records).toHaveLength(1);
