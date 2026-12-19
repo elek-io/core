@@ -372,12 +372,22 @@ describe('a Component resolution lands in the item it names', function () {
 
     expect(refusal.type).toBe('Conflict');
     const issues = Array.isArray(refusal.cause) ? refusal.cause : [];
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
-      issue: 'missing_required',
-      componentItemId: unresolved.id,
-      entryId: entry.id,
-    });
+    // One per language of the Project, each naming the language it is open in
+    expect(issues).toHaveLength(2);
+    expect(issues).toMatchObject([
+      {
+        issue: 'missing_required',
+        componentItemId: unresolved.id,
+        entryId: entry.id,
+        language: 'en',
+      },
+      {
+        issue: 'missing_required',
+        componentItemId: unresolved.id,
+        entryId: entry.id,
+        language: 'de',
+      },
+    ]);
     expect(await valuesOf(pages.id, entry.id)).toEqual(before);
   });
 
@@ -449,7 +459,8 @@ describe('a Component resolution lands in the item it names', function () {
 
     const refusal = await refusalOf(core.components.update(withSubtitle));
     const issues = Array.isArray(refusal.cause) ? refusal.cause : [];
-    expect(issues).toHaveLength(2);
+    // Two items, each open in both languages of the Project
+    expect(issues).toHaveLength(4);
 
     await core.components.update({
       ...withSubtitle,

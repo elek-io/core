@@ -188,8 +188,10 @@ function quotedLoaderLine(
   markdown: string,
   read: { name: string; version: string; dataDir: string }
 ): string {
-  const [, quoted = ''] = /^```text\n([\S\s]*?)\n```$/m.exec(markdown) ?? [];
-  if (!quoted.startsWith('[')) {
+  // The `text` block that opens like a logged line, since the page shows
+  // other plain text in one too, such as its `.gitignore` entries
+  const [, quoted] = /^```text\n(\[[\S\s]*?)\n```$/m.exec(markdown) ?? [];
+  if (quoted === undefined) {
     throw new Error('The page quotes no line of a loader');
   }
   return quoted

@@ -114,7 +114,7 @@ A Project aliased `website` with a `products` Collection gives the collections `
 
 The binaries a build copies come from the Project, so keep them out of the site's repository. Add these two entries to the `.gitignore` the template wrote, which already covers `dist/`, `.astro/` and `node_modules/`:
 
-```
+```text
 # .gitignore
 src/elek/
 public/elek/

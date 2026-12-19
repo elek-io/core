@@ -160,14 +160,14 @@ describe('slugFieldDefinitionSchema', () => {
 describe('unique field cannot have a default value', () => {
   it('rejects a unique string field with a non-null default', () => {
     const result = stringFieldDefinitionSchema.safeParse(
-      makeTextFieldDef({ isUnique: true, defaultValue: 'foo' })
+      makeTextFieldDef({ isUnique: true, defaultValue: { en: 'foo' } })
     );
     expect(result.success).toBe(false);
   });
 
   it('allows a non-unique string field with a default', () => {
     const result = stringFieldDefinitionSchema.safeParse(
-      makeTextFieldDef({ isUnique: false, defaultValue: 'foo' })
+      makeTextFieldDef({ isUnique: false, defaultValue: { en: 'foo' } })
     );
     expect(result.success).toBe(true);
   });

@@ -113,7 +113,7 @@ When a measurement shows a test or a hook needs more, raise the global rather th
 
 `pnpm pack --dry-run` spawns the package manager in the `beforeAll` of every test that needs the list of files a publish ships:
 
-- [`published-docs.test.ts`](../src/published-docs.test.ts), for the pages an installed package resolves.
+- [`published-docs.test.ts`](../src/published-docs.test.ts), for the pages an installed package resolves and the `LICENSE` file beside them.
 - [`reference.test.ts`](../src/api/reference.test.ts), for the bundle the reference page runs on and the notice of its license.
 
 Packing runs `prepack` and `prepare`, so adding either turns both hooks into a full build on all four platforms, and whatever it writes to stdout lands in the JSON those tests parse.

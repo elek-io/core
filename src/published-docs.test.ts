@@ -94,15 +94,20 @@ function documentationPaths(): string[] {
     .toSorted();
 }
 
+/** The paths of one pack, which every test of this file reads. */
+let published: string[];
+
+beforeAll(function () {
+  published = publishedPaths();
+});
+
 describe('published documentation', function () {
-  let published: string[];
   let pages: string[];
   let installDir: string;
   let consumerDir: string;
   let scriptPath: string;
 
   beforeAll(async function () {
-    published = publishedPaths();
     pages = documentationPaths();
 
     // Node answers with the real path of the script it spawns, so without this
@@ -203,5 +208,194 @@ describe('published documentation', function () {
     expect(
       published.filter((path) => path.startsWith('docs/')).toSorted()
     ).toEqual(pages);
+  });
+});
+
+/**
+ * Guards what says under which terms Core may be used, where a reader looks
+ * for it: the license file in the package, the `license` field npm shows, the
+ * table beside the license in the README and the warning above its install
+ * command.
+ */
+const licenseFile = 'LICENSE';
+
+/** The SPDX id of that license, which is what npm shows beside it. */
+const licenseId = 'FSL-1.1-MIT';
+
+/** What `package.json` answers, reduced to the field npm reads. */
+const manifestLicenseSchema = z.object({ license: z.string() });
+
+/** The sentence of the README's alpha warning, which says the state. */
+const alphaWarning =
+  'elek.io Core is in Alpha and not ready for production use.';
+
+/** Where that warning sends a reader, both of them on its own line. */
+const alphaLinks = [
+  'https://elek.io/en/core#what-doesnt-work-yet',
+  'https://github.com/orgs/elek-io/discussions',
+];
+
+/** The install command the warning stands above. */
+const installCommand = 'npm install @elek-io/core';
+
+/** The heading of the README section that answers under which terms Core may be used. */
+const licenseHeading = '## License';
+
+/**
+ * What the table beside the license answers, case by case, cell by cell. These
+ * are the words elek.io stands behind, so a reworded, dropped or added cell
+ * turns this file red rather than reaching a reader unnoticed.
+ */
+const licenseTable = [
+  ['Who', 'What you want to do', 'Does the license allow it?'],
+  [
+    'Agency or freelancer',
+    "Build a client's website, app or portal with Core, and charge for that work",
+    'Yes',
+  ],
+  [
+    'Agency or freelancer',
+    'Keep the code that you write for a client closed',
+    'Yes, the license covers Core, not your code or your content',
+  ],
+  [
+    'Agency or freelancer',
+    "Use the API client and the types that Core generates in a client's closed website or app",
+    'Yes, if you ship this license and the copyright notice with the API client, because it includes parts of Core',
+  ],
+  [
+    'Agency or freelancer',
+    "Run Core on your own servers or a client's, to build and publish the client's websites and apps, as part of your services",
+    'Yes, if each client follows the license too',
+  ],
+  [
+    'Developer',
+    "Use Core for your own or your company's websites and tools, in a company of any size",
+    'Yes',
+  ],
+  [
+    'Developer',
+    'Read, change and build the source code for your own use',
+    'Yes',
+  ],
+  [
+    'Developer',
+    'Give a changed copy to somebody else',
+    'Yes, if it keeps this license and the copyright notice and is not a Competing Use',
+  ],
+  ['Anyone', 'Use Core without paying us', 'Yes, Core costs nothing'],
+  [
+    'Anyone',
+    "Offer a commercial product or service built on Core's code that replaces Core, does much the same as Core, or replaces an elek.io product built on Core, such as a hosted CMS, a hosted service that keeps Projects for others like elek.io Cloud, or an editor app like elek.io Desktop",
+    'No, that is a Competing Use',
+  ],
+  [
+    'Anyone',
+    'Use the elek.io name or logo for your own product',
+    'No, but you can say that it is built on elek.io Core',
+  ],
+];
+
+/**
+ * What the license section says around the table, paragraph by paragraph: which
+ * license it is and when a release becomes MIT, what the table answers, which of
+ * the two decides, and where the other products' terms are. A dropped or
+ * reworded paragraph turns this file red, as a changed cell does.
+ */
+const licenseSentences = [
+  'elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT 2 years after it was made available.',
+  'Common cases and what the license says about each:',
+  'If this table and the license differ, the license decides.',
+  'elek.io Desktop has its own license, and elek.io Cloud gets its own terms with its release.',
+];
+
+/** Reads the cells of every table row of the README's license section. */
+function licenseTableOfReadme(readme: string) {
+  const lines = readme.split('\n');
+  // A whole line, because a heading demoted to `### License` holds `## License`
+  // too, and because the section ends at the next heading of any level
+  const heading = lines.indexOf(licenseHeading);
+  // Without this, a renamed heading leaves an empty section behind, and every
+  // assertion below reads nothing rather than naming the heading it misses
+  if (heading === -1) {
+    throw new Error(`README.md holds no "${licenseHeading}" section`);
+  }
+  const next = lines.findIndex(
+    (line, index) => index > heading && /^#{1,6}\s/.test(line)
+  );
+  const sectionLines = lines.slice(heading, next === -1 ? undefined : next);
+
+  return {
+    section: sectionLines.join('\n'),
+    rows: sectionLines
+      .filter((line) => line.startsWith('|'))
+      .map((line) =>
+        line
+          .split('|')
+          .slice(1, -1)
+          .map((cell) => cell.trim())
+      )
+      .filter((cells) => cells.some((cell) => !/^-+$/.test(cell))),
+  };
+}
+
+describe('the license', function () {
+  it('publishes the license file', function () {
+    expect(published).toContain(licenseFile);
+  });
+
+  it('names the license by its SPDX id', async function () {
+    const manifest = manifestLicenseSchema.parse(
+      await Fs.readJson(Path.join(packageRoot, 'package.json'))
+    );
+
+    expect(manifest.license).toEqual(licenseId);
+  });
+
+  it('warns above the install command that Core is in Alpha', function () {
+    const readme = Fs.readFileSync(Path.join(packageRoot, 'README.md'), 'utf8');
+    const warning = readme
+      .split('\n')
+      .find((line) => line.includes(alphaWarning));
+
+    expect(warning).toBeDefined();
+    for (const link of alphaLinks) {
+      expect(warning).toContain(link);
+    }
+    expect(readme.indexOf(alphaWarning)).toBeLessThan(
+      readme.indexOf(installCommand)
+    );
+  });
+
+  it('answers in a table beside the license what it allows and what it does not', function () {
+    const readme = Fs.readFileSync(Path.join(packageRoot, 'README.md'), 'utf8');
+    const { section, rows } = licenseTableOfReadme(readme);
+
+    expect(section).toContain(`(./${licenseFile})`);
+    for (const sentence of licenseSentences) {
+      expect(section).toContain(sentence);
+    }
+    expect(rows).toEqual(licenseTable);
+  });
+});
+
+/**
+ * The paths GitHub reads a repository's own security policy from. core carries
+ * none of them on purpose, so GitHub answers with the organization's policy and
+ * a reporter reaches the private path that file names.
+ */
+const securityPolicyPaths = [
+  'SECURITY.md',
+  '.github/SECURITY.md',
+  'docs/SECURITY.md',
+];
+
+describe('the security policy', function () {
+  it('leaves the reporting path to the organization', function () {
+    expect(
+      securityPolicyPaths.filter((path) =>
+        Fs.existsSync(Path.join(packageRoot, path))
+      )
+    ).toEqual([]);
   });
 });
