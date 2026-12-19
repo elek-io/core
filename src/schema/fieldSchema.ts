@@ -1,8 +1,11 @@
 import { z } from '@hono/zod-openapi';
+import { entriesOf } from '../util/typedObject.js';
 import {
   slugSchema,
+  partialTranslatableRecordOf,
   partialTranslatableStringSchema,
   uuidSchema,
+  type SupportedLanguage,
   type Uuid,
 } from './baseSchema.js';
 import {
@@ -99,37 +102,60 @@ const minMustBeLessOrEqualMaxRefinement: [
 ];
 
 /**
- * A string field's default value must respect the same length bounds the value
- * itself is validated against. Without this a definition could ship a default
- * that fails on write. min and max are string lengths here, each optional.
+ * A default given per language either names a language or is `null`. An empty
+ * record would be a second way to say no default, which `null` already says,
+ * so every reader of a field definition has one shape to read.
+ */
+const translatableDefaultIsNullOrFilledRefinement: [
+  (data: { defaultValue: object | null }) => boolean,
+  { message: string; path: string[] },
+] = [
+  (data) =>
+    data.defaultValue === null || Object.keys(data.defaultValue).length > 0,
+  {
+    message:
+      'A default value names at least one language. Use null for no default',
+    path: ['defaultValue'],
+  },
+];
+
+/**
+ * A string field's default must respect the same length bounds the value
+ * itself is validated against, in each language it gives. Without this a
+ * definition could ship a default that fails on write.
  *
  * The count is Zod's own `codePointLength`, so this refinement and the schema
  * `min` and `max` reach the same verdict on the same string instead of
  * disagreeing over an emoji.
+ *
+ * Use it through `superRefine`, so the issue names the one language.
  */
-const stringDefaultLengthWithinRangeRefinement: [
-  (data: {
-    defaultValue: string | null;
+const translatableStringDefaultLengthSuperRefinement = (
+  data: {
+    defaultValue: Partial<Record<SupportedLanguage, string>> | null;
     min: number | null;
     max: number | null;
-  }) => boolean,
-  { message: string; path: string[] },
-] = [
-  (data) => {
-    if (data.defaultValue === null) {
-      return true;
+  },
+  ctx: z.RefinementCtx
+) => {
+  if (data.defaultValue === null) {
+    return;
+  }
+  for (const [language, text] of entriesOf(data.defaultValue)) {
+    const length = z.core.util.codePointLength(text);
+    if (
+      (data.min !== null && length < data.min) ||
+      (data.max !== null && length > data.max)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'The default value length must be within the min and max range',
+        path: ['defaultValue', language],
+      });
     }
-    const length = z.core.util.codePointLength(data.defaultValue);
-    return (
-      (data.min === null || length >= data.min) &&
-      (data.max === null || length <= data.max)
-    );
-  },
-  {
-    message: 'The default value length must be within the min and max range',
-    path: ['defaultValue'],
-  },
-];
+  }
+};
 
 /**
  * A number field's default value must respect the same bounds the value itself
@@ -247,35 +273,54 @@ export type FieldDefinitionBase = z.infer<typeof fieldDefinitionBaseSchema>;
 // String based Field definitions
 //
 
-// The unique/default rule lives here, so every string field type below
-// inherits it. Types that narrow an inherited key (a stricter `defaultValue`,
-// for example) have to use safeExtend, since zod refuses to overwrite keys on a
-// schema carrying refinements via extend.
-export const stringFieldDefinitionBaseSchema = fieldDefinitionBaseSchema
-  .extend({
-    valueType: z.literal(valueTypeSchema.enum.string),
+// Everything a string field carries but its default. `text` and `textarea`
+// hold one default per language, every other string type one for all of them,
+// and zod's safeExtend only narrows a key, so the two shapes cannot share a
+// refined base. The unique/default rule is applied to both.
+const stringFieldDefinitionShape = {
+  ...fieldDefinitionBaseSchema.shape,
+  valueType: z.literal(valueTypeSchema.enum.string),
+};
+
+// The unique/default rule lives here, so every string field type holding one
+// default inherits it. Types that narrow an inherited key (a stricter
+// `defaultValue`, for example) have to use safeExtend, since zod refuses to
+// overwrite keys on a schema carrying refinements via extend.
+export const stringFieldDefinitionBaseSchema = z
+  .object({
+    ...stringFieldDefinitionShape,
     defaultValue: z.string().nullable(),
   })
   .refine(...uniqueFieldCannotHaveDefaultRefinement);
 
-export const textFieldDefinitionSchema = stringFieldDefinitionBaseSchema
-  .extend({
+export const textFieldDefinitionSchema = z
+  .object({
+    ...stringFieldDefinitionShape,
     fieldType: z.literal(fieldTypeSchema.enum.text),
+    // A theme's own words, so the default holds one per language and a
+    // language it leaves out stays empty, see ../../docs/fields.md
+    defaultValue: partialTranslatableStringSchema.nullable(),
     min: z.int().min(1).nullable(),
     max: z.int().min(1).nullable(),
   })
+  .refine(...uniqueFieldCannotHaveDefaultRefinement)
   .refine(...minMustBeLessOrEqualMaxRefinement)
-  .refine(...stringDefaultLengthWithinRangeRefinement);
+  .refine(...translatableDefaultIsNullOrFilledRefinement)
+  .superRefine(translatableStringDefaultLengthSuperRefinement);
 export type TextFieldDefinition = z.infer<typeof textFieldDefinitionSchema>;
 
-export const textareaFieldDefinitionSchema = stringFieldDefinitionBaseSchema
-  .extend({
+export const textareaFieldDefinitionSchema = z
+  .object({
+    ...stringFieldDefinitionShape,
     fieldType: z.literal(fieldTypeSchema.enum.textarea),
+    defaultValue: partialTranslatableStringSchema.nullable(),
     min: z.int().min(1).nullable(),
     max: z.int().min(1).nullable(),
   })
+  .refine(...uniqueFieldCannotHaveDefaultRefinement)
   .refine(...minMustBeLessOrEqualMaxRefinement)
-  .refine(...stringDefaultLengthWithinRangeRefinement);
+  .refine(...translatableDefaultIsNullOrFilledRefinement)
+  .superRefine(translatableStringDefaultLengthSuperRefinement);
 export type TextareaFieldDefinition = z.infer<
   typeof textareaFieldDefinitionSchema
 >;
@@ -565,13 +610,13 @@ export const markdownFieldDefinitionSchema = fieldDefinitionBaseSchema
     /** Empty array = any MIME allowed for assetReference targets. */
     ofAssetMimeTypes: z.array(z.string()),
     /**
-     * Single tree applied to every supported language at entry creation.
-     * Same language-agnostic posture as `text.defaultValue` -
-     * per-language translation of the default is an authoring concern.
+     * One tree per language, which an Entry starts with in that language. A
+     * language the theme leaves out stays empty, see ../../docs/fields.md
      */
-    defaultValue: mdAstRootSchema.nullable(),
+    defaultValue: partialTranslatableRecordOf(mdAstRootSchema).nullable(),
   })
   .refine(...minMustBeLessOrEqualMaxRefinement)
+  .refine(...translatableDefaultIsNullOrFilledRefinement)
   .superRefine((def, ctx) => {
     // Refinement 1: taskListItems requires lists
     if (def.features.taskListItems && !def.features.lists) {
@@ -582,7 +627,7 @@ export const markdownFieldDefinitionSchema = fieldDefinitionBaseSchema
       });
     }
 
-    // Refinement 2: defaultValue (when non-null) must satisfy the
+    // Refinement 2: each language's defaultValue tree must satisfy the
     // features-derived tree schema. Catches contradictory configs early
     // (e.g. defaultValue contains a `table` node but features.tables is
     // false). Mirrors `selectDefaultValueMustBeInOptionsRefinement`.
@@ -593,16 +638,19 @@ export const markdownFieldDefinitionSchema = fieldDefinitionBaseSchema
         min: def.min,
         max: def.max,
         // For defaultValue validation, treat as required so we don't
-        // accept `null` (we already know it's non-null here).
+        // accept `null` (we already know every tree it holds is one).
         isRequired: true,
       });
-      const result = featureSchema.safeParse(def.defaultValue);
-      if (!result.success) {
+      for (const [language, tree] of entriesOf(def.defaultValue)) {
+        const result = featureSchema.safeParse(tree);
+        if (result.success) {
+          continue;
+        }
         for (const issue of result.error.issues) {
           ctx.addIssue({
             code: 'custom',
             message: `defaultValue: ${issue.message}`,
-            path: ['defaultValue', ...issue.path],
+            path: ['defaultValue', language, ...issue.path],
           });
         }
       }

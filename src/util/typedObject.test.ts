@@ -46,7 +46,7 @@ describe('entriesOf', function () {
 
     for (const [language, count] of entriesOf(value)) {
       const narrowed: 'en' | 'de' = language;
-      const amount: number | undefined = count;
+      const amount: number = count;
 
       expect(narrowed).toBe('en');
       expect(amount).toBe(1);

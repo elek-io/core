@@ -1,12 +1,12 @@
 /**
- * `Object.keys` and `Object.entries`, typed to the object's own keys.
+ * `Object.keys` and `Object.entries`, typed to the object's own keys and to
+ * the value behind a key that is there.
  *
- * TypeScript widens both to `string`, because a JavaScript object may carry
- * keys its type does not mention. The objects Core walks with these cannot,
- * they are built by Core from a schema. The narrowing needs one assertion,
- * which lives here so no call site needs its own.
- *
- * Only reach for these when the key type is guaranteed by construction.
+ * TypeScript widens the key to `string`, because an object may carry keys its
+ * type does not mention, and a partial record's value to `| undefined`, which
+ * `exactOptionalPropertyTypes` keeps out of a key the object holds. Neither
+ * fits the objects Core walks, so each narrowing takes the one assertion
+ * here. Only use them on an object Core built from a schema.
  *
  * @see ../../contributing/linting.md
  */
@@ -23,11 +23,16 @@ export function keysOf<T extends object>(value: T): Array<keyof T> {
 /**
  * `Object.entries` returning the object's own key and value types instead of
  * `[string, T][]`.
+ *
+ * The value drops `undefined`: an entry is listed only for a key the object
+ * holds, and `exactOptionalPropertyTypes` keeps a key it holds from carrying
+ * `undefined`. So walking a `Partial<Record<K, V>>` yields `V`, and no call
+ * site needs a guard for a value that cannot arrive.
  */
 export function entriesOf<T extends object>(
   value: T
-): Array<[keyof T, T[keyof T]]> {
+): Array<[keyof T, Required<T>[keyof T]]> {
   // The contained assertion this module exists to provide, see the file comment
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return Object.entries(value) as Array<[keyof T, T[keyof T]]>;
+  return Object.entries(value) as Array<[keyof T, Required<T>[keyof T]]>;
 }

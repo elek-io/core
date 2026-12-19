@@ -9,11 +9,15 @@ import {
   lossOfRemovedField,
   narrowAllowlists,
 } from './contentLoss.js';
-import { buildDefaultValue } from './defaultValueBuilder.js';
 import type { EntryIssue, EntryIssueType } from './entryIssue.js';
-import type { TransformResult } from './entryTransform.js';
+import {
+  constraintRefusalsOf,
+  missingRequiredOf,
+  type TransformResult,
+} from './entryTransform.js';
 import type { FieldChange } from './fieldDefinitionDiff.js';
 import { getValueSchemaFromFieldDefinition } from '../schema/schemaFromFieldDefinition.js';
+import { defaultValueOf } from './shared.js';
 
 /**
  * Rebuilds an Entry's component item values when a Component's field
@@ -171,21 +175,32 @@ export function transformComponentValues(
             const oldFieldDef = oldComponentFieldDefinitions.find(
               (fieldDefinition) => fieldDefinition.id === fieldUuid
             );
-            const issueType: EntryIssueType =
-              oldFieldDef && oldFieldDef.valueType !== newFieldDef.valueType
-                ? 'type_mismatch'
-                : 'constraint_violation';
+            const isTypeMismatch =
+              oldFieldDef !== undefined &&
+              oldFieldDef.valueType !== newFieldDef.valueType;
+            const issueType: EntryIssueType = isTypeMismatch
+              ? 'type_mismatch'
+              : 'constraint_violation';
 
-            itemIssues.push({
-              entryId,
-              collectionId,
-              fieldDefinitionId: fieldUuid,
-              fieldSlug: newFieldDef.slug,
-              issue: issueType,
-              currentValue: value,
-              componentItemId: item.id,
-              transformedValues: {}, // Filled later
-            });
+            // The same rule the Collection cascade applies: a changed
+            // `valueType` names no language, a tightened constraint names
+            // each language it refuses
+            const refusals = isTypeMismatch
+              ? [{}]
+              : constraintRefusalsOf(result.error.issues, languages);
+            for (const refusal of refusals) {
+              itemIssues.push({
+                entryId,
+                collectionId,
+                fieldDefinitionId: fieldUuid,
+                fieldSlug: newFieldDef.slug,
+                issue: issueType,
+                currentValue: value,
+                componentItemId: item.id,
+                ...refusal,
+                transformedValues: {}, // Filled later
+              });
+            }
           }
         }
 
@@ -195,16 +210,20 @@ export function transformComponentValues(
       // Add new fields
       for (const fieldId of addedFieldIds) {
         const fieldDef = uuidToNewFieldDef.get(fieldId)!;
-        const defaultValue = buildDefaultValue(fieldDef, languages);
-        if (defaultValue !== null) {
-          rebuiltValues[fieldDef.slug] = defaultValue;
-        } else {
+        const defaultValue = defaultValueOf(fieldDef, languages);
+        rebuiltValues[fieldDef.slug] = defaultValue;
+        for (const missing of missingRequiredOf(
+          fieldDef,
+          defaultValue,
+          languages
+        )) {
           itemIssues.push({
             entryId,
             collectionId,
             fieldDefinitionId: fieldId,
             fieldSlug: fieldDef.slug,
             issue: 'missing_required',
+            ...missing,
             componentItemId: item.id,
             transformedValues: {}, // Filled later
           });

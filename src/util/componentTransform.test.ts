@@ -198,7 +198,11 @@ describe('transformComponentValues', () => {
     const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
     const newDefs = [
       makeTextField({ id: existingId, slug: 'title' }),
-      makeTextField({ id: newId, slug: 'subtitle', defaultValue: 'Default' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        defaultValue: { en: 'Default' },
+      }),
     ];
     const changes = diffFieldDefinitions(oldDefs, newDefs);
 
@@ -292,6 +296,196 @@ describe('transformComponentValues', () => {
     expect(result.issues[0]!.issue).toBe('missing_required');
     expect(result.issues[0]!.componentItemId).toBe(itemId);
     expect(result.issues[0]!.fieldSlug).toBe('email');
+  });
+
+  it('names each language a new required field of an item is empty in', () => {
+    const componentId = uuid();
+    const existingId = uuid();
+    const newId = uuid();
+    const itemId = uuid();
+
+    const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
+    const newDefs = [
+      makeTextField({ id: existingId, slug: 'title' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        isRequired: true,
+        defaultValue: { en: 'Contact' },
+      }),
+    ];
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const entryValues: Record<string, Value> = {
+      blocks: {
+        objectType: 'value',
+        valueType: 'component',
+        content: [
+          {
+            id: itemId,
+            componentId,
+            values: {
+              title: {
+                objectType: 'value',
+                valueType: 'string',
+                content: { en: 'Hello', de: 'Hallo' },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformComponentValues(
+      entryId,
+      collectionId,
+      entryValues,
+      componentId,
+      oldDefs,
+      newDefs,
+      changes,
+      ['blocks'],
+      ['en', 'de']
+    );
+
+    expect(result.issues).toMatchObject([
+      {
+        issue: 'missing_required',
+        fieldSlug: 'subtitle',
+        componentItemId: itemId,
+        language: 'de',
+      },
+    ]);
+    const blocks = result.values['blocks'] as ComponentValue;
+    expect(blocks.content[0]!.values['subtitle']).toEqual({
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: 'Contact', de: null },
+    });
+  });
+
+  it('names each language a tightened max refuses inside an item', () => {
+    const componentId = uuid();
+    const fieldId = uuid();
+    const itemId = uuid();
+
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'words' })];
+    const newDefs = [makeTextField({ id: fieldId, slug: 'words', max: 3 })];
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const entryValues: Record<string, Value> = {
+      blocks: {
+        objectType: 'value',
+        valueType: 'component',
+        content: [
+          {
+            id: itemId,
+            componentId,
+            values: {
+              words: {
+                objectType: 'value',
+                valueType: 'string',
+                content: { en: 'Hi', de: 'Kontaktieren', fr: 'Contacter' },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformComponentValues(
+      entryId,
+      collectionId,
+      entryValues,
+      componentId,
+      oldDefs,
+      newDefs,
+      changes,
+      ['blocks'],
+      ['en', 'de', 'fr']
+    );
+
+    expect(result.issues).toMatchObject([
+      {
+        issue: 'constraint_violation',
+        fieldSlug: 'words',
+        componentItemId: itemId,
+        language: 'de',
+      },
+      {
+        issue: 'constraint_violation',
+        fieldSlug: 'words',
+        componentItemId: itemId,
+        language: 'fr',
+      },
+    ]);
+  });
+
+  it("names no language where an item's field changed its value type", () => {
+    const componentId = uuid();
+    const fieldId = uuid();
+    const itemId = uuid();
+
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'count' })];
+    const newDefs: FieldDefinition[] = [
+      {
+        id: fieldId,
+        slug: 'count',
+        valueType: 'number' as const,
+        fieldType: 'number' as const,
+        label: { en: 'count' },
+        description: null,
+        isRequired: false,
+        isDisabled: false,
+        isUnique: false,
+        inputWidth: '12' as const,
+        defaultValue: null,
+        min: null,
+        max: null,
+      },
+    ];
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const entryValues: Record<string, Value> = {
+      blocks: {
+        objectType: 'value',
+        valueType: 'component',
+        content: [
+          {
+            id: itemId,
+            componentId,
+            values: {
+              count: {
+                objectType: 'value',
+                valueType: 'string',
+                content: { en: 'not a number' },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformComponentValues(
+      entryId,
+      collectionId,
+      entryValues,
+      componentId,
+      oldDefs,
+      newDefs,
+      changes,
+      ['blocks'],
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      {
+        issue: 'type_mismatch',
+        fieldSlug: 'count',
+        componentItemId: itemId,
+      },
+    ]);
+    expect(result.issues[0]!).not.toHaveProperty('language');
   });
 
   it('skips component items that do not match the target componentId', () => {

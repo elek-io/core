@@ -1,4 +1,4 @@
-import type { Uuid } from '../schema/baseSchema.js';
+import type { SupportedLanguage, Uuid } from '../schema/baseSchema.js';
 import type { FieldDefinition } from '../schema/fieldSchema.js';
 import type { ProjectLanguages } from '../schema/projectSchema.js';
 import {
@@ -11,11 +11,10 @@ import {
   lossOfRemovedField,
   narrowAllowlists,
 } from './contentLoss.js';
-import { buildDefaultValue } from './defaultValueBuilder.js';
 import type { EntryIssue, EntryIssueType } from './entryIssue.js';
 import type { FieldChange } from './fieldDefinitionDiff.js';
 import { isDeepStrictEqual } from 'node:util';
-import { CoreError } from './shared.js';
+import { CoreError, defaultValueOf } from './shared.js';
 
 /**
  * Rejects a resolution naming a field the new definitions do not declare,
@@ -57,6 +56,69 @@ export interface TransformResult {
   values: Record<string, Value>;
   changed: boolean;
   issues: EntryIssue[];
+}
+
+/** True when the Value holds nothing a person wrote in that one language. */
+function isEmptyIn(
+  value: Exclude<Value, { valueType: 'component' }>,
+  language: SupportedLanguage
+): boolean {
+  const content = value.content[language];
+  if (content === undefined || content === null) {
+    return true;
+  }
+  return Array.isArray(content) && content.length === 0;
+}
+
+/**
+ * What a required field the update adds still asks for: one entry per
+ * language the Value it starts with leaves empty, so a resolution knows which
+ * words are missing.
+ *
+ * An optional field asks for nothing, because an empty language is an answer
+ * for it. A `dynamic` field holds one list for every language, so it answers
+ * with one entry naming no language.
+ */
+export function missingRequiredOf(
+  fieldDefinition: FieldDefinition,
+  value: Value,
+  languages: ProjectLanguages
+): { language?: SupportedLanguage }[] {
+  if (fieldDefinition.isRequired === false) {
+    return [];
+  }
+  if (value.valueType === 'component') {
+    return value.content.length === 0 ? [{}] : [];
+  }
+  return languages
+    .filter((language) => isEmptyIn(value, language))
+    .map((language) => ({ language }));
+}
+
+/**
+ * Where a refused parse of an existing Value sits: one entry per language the
+ * new schema refuses the content of, so an editor is told which word is too
+ * long rather than that the Value as a whole is wrong.
+ *
+ * A Value keeps its content per language, so a tightened `min` or `max`
+ * refuses the languages that no longer pass and leaves the others as they
+ * are. A refusal naming no language under `content`, such as the one list a
+ * `dynamic` field holds for every language, answers with one entry naming
+ * none.
+ */
+export function constraintRefusalsOf(
+  issues: readonly { path: readonly PropertyKey[] }[],
+  languages: ProjectLanguages
+): { language?: SupportedLanguage }[] {
+  const refused = languages.filter((language) =>
+    issues.some(
+      (issue) => issue.path[0] === 'content' && issue.path[1] === language
+    )
+  );
+  if (refused.length === 0) {
+    return [{}];
+  }
+  return refused.map((language) => ({ language }));
 }
 
 /**
@@ -175,20 +237,31 @@ export function transformEntryValues(
         const oldFieldDef = oldFieldDefinitions.find(
           (fieldDefinition) => fieldDefinition.id === fieldUuid
         );
-        const issueType: EntryIssueType =
-          oldFieldDef && oldFieldDef.valueType !== newFieldDef.valueType
-            ? 'type_mismatch'
-            : 'constraint_violation';
+        const isTypeMismatch =
+          oldFieldDef !== undefined &&
+          oldFieldDef.valueType !== newFieldDef.valueType;
+        const issueType: EntryIssueType = isTypeMismatch
+          ? 'type_mismatch'
+          : 'constraint_violation';
 
-        issues.push({
-          entryId,
-          collectionId,
-          fieldDefinitionId: fieldUuid,
-          fieldSlug: newFieldDef.slug,
-          issue: issueType,
-          currentValue: value,
-          transformedValues: {}, // Will be filled after full rebuild
-        });
+        // A changed `valueType` is no question of one language, so it names
+        // none. A tightened constraint is, so each language it refuses gets
+        // its own issue
+        const refusals = isTypeMismatch
+          ? [{}]
+          : constraintRefusalsOf(result.error.issues, languages);
+        for (const refusal of refusals) {
+          issues.push({
+            entryId,
+            collectionId,
+            fieldDefinitionId: fieldUuid,
+            fieldSlug: newFieldDef.slug,
+            issue: issueType,
+            currentValue: value,
+            ...refusal,
+            transformedValues: {}, // Will be filled after full rebuild
+          });
+        }
       }
     }
 
@@ -198,18 +271,23 @@ export function transformEntryValues(
   // Step 2: Process added fields - populate with defaults
   for (const fieldId of addedFieldIds) {
     const fieldDef = uuidToNewFieldDef.get(fieldId)!;
-    const defaultValue = buildDefaultValue(fieldDef, languages);
+    const defaultValue = defaultValueOf(fieldDef, languages);
+    newValues[fieldDef.slug] = defaultValue;
 
-    if (defaultValue !== null) {
-      newValues[fieldDef.slug] = defaultValue;
-    } else {
-      // Cannot auto-resolve - required field with no default
+    // A required field the default leaves empty cannot auto-resolve, in each
+    // language it leaves empty
+    for (const missing of missingRequiredOf(
+      fieldDef,
+      defaultValue,
+      languages
+    )) {
       issues.push({
         entryId,
         collectionId,
         fieldDefinitionId: fieldId,
         fieldSlug: fieldDef.slug,
         issue: 'missing_required',
+        ...missing,
         transformedValues: {}, // Will be filled after full rebuild
       });
     }
