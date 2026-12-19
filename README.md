@@ -4,6 +4,8 @@
 
 Handles core functionality of elek.io Projects like file IO and version control as well as providing schemas, types and a local REST API.
 
+> **elek.io Core is in Alpha and not ready for production use.** [See what doesn't work yet.](https://elek.io/en/core#what-doesnt-work-yet) We'd love you to try it and tell us in [GitHub Discussions](https://github.com/orgs/elek-io/discussions) what you find, so we can make it better.
+
 ## Features
 
 - **Own your content** - every Project is a git repository of plain JSON files. No proprietary database, no lock-in, readable and diffable on disk.
@@ -58,7 +60,7 @@ const indexUrl = import.meta.resolve('@elek-io/core/docs/index.md');
 
 elek.io Core organizes content into a small set of nested concepts:
 
-```
+```text
 |-- Project - e.g. "Website" - a git-versioned container for everything below
 |   |-- Component - e.g. "Author" - reusable group of field definitions
 |   |-- Collection - e.g. "Blog" - Field definitions Entries must follow
@@ -192,7 +194,7 @@ When working with `@elek-io/core`, read the relevant doc under `node_modules/@el
 
 ## Source structure
 
-```
+```text
 |-- src
 |   |-- api
 |   |   Local REST API built on Hono with OpenAPI documentation.
@@ -243,3 +245,26 @@ pnpm check-types   # Type check
 pnpm check-format  # Check formatting
 pnpm format        # Format code
 ```
+
+## License
+
+elek.io Core is published under the [Functional Source License, Version 1.1, MIT Future License](./LICENSE), `FSL-1.1-MIT`. Every release of it also becomes MIT 2 years after it was made available.
+
+Common cases and what the license says about each:
+
+| Who | What you want to do | Does the license allow it? |
+| --- | --- | --- |
+| Agency or freelancer | Build a client's website, app or portal with Core, and charge for that work | Yes |
+| Agency or freelancer | Keep the code that you write for a client closed | Yes, the license covers Core, not your code or your content |
+| Agency or freelancer | Use the API client and the types that Core generates in a client's closed website or app | Yes, if you ship this license and the copyright notice with the API client, because it includes parts of Core |
+| Agency or freelancer | Run Core on your own servers or a client's, to build and publish the client's websites and apps, as part of your services | Yes, if each client follows the license too |
+| Developer | Use Core for your own or your company's websites and tools, in a company of any size | Yes |
+| Developer | Read, change and build the source code for your own use | Yes |
+| Developer | Give a changed copy to somebody else | Yes, if it keeps this license and the copyright notice and is not a Competing Use |
+| Anyone | Use Core without paying us | Yes, Core costs nothing |
+| Anyone | Offer a commercial product or service built on Core's code that replaces Core, does much the same as Core, or replaces an elek.io product built on Core, such as a hosted CMS, a hosted service that keeps Projects for others like elek.io Cloud, or an editor app like elek.io Desktop | No, that is a Competing Use |
+| Anyone | Use the elek.io name or logo for your own product | No, but you can say that it is built on elek.io Core |
+
+If this table and the license differ, the license decides.
+
+elek.io Desktop has its own license, and elek.io Cloud gets its own terms with its release.
