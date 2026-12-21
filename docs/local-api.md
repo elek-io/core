@@ -119,7 +119,7 @@ A path no route matches answers `404` with a message and nothing else, so branch
 }
 ```
 
-A request whose path holds a raw backslash never reaches routing. The server answers `400` with an empty body, so that one status carries no JSON at all. Two requests that look like it are not refused:
+A request whose path holds a raw backslash or a percent-encoded dot segment, such as `%2e%2e`, never reaches routing. The server answers `400` with an empty body, so that one status carries no JSON at all. Two requests that look like it are not refused:
 
 - A percent-encoded `%5C` is decoded to a backslash before the path is matched, and that backslash belongs to a segment instead of separating two. `GET /content%5Cv1/projects/count` answers `404` with the message `Not Found - /content\v1/projects/count`.
   - `projectId`, `assetId` and `entryId` take a UUID, so one holding a `%5C` fails its schema with `422`.
