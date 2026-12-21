@@ -26,6 +26,6 @@ These moves add, remove or rename no export of any entry point and change no pub
 - The bundle holds an "Open in" menu for ChatGPT, Claude, Perplexity, Grok and Cursor. Scalar shows it only for a document those apps can reach, so the page Core serves on loopback shows none of it.
 - The page still loads no font and asks no host but the one it came from.
 
-**`chokidar` moved from 6.0.0 to 6.0.1.** Core's CLI carries it inside `dist/cli` for `elek generate:types --watch`, which now notices a directory symlink that replaces a watched file.
+**`chokidar` moved from 6.0.0 to 6.0.1.** Core's CLI carries it inside `dist/cli` for `elek generate:types --watch`, which regenerates on an Entry change as before.
 
 **`docs/api-clients.md` covers TypeScript 7.1.** TypeScript 7.1 compiles generated clients and types without tsdown's deprecation warning, and needs the same `tsconfig.json` as 7.0.
