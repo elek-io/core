@@ -14,7 +14,7 @@ Five packages they bring moved with them: `@scalar/client-side-rendering` 0.4.29
 
 These moves add, remove or rename no export of any entry point and change no public type. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
 
-- **`hono` 5 is ESM only and asks for Node 22.12.0 or later.** Core is ESM and runs on Node 24, and the local API serves every route as before.
+- **`hono` 5 is ESM only and asks for Node 22.12.0 or later.** Core is ESM and runs on Node 24. The local API serves every route as before, and its log records still name the Project, Collection, Entry or Asset a request addressed.
 - **An install resolves one copy of `hono`**, because `@scalar/hono-api-reference` 0.12.34 accepts `hono@^4.12.5 || ^5.0.0`.
 - **`@hono/node-server` 2.1.13 is a security release** of the server the local API runs on, with eight advisories fixed.
 - **The page `elek api:start` serves at `/` now declares its language**, `<html lang="en">`, and is otherwise the same HTML.
