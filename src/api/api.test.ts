@@ -210,6 +210,8 @@ describe('API', function () {
     // The Open API Client button opens client.scalar.com with the address of
     // the reader's API in its query string
     expect(configuration['hideClientButton']).toEqual(true);
+    // The Open in menu hands an operation to a third-party AI app
+    expect(configuration['hideOpenInAiLinks']).toEqual(true);
   });
 
   it('serves the bundle the reference page runs on', async function () {

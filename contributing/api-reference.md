@@ -13,7 +13,7 @@ Scalar's typefaces were a second request of the same kind, served only from `fon
 
 So the renderer's `cdn` option points at Core's own route, a set of switches turns off what would reach Scalar at runtime or on a click, and the bundle ships inside the package. [`../src/api/lib/reference.ts`](../src/api/lib/reference.ts) holds the route and finds the file, [`../src/api/index.ts`](../src/api/index.ts) holds the switches.
 
-The bundle also holds an "Open in" menu that hands an operation to ChatGPT, Claude, Perplexity, Grok or Cursor. Scalar shows it only for a document those apps can reach, and Core serves its document on loopback, so the page renders no such menu and Core sets no switch for it.
+The bundle also holds an "Open in" menu that hands an operation to ChatGPT, Claude, Perplexity, Grok or Cursor. Scalar shows it only for a document those apps can reach, and Core's document on loopback is none. `hideOpenInAiLinks` turns the menu off all the same, so the page does not depend on how Scalar judges an address.
 
 ## Where the bundle comes from
 
@@ -46,7 +46,7 @@ The pinned renderer takes `^4.12.5 || ^5.0.0`, so `hono` is on the 5 line. The n
 ## What a change here has to keep true
 
 - The page names no absolute address, so a browser asks the host it came from and no other.
-- `showDeveloperTools`, `agent`, `proxyUrl` and `hideClientButton` stay as they are, or the page offers Scalar's account features, lets a request go through Scalar's proxy, or carries the address of the reader's API to `client.scalar.com` in a sidebar button.
+- `showDeveloperTools`, `agent`, `proxyUrl`, `hideClientButton` and `hideOpenInAiLinks` stay as they are, or the page offers Scalar's account features, lets a request go through Scalar's proxy, carries the address of the reader's API to `client.scalar.com` in a sidebar button, or offers to hand an operation to a third-party AI app.
 - Every server variable in the OpenAPI document carries a string default. A number leaves the placeholder in the server URL, and a test request throws on it instead of reaching the API.
 - The license notice names the file beside it and every license that file carries. Core ships a third-party file, so it ships what that file is licensed under, the components Scalar vendors into its bundle included.
 
