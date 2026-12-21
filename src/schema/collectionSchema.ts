@@ -77,10 +77,7 @@ export const createCollectionSchema = collectionFileShapeSchema
   })
   .extend({
     projectId: uuidSchema.readonly(),
-    /**
-     * Limits the Collection to one Entry. Left out, it holds a list, which
-     * is what every Collection was before this option existed.
-     */
+    /** Limits the Collection to one Entry. Left out, it holds a list. */
     holdsOneEntry: z.boolean().optional(),
   })
   .superRefine(entryTitleFieldDefinitionSuperRefinement)

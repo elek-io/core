@@ -322,7 +322,7 @@ const collection = await core.collections.create({
 });
 ```
 
-Passing `holdsOneEntry: true` to `create()` limits the Collection to one Entry, which is where one-off content such as contact details belongs. Left out, the Collection holds a list, which is what every Collection created before this option did.
+Passing `holdsOneEntry: true` to `create()` limits the Collection to one Entry, which is where one-off content such as contact details belongs. Left out, the Collection holds a list.
 
 - `core.entries.create()` throws `Conflict` naming the Entry the Collection already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
 - That count is a scan-then-write, the assumption uniqueness makes as well, see [`fields.md`](./fields.md#uniqueness). Two `create()` calls at once can both pass it, so a caller that writes in parallel serializes them itself.
