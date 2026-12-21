@@ -1,22 +1,25 @@
 import Fs from 'fs-extra';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import Path from 'node:path';
 import type { ZodType } from 'zod';
+import { z } from '@hono/zod-openapi';
 import { CoreError } from '../util/shared.js';
 import {
   collectionFileSchema,
   componentFileSchema,
   contractFileSchema,
   destinationFileSchema,
+  entryFileSchema,
   fileReferenceSchema,
   objectTypeSchema,
   projectBranchSchema,
   projectFileSchema,
+  upgradeableFileSchema,
   type CollectionFile,
   type ComponentFile,
   type ContractFile,
   type DestinationFile,
   type ElekIoCoreOptions,
+  type EntryFile,
   type FileReference,
   type ObjectType,
   type ProjectFile,
@@ -24,8 +27,10 @@ import {
   type ServiceType,
   type UnreadableObject,
   type Uuid,
+  type Version,
 } from '../schema/index.js';
 import { notOnDraftError } from '../util/git.js';
+import { migrateEntryFile } from './migrations/index.js';
 import { unreadableOf } from '../util/unreadable.js';
 import {
   files,
@@ -69,35 +74,6 @@ export abstract class AbstractEntityService extends AbstractService {
   }
 
   /**
-   * The upgrade whose own calls are running right now, as the Project path
-   * and the branch it drove that Project's working tree onto.
-   * `assertOnDraft` reads it to let those calls write on that branch.
-   *
-   * An `AsyncLocalStorage`, so the allowance reaches the upgrade's own call
-   * chain and nothing else. Static, because the upgrade runs in
-   * `ProjectService` and those writes run in its sibling services.
-   *
-   * @see ../../contributing/error-handling-internals.md
-   */
-  private static readonly upgrade = new AsyncLocalStorage<{
-    projectPath: string;
-    branch: string;
-  }>();
-
-  /**
-   * Runs the body with its own writes to `projectPath` allowed on `branch`
-   * beside `draft`. The allowance ends with the body, whatever it does, so a
-   * failed upgrade leaves no Project writable off `draft`.
-   */
-  protected static upgradingOn<T>(
-    projectPath: string,
-    branch: string,
-    body: () => Promise<T>
-  ): Promise<T> {
-    return AbstractEntityService.upgrade.run({ projectPath, branch }, body);
-  }
-
-  /**
    * Throws a logged `CoreError.preconditionFailed` when the Project's
    * working tree is off `draft`, the branch Core commits every change to.
    * Called by every method that writes Project content or pushes, right
@@ -126,7 +102,7 @@ export abstract class AbstractEntityService extends AbstractService {
     // An upgrade in flight, on the branch it switched the tree to itself,
     // and only for the upgrade's own calls. Every other caller keeps the
     // refusal, so nothing lands on a branch a failed upgrade deletes
-    const upgrade = AbstractEntityService.upgrade.getStore();
+    const upgrade = AbstractEntityService.upgradeInFlight();
     if (
       branch !== '' &&
       upgrade?.projectPath === projectPath &&
@@ -154,6 +130,57 @@ export abstract class AbstractEntityService extends AbstractService {
       this.pathTo.projectFile(projectId),
       projectFileSchema
     );
+  }
+
+  /**
+   * Reads an Entry file, fast-pathing a current-version file and falling back
+   * to `migrateEntryFile(unsafeRead)` only on a shape mismatch, which arrives
+   * as the `ZodError` on the cause of the read's own failure, so an Entry a
+   * pull brought in is migrated rather than refused. Any other read error is
+   * a real failure and propagates.
+   *
+   * The migration starts from the Core version of `project.json`, read on
+   * that fallback alone. It carries no version guard, because every scan
+   * that calls it in a loop guards its Project once at its entry point.
+   */
+  protected async readMigratedEntryFile(
+    projectId: Uuid,
+    entryFilePath: string
+  ): Promise<EntryFile> {
+    try {
+      return await this.jsonFileService.read(entryFilePath, entryFileSchema);
+    } catch (error) {
+      if (!(error instanceof CoreError && error.cause instanceof z.ZodError)) {
+        throw error;
+      }
+      const projectFile = await this.readProjectFile(projectId);
+      return migrateEntryFile(
+        projectFile.coreVersion,
+        await this.jsonFileService.unsafeRead(entryFilePath)
+      );
+    }
+  }
+
+  /**
+   * The Core version of `project.json` as it was at `commitHash`, which
+   * every read of a file at that commit migrates from.
+   *
+   * No other file carries a Core version, so every file in a commit has the
+   * shape the `project.json` of that same commit names.
+   *
+   * @see ../../contributing/migration-and-history-flow.md
+   */
+  protected async readProjectVersionAtCommit(
+    projectId: Uuid,
+    commitHash: string
+  ): Promise<Version> {
+    const content = await this.gitService.getFileContentAtCommit(
+      this.pathTo.project(projectId),
+      this.pathTo.projectFile(projectId),
+      commitHash
+    );
+    const projectFile = upgradeableFileSchema.parse(JSON.parse(content));
+    return projectFile.coreVersion;
   }
 
   /**

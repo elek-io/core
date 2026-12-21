@@ -34,6 +34,7 @@ import {
   type CollectionMapping,
   type ComponentFile,
   type Contract,
+  type ContractCopy,
   type ContractFile,
   type ContractOrigin,
   type ContractVersionFile,
@@ -63,6 +64,7 @@ import {
   type SwitchDestinationVersionProps,
   type UpdateDestinationProps,
   type Uuid,
+  type Version,
   type Value,
 } from '../schema/index.js';
 import { collectionUpdateProps } from '../util/collection.js';
@@ -118,13 +120,11 @@ export class DestinationService
   extends AbstractEntityService
   implements CrudServiceWithListCount<Destination>
 {
-  private coreVersion: string;
   private contractService: ContractService;
   private collectionService: CollectionService;
   private componentService: ComponentService;
 
   public constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -144,7 +144,6 @@ export class DestinationService
       jsonFileService,
       cacheService
     );
-    this.coreVersion = coreVersion;
     this.contractService = contractService;
     this.collectionService = collectionService;
     this.componentService = componentService;
@@ -171,6 +170,7 @@ export class DestinationService
       createDestinationSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
 
     return this.mutating(
@@ -200,7 +200,6 @@ export class DestinationService
         const destinationFile: DestinationFile = {
           objectType: 'destination',
           id,
-          coreVersion: this.coreVersion,
           created: datetime(),
           updated: null,
           name: validatedProps.name,
@@ -234,6 +233,7 @@ export class DestinationService
       readDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         const destinationFilePath = this.pathTo.destinationFile(
           validatedProps.projectId,
           validatedProps.id
@@ -251,7 +251,15 @@ export class DestinationService
           destinationFilePath,
           validatedProps.commitHash
         );
-        return this.toDestination(this.migrate(JSON.parse(content)));
+        return this.toDestination(
+          this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          )
+        );
       }
     );
   }
@@ -268,6 +276,7 @@ export class DestinationService
       destinationHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -302,6 +311,7 @@ export class DestinationService
       updateDestinationSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
 
     return this.mutating(
@@ -384,6 +394,7 @@ export class DestinationService
       deleteDestinationSchema
     );
     await this.assertNotProvisioned('delete', projectId);
+    await this.assertProjectOpens('delete', projectId);
     await this.assertOnDraft('delete', projectId);
 
     return this.mutating(
@@ -433,6 +444,7 @@ export class DestinationService
       listDestinationsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('list', validatedProps.projectId);
         const limit = validatedProps.limit ?? 15;
         const offset = validatedProps.offset ?? 0;
         const ids = await this.destinationIds(validatedProps.projectId);
@@ -467,6 +479,7 @@ export class DestinationService
       countDestinationsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('count', validatedProps.projectId);
         return (await this.destinationIds(validatedProps.projectId)).length;
       }
     );
@@ -485,15 +498,19 @@ export class DestinationService
   }
 
   /**
-   * Migrates a potentially outdated Destination file to the current schema.
+   * Migrates a potentially outdated Destination file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedDestinationFile: unknown) {
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedDestinationFile: unknown
+  ) {
     return migrateDestinationFile(
-      this.coreVersion,
+      fromVersion,
       potentiallyOutdatedDestinationFile
     );
   }
@@ -518,6 +535,7 @@ export class DestinationService
       checkDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('check', validatedProps.projectId);
         const { destination, contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -593,6 +611,7 @@ export class DestinationService
       checkAllDestinationSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('checkAll', validatedProps.projectId);
         const { destination, contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -627,6 +646,10 @@ export class DestinationService
       newerDestinationVersionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens(
+          'newerVersions',
+          validatedProps.projectId
+        );
         const destination = await this.read({
           projectId: validatedProps.projectId,
           id: validatedProps.id,
@@ -668,6 +691,7 @@ export class DestinationService
       keepDestinationVersionSchema
     );
     await this.assertNotProvisioned('keepVersion', projectId);
+    await this.assertProjectOpens('keepVersion', projectId);
     await this.assertOnDraft('keepVersion', projectId);
 
     return this.mutating(
@@ -816,6 +840,7 @@ export class DestinationService
       switchDestinationVersionSchema
     );
     await this.assertNotProvisioned('switchVersion', projectId);
+    await this.assertProjectOpens('switchVersion', projectId);
     await this.assertOnDraft('switchVersion', projectId);
 
     return this.mutating(
@@ -880,6 +905,7 @@ export class DestinationService
       checkMappingSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('checkMapping', validatedProps.projectId);
         const { destination, contract } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -927,6 +953,7 @@ export class DestinationService
       destinationValuesSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('values', validatedProps.projectId);
         const { contract, mapping } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
@@ -992,6 +1019,10 @@ export class DestinationService
       createdCollectionsSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens(
+          'createdCollections',
+          validatedProps.projectId
+        );
         const destination = await this.read({
           projectId: validatedProps.projectId,
           id: validatedProps.id,
@@ -1033,6 +1064,7 @@ export class DestinationService
       createFromContractSchema
     );
     await this.assertNotProvisioned('createCollection', projectId);
+    await this.assertProjectOpens('createCollection', projectId);
     await this.assertOnDraft('createCollection', projectId);
 
     return this.mutating(
@@ -1237,6 +1269,7 @@ export class DestinationService
       createContractFieldSchema
     );
     await this.assertNotProvisioned('createFieldDefinition', projectId);
+    await this.assertProjectOpens('createFieldDefinition', projectId);
     await this.assertOnDraft('createFieldDefinition', projectId);
 
     return this.mutating(
@@ -1378,7 +1411,7 @@ export class DestinationService
     projectId: Uuid,
     through: {
       destination: DestinationFile;
-      contract: Contract;
+      contract: ContractCopy;
       mapping: Mapping;
     }
   ): Promise<DestinationIssue[]> {
@@ -1556,7 +1589,6 @@ export class DestinationService
           file: {
             objectType: 'contract',
             id,
-            coreVersion: this.coreVersion,
             created: datetime(),
             updated: null,
             name: contract.name,
@@ -1630,7 +1662,7 @@ export class DestinationService
     isWaitingVersion = false
   ): Promise<{
     destination: DestinationFile;
-    contract: Contract;
+    contract: ContractCopy;
     mapping: Mapping;
   }> {
     const destination = await this.read({ projectId, id });
@@ -1839,7 +1871,7 @@ export class DestinationService
   private async planComponents(props: {
     projectId: Uuid;
     destination: DestinationFile;
-    contract: Contract;
+    contract: ContractCopy;
     fieldDefinitions: readonly FieldDefinitionOrGroup[];
   }): Promise<{ held: Map<Uuid, Uuid>; toCreate: ComponentFile[] }> {
     const needed = contractComponentsNeeded({
@@ -2104,7 +2136,10 @@ function withoutVersions(kept: KeptContract): ContractFile {
  * Collection of the Contract nothing names is one no Mapping, Value or
  * create can be about.
  */
-function contractCollectionOf(contract: Contract, id: Uuid): CollectionFile {
+function contractCollectionOf(
+  contract: ContractCopy,
+  id: Uuid
+): CollectionFile {
   const collection = contract.collections.find((candidate) => {
     return candidate.id === id;
   });

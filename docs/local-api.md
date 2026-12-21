@@ -45,7 +45,7 @@ All content routes are mounted under `/content/v1`. Each resource offers the sam
 
 | Method | Path | Returns |
 | --- | --- | --- |
-| GET | `/content/v1/projects` | `PaginatedList<Project>` |
+| GET | `/content/v1/projects` | `PaginatedList<Project, UnreadableProject>` |
 | GET | `/content/v1/projects/count` | `number` |
 | GET | `/content/v1/projects/{projectId}` | `Project` |
 | GET | `/content/v1/projects/{projectId}/collections` | `PaginatedList<Collection>` |
@@ -77,7 +77,9 @@ List endpoints take `limit` and `offset` query parameters. Both are passed strai
 }
 ```
 
-```
+The Projects list answers an `UnreadableProject` for each one instead, which carries the Project's `name` and its `remoteOriginUrl` beside the id and the error, both `null` where Core reads neither. `GET /openapi.json` describes it.
+
+```http
 GET /content/v1/projects/3f2504e0-4f89-41d3-9a0c-0305e82c3301/collections/blog-posts/entries?limit=10&offset=20
 ```
 
@@ -189,7 +191,7 @@ So open the reference at `http://localhost:31310`, where the request is same-ori
 
 Requests are logged through Core's logger, never as the URL. A log file can be handed to someone else, and both a `{collectionIdOrSlug}` segment and a query parameter carry whatever the caller sent. What a record holds instead is the matched route pattern and the ids the request addressed, so:
 
-```
+```http
 GET /content/v1/projects/<project-uuid>/collections/blog-posts
 ```
 

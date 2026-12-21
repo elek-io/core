@@ -234,7 +234,7 @@ export const countDestinationsSchema = z.strictObject({
 export type CountDestinationsProps = z.infer<typeof countDestinationsSchema>;
 
 export const migrateDestinationSchema = z.looseObject(
-  destinationFileSchema.pick({ id: true, coreVersion: true }).shape
+  destinationFileSchema.pick({ id: true }).shape
 );
 export type MigrateDestinationProps = z.infer<typeof migrateDestinationSchema>;
 

@@ -1,5 +1,4 @@
 import Fs from 'fs-extra';
-import { z } from '@hono/zod-openapi';
 import {
   assetFileSchema,
   entryFileSchema,
@@ -27,7 +26,6 @@ import {
   type FoundReference,
 } from '../util/valueReferences.js';
 import { AbstractEntityService } from './AbstractEntityService.js';
-import { migrateEntryFile } from './migrations/index.js';
 import type { GitService } from './GitService.js';
 import type { CacheService } from './CacheService.js';
 import type { JsonFileService } from './JsonFileService.js';
@@ -46,10 +44,7 @@ import type { PathTo } from '../util/node.js';
  * @see ../../contributing/reference-integrity.md
  */
 export class ReferenceService extends AbstractEntityService {
-  private coreVersion: string;
-
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -66,36 +61,26 @@ export class ReferenceService extends AbstractEntityService {
       jsonFileService,
       cacheService
     );
-
-    this.coreVersion = coreVersion;
   }
 
   /**
    * Reads an Entry file, fast-pathing a current-version file (which also
    * populates the cache) and falling back to `migrateEntryFile(unsafeRead)`
-   * only on a shape mismatch, which arrives as the `ZodError` on the cause of
-   * the read's own failure. Older Entries (brought in by a pull or merge) may
-   * predate the current schema, so they are upgraded through the migration
-   * chain instead of throwing. Any other read error (a corrupt file, a
-   * permission error or an ENOENT race) is a real failure and propagates.
+   * only on a Zod shape mismatch. Older Entries, such as those a pull brought
+   * in, are upgraded through the migration chain instead of throwing. Any
+   * other read error is a real failure and propagates.
    *
-   * Shared by every on-demand Entry scan: the reverse and sync reference gates
-   * here, plus `EntryService.findUniqueValueConflicts` (uniqueness).
+   * The migration starts from the Core version of the Project's own
+   * `project.json`, read on that fallback alone. Shared by every on-demand
+   * Entry scan, `EntryService.findUniqueValueConflicts` included, which guard
+   * the Project once and then read every Entry without the guard.
    */
   public async readEntryFileMigrating(
+    projectId: Uuid,
     entryFilePath: string
   ): Promise<EntryFile> {
-    try {
-      return await this.jsonFileService.read(entryFilePath, entryFileSchema);
-    } catch (error) {
-      if (!(error instanceof CoreError && error.cause instanceof z.ZodError)) {
-        throw error;
-      }
-      return migrateEntryFile(
-        this.coreVersion,
-        await this.jsonFileService.unsafeRead(entryFilePath)
-      );
-    }
+    await this.assertProjectOpens('readEntryFileMigrating', projectId);
+    return this.readMigratedEntryFile(projectId, entryFilePath);
   }
 
   /**
@@ -113,6 +98,7 @@ export class ReferenceService extends AbstractEntityService {
   public async findEntriesReferencing(
     target: ReferenceTarget
   ): Promise<ReferencingEntry[]> {
+    await this.assertProjectOpens('findEntriesReferencing', target.projectId);
     const results: ReferencingEntry[] = [];
     const isSkippingUnreadable =
       'entryId' in target && (await this.isUnreadableEntry(target));
@@ -157,7 +143,10 @@ export class ReferenceService extends AbstractEntityService {
         );
         let entryFile: EntryFile;
         try {
-          entryFile = await this.readEntryFileMigrating(entryFilePath);
+          entryFile = await this.readMigratedEntryFile(
+            target.projectId,
+            entryFilePath
+          );
         } catch (error) {
           if (isSkippingUnreadable) {
             continue;
@@ -262,6 +251,7 @@ export class ReferenceService extends AbstractEntityService {
   public async findDanglingReferences(
     projectId: string
   ): Promise<DanglingReference[]> {
+    await this.assertProjectOpens('findDanglingReferences', projectId);
     const results: DanglingReference[] = [];
 
     for (const collectionReference of await this.listReferences(
@@ -276,7 +266,8 @@ export class ReferenceService extends AbstractEntityService {
         collectionId
       )) {
         const entryId = entryReference.id;
-        const entryFile = await this.readEntryFileMigrating(
+        const entryFile = await this.readMigratedEntryFile(
+          projectId,
           this.pathTo.entryFile(projectId, collectionId, entryId)
         );
 
@@ -348,6 +339,7 @@ export class ReferenceService extends AbstractEntityService {
     resolver: ComponentResolver,
     componentPath: ReferenceComponentPathSegment[] = []
   ): Promise<EntryReferenceIssue[]> {
+    await this.assertProjectOpens('validateValueReferences', projectId);
     const issues: EntryReferenceIssue[] = [];
 
     for (const fieldDef of fieldDefinitions) {

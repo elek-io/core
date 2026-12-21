@@ -106,7 +106,6 @@ function collection(
   return {
     objectType: 'collection',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { singular: { en: 'Car' }, plural: { en: 'Cars' } },
@@ -123,7 +122,6 @@ function component(id: string): ComponentFile {
   return {
     objectType: 'component',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { en: 'Hero' },
@@ -138,6 +136,7 @@ function contractOf(props: {
   components?: ComponentFile[];
 }): Contract {
   return {
+    coreVersion: '0.28.0',
     name: '@acme/dealer-site',
     version: '1.0.0',
     collections: props.collections,
@@ -149,7 +148,6 @@ function entryOf(values: Record<string, Value>): EntryFile {
   return {
     objectType: 'entry',
     id: ids.entry,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     values,
@@ -408,6 +406,40 @@ describe('mappingIssuesOf', function () {
     });
 
     expect(issues).toEqual([]);
+  });
+});
+
+describe('entryIssuesOf, a required field empty in one language', function () {
+  const bilingual: ProjectLanguages = ['en', 'de'];
+  const cars = collection(ids.cars, [textField()]);
+
+  /** What a Release reads about one Entry whose title holds `content` */
+  const issuesOf = (content: Partial<Record<'en' | 'de', string | null>>) =>
+    entryIssuesOf({
+      destinationId: ids.destination,
+      contract: contractOf({ collections: [cars] }),
+      mapping: mappingOf({
+        [ids.cars]: { from: ids.cars, fields: [ids.titleField] },
+      }),
+      collection: cars,
+      entry: entryOf({ title: stringValue(content) }),
+      languages: bilingual,
+    });
+
+  it('names the field and the language the required field is empty in', function () {
+    expect(issuesOf({ en: 'Contact', de: null })).toMatchObject([
+      {
+        issue: 'missing_required',
+        contractFieldSlug: 'title',
+        fieldSlug: 'title',
+        language: 'de',
+        entryId: ids.entry,
+      },
+    ]);
+  });
+
+  it('takes the Entry once every language holds a word', function () {
+    expect(issuesOf({ en: 'Contact', de: 'Kontakt' })).toEqual([]);
   });
 });
 

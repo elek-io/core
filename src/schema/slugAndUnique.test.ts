@@ -59,7 +59,6 @@ function makeCollectionFile(fieldDefinitions: unknown[]) {
   return {
     objectType: 'collection',
     id: uuid(),
-    coreVersion: '1.0.0',
     created: ISO,
     updated: null,
     name: { singular: { en: 'Product' }, plural: { en: 'Products' } },
@@ -95,7 +94,6 @@ function makeComponentFile(fieldDefinitions: unknown[]) {
   return {
     objectType: 'component',
     id: uuid(),
-    coreVersion: '1.0.0',
     created: ISO,
     updated: null,
     name: { en: 'Hero' },
@@ -160,14 +158,14 @@ describe('slugFieldDefinitionSchema', () => {
 describe('unique field cannot have a default value', () => {
   it('rejects a unique string field with a non-null default', () => {
     const result = stringFieldDefinitionSchema.safeParse(
-      makeTextFieldDef({ isUnique: true, defaultValue: 'foo' })
+      makeTextFieldDef({ isUnique: true, defaultValue: { en: 'foo' } })
     );
     expect(result.success).toBe(false);
   });
 
   it('allows a non-unique string field with a default', () => {
     const result = stringFieldDefinitionSchema.safeParse(
-      makeTextFieldDef({ isUnique: false, defaultValue: 'foo' })
+      makeTextFieldDef({ isUnique: false, defaultValue: { en: 'foo' } })
     );
     expect(result.success).toBe(true);
   });

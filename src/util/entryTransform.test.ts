@@ -263,7 +263,7 @@ describe('transformEntryValues', () => {
     expect(result.issues).toHaveLength(0);
   });
 
-  it('populates added field with defaultValue', () => {
+  it('populates added field with its default in each language', () => {
     const existingId = uuid();
     const newId = uuid();
     const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
@@ -273,7 +273,7 @@ describe('transformEntryValues', () => {
         id: newId,
         slug: 'subtitle',
         isRequired: true,
-        defaultValue: 'Default text',
+        defaultValue: { en: 'Contact', de: 'Kontakt' },
       }),
     ];
     const values: Record<string, Value> = {
@@ -294,9 +294,77 @@ describe('transformEntryValues', () => {
     expect(result.values['subtitle']).toEqual({
       objectType: 'value',
       valueType: 'string',
-      content: { en: 'Default text', de: 'Default text' },
+      content: { en: 'Contact', de: 'Kontakt' },
     });
     expect(result.issues).toHaveLength(0);
+  });
+
+  it('leaves a language the added field has no default for empty', () => {
+    const existingId = uuid();
+    const newId = uuid();
+    const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
+    const newDefs = [
+      makeTextField({ id: existingId, slug: 'title' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        defaultValue: { en: 'Contact' },
+      }),
+    ];
+    const values: Record<string, Value> = {
+      title: makeStringValue({ en: 'Hello', de: 'Hello' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.values['subtitle']).toEqual({
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: 'Contact', de: null },
+    });
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('names the language a required added field is left empty in', () => {
+    const existingId = uuid();
+    const newId = uuid();
+    const oldDefs = [makeTextField({ id: existingId, slug: 'title' })];
+    const newDefs = [
+      makeTextField({ id: existingId, slug: 'title' }),
+      makeTextField({
+        id: newId,
+        slug: 'subtitle',
+        isRequired: true,
+        defaultValue: { en: 'Contact' },
+      }),
+    ];
+    const values: Record<string, Value> = {
+      title: makeStringValue({ en: 'Hello', de: 'Hello' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'missing_required', fieldSlug: 'subtitle', language: 'de' },
+    ]);
   });
 
   it('reports missing_required for added required field without default', () => {
@@ -328,11 +396,20 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]!.issue).toBe('missing_required');
+    // One per language, because a required field is open in each of them
+    expect(result.issues).toHaveLength(2);
+    expect(result.issues.map((issue) => issue.issue)).toEqual([
+      'missing_required',
+      'missing_required',
+    ]);
     expect(result.issues[0]!.fieldSlug).toBe('email');
     expect(result.issues[0]!.entryId).toBe(entryId);
     expect(result.issues[0]!.collectionId).toBe(collectionId);
+    expect(
+      result.issues.map((issue) =>
+        issue.issue === 'missing_required' ? issue.language : undefined
+      )
+    ).toEqual(['en', 'de']);
   });
 
   it('reports type_mismatch when valueType changes', () => {
@@ -376,6 +453,8 @@ describe('transformEntryValues', () => {
     expect(issue.issue === 'type_mismatch' && issue.currentValue).toEqual(
       makeStringValue({ en: 'not a number', de: 'not a number' })
     );
+    // A changed valueType is no question of one language
+    expect(issue).not.toHaveProperty('language');
   });
 
   it('reports constraint_violation when value fails new constraints', () => {
@@ -401,8 +480,75 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]!.issue).toBe('constraint_violation');
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'title', language: 'en' },
+      { issue: 'constraint_violation', fieldSlug: 'title', language: 'de' },
+    ]);
+  });
+
+  it('names only the language a tightened max refuses', () => {
+    const fieldId = uuid();
+    const oldDefs = [makeTextField({ id: fieldId, slug: 'words' })];
+    const newDefs = [makeTextField({ id: fieldId, slug: 'words', max: 3 })];
+    const values: Record<string, Value> = {
+      words: makeStringValue({ en: 'Hi', de: 'Kontaktieren' }),
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'words', language: 'de' },
+    ]);
+  });
+
+  it('names no language where the refusal is of the one list a dynamic field holds', () => {
+    const fieldId = uuid();
+    const dynamicField = (min: number | null): FieldDefinition => ({
+      id: fieldId,
+      slug: 'blocks',
+      valueType: 'component' as const,
+      fieldType: 'dynamic' as const,
+      label: { en: 'Blocks', de: 'Blocks' },
+      description: null,
+      isRequired: false,
+      isDisabled: false,
+      isUnique: false,
+      inputWidth: '12' as const,
+      ofComponents: [],
+      min,
+      max: null,
+    });
+    const oldDefs = [dynamicField(null)];
+    const newDefs = [dynamicField(1)];
+    const values: Record<string, Value> = {
+      blocks: { objectType: 'value', valueType: 'component', content: [] },
+    };
+    const changes = diffFieldDefinitions(oldDefs, newDefs);
+
+    const result = transformEntryValues(
+      entryId,
+      collectionId,
+      values,
+      oldDefs,
+      newDefs,
+      changes,
+      languages,
+      () => []
+    );
+
+    expect(result.issues).toMatchObject([
+      { issue: 'constraint_violation', fieldSlug: 'blocks' },
+    ]);
+    expect(result.issues[0]!).not.toHaveProperty('language');
   });
 
   it('includes transformedValues in issues', () => {
@@ -428,7 +574,7 @@ describe('transformEntryValues', () => {
       languages
     );
 
-    expect(result.issues).toHaveLength(1);
+    expect(result.issues).toHaveLength(2);
     expect(result.issues[0]!.transformedValues['title']).toEqual(
       makeStringValue({ en: 'Hello', de: 'Hello' })
     );

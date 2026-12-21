@@ -84,8 +84,8 @@ describe('CollectionService', function () {
       projectId: project.id,
       id: collection.id,
     });
-    // What every caller used to send back, which carried four keys only the
-    // file holds. TypeScript does not check a key in a spread
+    // What every caller used to send back, which carried three keys only
+    // the file holds. TypeScript does not check a key in a spread
     const updating = core.collections.update({
       ...read,
       ...collectionUpdateProps(project.id, read),
@@ -94,7 +94,6 @@ describe('CollectionService', function () {
 
     await expect(updating).rejects.toMatchObject({ type: 'BadRequest' });
     await expect(updating).rejects.toThrow('objectType');
-    await expect(updating).rejects.toThrow('coreVersion');
     await expect(updating).rejects.toThrow('created');
     await expect(updating).rejects.toThrow('updated');
     // The keys are on the cause as well, so an app names them itself
@@ -104,7 +103,7 @@ describe('CollectionService', function () {
     expect(cause instanceof ZodError ? cause.issues : []).toEqual([
       expect.objectContaining({
         code: 'unrecognized_keys',
-        keys: ['objectType', 'coreVersion', 'created', 'updated'],
+        keys: ['objectType', 'created', 'updated'],
       }),
     ]);
     expect(
@@ -1828,9 +1827,9 @@ describe('CollectionService - the field definition that titles an Entry', functi
       expect(reader.collections.isCollection(withoutTheChoice)).toBe(false);
 
       // The path an older Project's upgrade takes refuses it too
-      expect(() => reader.collections.migrate(withoutTheChoice)).toThrow(
-        expect.objectContaining({ type: 'BadRequest' })
-      );
+      expect(() =>
+        reader.collections.migrate(project.coreVersion, withoutTheChoice)
+      ).toThrow(expect.objectContaining({ type: 'BadRequest' }));
     } finally {
       // Back to what Core wrote, so the Project is left as it was found
       await Fs.writeFile(filePath, asWritten);
@@ -1838,5 +1837,125 @@ describe('CollectionService - the field definition that titles an Entry', functi
     }
 
     await core.collections.delete({ projectId: project.id, id: created.id });
+  });
+});
+
+describe('CollectionService - a default per language', function () {
+  let project: Project & { destroy: () => Promise<void> };
+
+  /** A text field of the theme, with the default it gives per language */
+  const wordsField = (
+    id: string,
+    defaultValue: Record<string, string> | null,
+    isRequired = false
+  ) => ({
+    id,
+    slug: 'contact-label',
+    valueType: 'string' as const,
+    fieldType: 'text' as const,
+    label: { en: 'Contact label', de: 'Beschriftung Kontakt' },
+    description: null,
+    isRequired,
+    isDisabled: false,
+    isUnique: false,
+    inputWidth: '12' as const,
+    min: null,
+    max: null,
+    defaultValue,
+  });
+
+  /**
+   * A Collection of its own holding one Entry, so no test of this describe
+   * depends on whether another one's update went through.
+   */
+  async function navigation(slug: string) {
+    const titleFieldId = uuid();
+    const collection = await core.collections.create({
+      projectId: project.id,
+      icon: 'home',
+      name: {
+        singular: { en: 'Navigation', de: 'Navigation' },
+        plural: { en: 'Navigations', de: 'Navigationen' },
+      },
+      description: { en: 'The words of the theme', de: 'Die Worte des Themes' },
+      slug: { singular: slug, plural: `${slug}s` },
+      holdsOneEntry: true,
+      entryTitleFieldDefinitionId: titleFieldId,
+      fieldDefinitions: [titleFieldDefinition(titleFieldId)],
+    });
+
+    const entry = await core.entries.create({
+      projectId: project.id,
+      collectionId: collection.id,
+      values: {
+        title: {
+          objectType: 'value',
+          valueType: 'string',
+          content: { en: 'Navigation', de: 'Navigation' },
+        },
+      },
+    });
+
+    /** The same Collection, plus one field definition of the theme */
+    const withField = (fieldDefinition: FieldDefinitionOrGroup) => ({
+      projectId: project.id,
+      id: collection.id,
+      icon: 'home' as const,
+      name: collection.name,
+      description: collection.description,
+      slug: collection.slug,
+      entryTitleFieldDefinitionId: titleFieldId,
+      fieldDefinitions: [titleFieldDefinition(titleFieldId), fieldDefinition],
+    });
+
+    return { collectionId: collection.id, entryId: entry.id, withField };
+  }
+
+  beforeAll(async function () {
+    project = await createProject('CollectionService Default Per Language');
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  it('refuses a default in a language the Project does not hold', async function () {
+    const { withField } = await navigation('refused-language');
+
+    await expect(
+      core.collections.update(
+        withField(wordsField(uuid(), { en: 'Contact', fr: 'Contact' }))
+      )
+    ).rejects.toMatchObject({ type: 'BadRequest' });
+  });
+
+  it('refuses a required field whose default leaves a language empty', async function () {
+    const { withField } = await navigation('required-language');
+
+    await expect(
+      core.collections.update(
+        withField(wordsField(uuid(), { en: 'Contact' }, true))
+      )
+    ).rejects.toThrow(/require entry resolutions/);
+  });
+
+  it("starts the Entry with each language's own words", async function () {
+    const { collectionId, entryId, withField } = await navigation('words');
+
+    await core.collections.update(
+      withField(wordsField(uuid(), { en: 'Contact', de: 'Kontakt' }))
+    );
+
+    const entry = await core.entries.read({
+      projectId: project.id,
+      collectionId,
+      id: entryId,
+    });
+
+    expect(entry.values['contact-label']).toEqual({
+      objectType: 'value',
+      valueType: 'string',
+      content: { en: 'Contact', de: 'Kontakt' },
+    });
   });
 });

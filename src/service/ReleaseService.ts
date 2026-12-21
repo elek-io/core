@@ -43,6 +43,7 @@ import {
   type ObjectType,
   type UnreadableObject,
   type UnreadableProjectObject,
+  type Version,
   type VersionedGitTag,
 } from '../schema/index.js';
 import {
@@ -83,14 +84,12 @@ import type { PathTo } from '../util/node.js';
  * @see ../../docs/releases.md
  */
 export class ReleaseService extends AbstractService {
-  private readonly coreVersion: string;
   private gitService: GitService;
   private jsonFileService: JsonFileService;
   private projectService: ProjectService;
   private destinationService: DestinationService;
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -101,7 +100,6 @@ export class ReleaseService extends AbstractService {
   ) {
     super(serviceTypeSchema.enum.Release, options, pathTo, logService);
 
-    this.coreVersion = coreVersion;
     this.gitService = gitService;
     this.jsonFileService = jsonFileService;
     this.projectService = projectService;
@@ -123,6 +121,7 @@ export class ReleaseService extends AbstractService {
     props: ListReleasesProps
   ): Promise<{ list: ReleaseListItem[]; total: number }> {
     return this.validated('list', listReleasesSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const { list: tags } = await this.gitService.tags.list({
         path: this.pathTo.project(props.projectId),
       });
@@ -160,6 +159,7 @@ export class ReleaseService extends AbstractService {
    */
   public changes(props: ReleaseChangesProps): Promise<ReleaseDiff> {
     return this.validated('changes', releaseChangesSchema, props, async () => {
+      await this.assertProjectOpens('changes', props.projectId);
       const projectPath = this.pathTo.project(props.projectId);
       const { list: tags } = await this.gitService.tags.list({
         path: projectPath,
@@ -241,6 +241,7 @@ export class ReleaseService extends AbstractService {
    */
   public prepare(props: PrepareReleaseProps): Promise<ReleasePreparation> {
     return this.validated('prepare', prepareReleaseSchema, props, async () => {
+      await this.assertProjectOpens('prepare', props.projectId);
       const { diff, destinationIssues } = await this.diff(
         'prepare',
         props.projectId
@@ -264,6 +265,7 @@ export class ReleaseService extends AbstractService {
   public create(props: CreateReleaseProps): Promise<ReleaseResult> {
     return this.mutating('create', createReleaseSchema, props, async () => {
       await this.assertNotProvisioned('create', props.projectId);
+      await this.assertProjectOpens('create', props.projectId);
 
       const projectPath = this.pathTo.project(props.projectId);
       const projectFilePath = this.pathTo.projectFile(props.projectId);
@@ -398,6 +400,7 @@ export class ReleaseService extends AbstractService {
       props,
       async () => {
         await this.assertNotProvisioned('createPreview', props.projectId);
+        await this.assertProjectOpens('createPreview', props.projectId);
 
         const projectPath = this.pathTo.project(props.projectId);
         const projectFilePath = this.pathTo.projectFile(props.projectId);
@@ -742,44 +745,56 @@ export class ReleaseService extends AbstractService {
     const toCollections = await this.getCollectionsAtRef(
       projectId,
       projectPath,
-      toRef
+      toRef,
+      toProject.coreVersion
     );
     const fromCollections = await this.getCollectionsAtRef(
       projectId,
       projectPath,
-      fromRef
+      fromRef,
+      fromProject.coreVersion
     );
     const collectionDiff = this.diffCollections(toCollections, fromCollections);
 
-    const toAssets = await this.getAssetsAtRef(projectId, projectPath, toRef);
+    const toAssets = await this.getAssetsAtRef(
+      projectId,
+      projectPath,
+      toRef,
+      toProject.coreVersion
+    );
     const fromAssets = await this.getAssetsAtRef(
       projectId,
       projectPath,
-      fromRef
+      fromRef,
+      fromProject.coreVersion
     );
     const assetDiff = this.diffAssets(toAssets, fromAssets);
 
     const toComponents = await this.getComponentsAtRef(
       projectId,
       projectPath,
-      toRef
+      toRef,
+      toProject.coreVersion
     );
     const fromComponents = await this.getComponentsAtRef(
       projectId,
       projectPath,
-      fromRef
+      fromRef,
+      fromProject.coreVersion
     );
     const componentDiff = this.diffComponents(toComponents, fromComponents);
 
     const toDestinations = await this.getDestinationsAtRef(
       projectId,
       projectPath,
-      toRef
+      toRef,
+      toProject.coreVersion
     );
     const fromDestinations = await this.getDestinationsAtRef(
       projectId,
       projectPath,
-      fromRef
+      fromRef,
+      fromProject.coreVersion
     );
     const destinationDiff = this.diffDestinations(
       toDestinations,
@@ -789,12 +804,14 @@ export class ReleaseService extends AbstractService {
     const toContracts = await this.getContractsAtRef(
       projectId,
       projectPath,
-      toRef
+      toRef,
+      toProject.coreVersion
     );
     const fromContracts = await this.getContractsAtRef(
       projectId,
       projectPath,
-      fromRef
+      fromRef,
+      fromProject.coreVersion
     );
     const contractDiff = this.diffContracts(toContracts, fromContracts);
 
@@ -807,8 +824,8 @@ export class ReleaseService extends AbstractService {
       projectId,
       projectPath,
       allCollectionIds,
-      fromRef,
-      toRef
+      { ref: fromRef, coreVersion: fromProject.coreVersion },
+      { ref: toRef, coreVersion: toProject.coreVersion }
     );
 
     const unreadable: UnreadableProjectObject[] = [];
@@ -1048,7 +1065,8 @@ export class ReleaseService extends AbstractService {
   private async getAssetsAtRef(
     projectId: string,
     projectPath: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<FileAtRef<AssetFile>[]> {
     const assetsPath = this.pathTo.assets(projectId);
     const fileNames = await this.gitService.listTreeAtCommit(
@@ -1071,7 +1089,7 @@ export class ReleaseService extends AbstractService {
           ref,
           assetId,
           'asset',
-          (file) => migrateAssetFile(this.coreVersion, file)
+          (file) => migrateAssetFile(coreVersion, file)
         )
       );
     }
@@ -1088,7 +1106,8 @@ export class ReleaseService extends AbstractService {
     projectId: string,
     projectPath: string,
     collectionId: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<FileAtRef<EntryFile>[]> {
     const entriesPath = this.pathTo.entries(projectId, collectionId);
     const fileNames = await this.gitService.listTreeAtCommit(
@@ -1111,7 +1130,7 @@ export class ReleaseService extends AbstractService {
           ref,
           entryId,
           'entry',
-          (file) => migrateEntryFile(this.coreVersion, file)
+          (file) => migrateEntryFile(coreVersion, file)
         )
       );
     }
@@ -1126,7 +1145,8 @@ export class ReleaseService extends AbstractService {
   private async getCollectionsAtRef(
     projectId: string,
     projectPath: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<FileAtRef<CollectionFile>[]> {
     const collectionsPath = this.pathTo.collections(projectId);
     const folderNames = await this.gitService.listTreeAtCommit(
@@ -1144,7 +1164,7 @@ export class ReleaseService extends AbstractService {
           ref,
           folderName,
           'collection',
-          (file) => migrateCollectionFile(this.coreVersion, file)
+          (file) => migrateCollectionFile(coreVersion, file)
         )
       );
     }
@@ -1159,7 +1179,8 @@ export class ReleaseService extends AbstractService {
   private async getComponentsAtRef(
     projectId: string,
     projectPath: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<FileAtRef<ComponentFile>[]> {
     const componentsPath = this.pathTo.components(projectId);
     const folderNames = await this.gitService.listTreeAtCommit(
@@ -1177,7 +1198,7 @@ export class ReleaseService extends AbstractService {
           ref,
           folderName,
           'component',
-          (file) => migrateComponentFile(this.coreVersion, file)
+          (file) => migrateComponentFile(coreVersion, file)
         )
       );
     }
@@ -1193,7 +1214,8 @@ export class ReleaseService extends AbstractService {
   private async getDestinationsAtRef(
     projectId: string,
     projectPath: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<FileAtRef<DestinationFile>[]> {
     const folderNames = await this.gitService.listTreeAtCommit(
       projectPath,
@@ -1210,7 +1232,7 @@ export class ReleaseService extends AbstractService {
           ref,
           folderName,
           'destination',
-          (file) => migrateDestinationFile(this.coreVersion, file)
+          (file) => migrateDestinationFile(coreVersion, file)
         )
       );
     }
@@ -1230,7 +1252,8 @@ export class ReleaseService extends AbstractService {
   private async getContractsAtRef(
     projectId: string,
     projectPath: string,
-    ref: string
+    ref: string,
+    coreVersion: Version
   ): Promise<KeptContractAtRef[]> {
     const folderNames = await this.gitService.listTreeAtCommit(
       projectPath,
@@ -1246,7 +1269,7 @@ export class ReleaseService extends AbstractService {
         ref,
         folderName,
         'contract',
-        (file) => migrateContractFile(this.coreVersion, file)
+        (file) => migrateContractFile(coreVersion, file)
       );
       const fileNames = await this.gitService.listTreeAtCommit(
         projectPath,
@@ -1698,7 +1721,8 @@ export class ReleaseService extends AbstractService {
   /**
    * Diffs the project file between current and released.
    *
-   * Skips immutable/system-managed fields (id, objectType, created, updated, version, coreVersion).
+   * Skips the fields no edit changes: `id`, `objectType`, `created`,
+   * `updated`, `version` and `coreVersion`, which only an upgrade raises.
    */
   private diffProject(
     current: ProjectFile,
@@ -1850,8 +1874,8 @@ export class ReleaseService extends AbstractService {
     projectId: string,
     projectPath: string,
     allCollectionIds: Set<string>,
-    releasedRef: string,
-    currentRef: string
+    releasedAt: { ref: string; coreVersion: Version },
+    currentAt: { ref: string; coreVersion: Version }
   ): Promise<{
     bump: SemverBump | null;
     entryChanges: EntryChange[];
@@ -1866,13 +1890,15 @@ export class ReleaseService extends AbstractService {
         projectId,
         projectPath,
         collectionId,
-        currentRef
+        currentAt.ref,
+        currentAt.coreVersion
       );
       const releasedEntries = await this.getEntriesAtRef(
         projectId,
         projectPath,
         collectionId,
-        releasedRef
+        releasedAt.ref,
+        releasedAt.coreVersion
       );
 
       const currentById = new Map(currentEntries.map((e) => [e.id, e]));

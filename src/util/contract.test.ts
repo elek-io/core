@@ -1,10 +1,14 @@
+import Semver from 'semver';
 import { describe, expect, it } from 'vitest';
 import type {
   CollectionFile,
   ComponentFile,
   Contract,
   FieldDefinition,
+  TextFieldDefinition,
 } from '../schema/index.js';
+import { installedCoreVersion } from './coreVersion.js';
+import { CoreError } from './shared.js';
 import {
   classifyContractDuplicates,
   contractLanguages,
@@ -23,7 +27,7 @@ const ids = {
   titleField: '00000000-0000-4000-8000-000000000013',
 };
 
-function textField(id: string): FieldDefinition {
+function textField(id: string): TextFieldDefinition {
   return {
     id,
     slug: 'title',
@@ -84,7 +88,6 @@ function collection(
   return {
     objectType: 'collection',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { singular: { en: 'Car' }, plural: { en: 'Cars' } },
@@ -104,7 +107,6 @@ function component(
   return {
     objectType: 'component',
     id,
-    coreVersion: '0.28.0',
     created: '2026-11-24T00:00:00.000Z',
     updated: null,
     name: { en: 'Hero' },
@@ -245,6 +247,7 @@ function contractOf(props: {
   components?: ComponentFile[];
 }): Contract {
   return {
+    coreVersion: installedCoreVersion,
     name: '@acme/dealer-site',
     version: '1.0.0',
     collections: props.collections ?? [],
@@ -399,7 +402,106 @@ describe('parseContract', function () {
   });
 
   it('refuses JSON that is no Contract, naming the file', function () {
+    expect(() =>
+      parseContract(
+        `{ "coreVersion": "${installedCoreVersion}", "name": "@acme/site" }`,
+        where
+      )
+    ).toThrow(`${where} is no Contract:`);
+  });
+
+  it('refuses a Contract that names no Core version, with the step that writes one', function () {
     expect(() => parseContract('{ "name": "@acme/site" }', where)).toThrow(
+      `${where} names no Core version of its own. Export the Contract again with "elek export:contract", commit it and tag that version again.`
+    );
+  });
+
+  it('leaves JSON that is no object at all to the full parse', function () {
+    // Nothing to read a Core version off, so the version check steps aside
+    // and the Contract's own schema says what the file is not
+    expect(() => parseContract('"@acme/site"', where)).toThrow(
+      `${where} is no Contract:`
+    );
+    expect(() => parseContract('null', where)).toThrow(
+      `${where} is no Contract:`
+    );
+  });
+
+  it('refuses a Contract a newer Core exported, naming both versions', function () {
+    const contract = contractOf({});
+    const newer = `${Semver.major(installedCoreVersion)}.${
+      Semver.minor(installedCoreVersion) + 1
+    }.0`;
+
+    let error: unknown = null;
+    try {
+      parseContract(JSON.stringify({ ...contract, coreVersion: newer }), where);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('VersionSkew');
+    expect(error instanceof CoreError && error.reason).toEqual(
+      'newer_core_version'
+    );
+    expect(error instanceof CoreError && error.message).toContain(newer);
+    expect(error instanceof CoreError && error.message).toContain(
+      installedCoreVersion
+    );
+  });
+
+  it('reads a Contract a newer patch of this minor exported', function () {
+    const contract = contractOf({});
+    const newerPatch = `${Semver.major(installedCoreVersion)}.${Semver.minor(
+      installedCoreVersion
+    )}.${Semver.patch(installedCoreVersion) + 1}`;
+
+    expect(
+      parseContract(
+        JSON.stringify({ ...contract, coreVersion: newerPatch }),
+        where
+      )
+    ).toEqual({ ...contract, coreVersion: newerPatch });
+  });
+
+  it('reads a Contract an older Core exported with the installed schemas', function () {
+    const contract = contractOf({});
+
+    expect(
+      parseContract(
+        JSON.stringify({ ...contract, coreVersion: '0.1.0' }),
+        where
+      )
+    ).toEqual({ ...contract, coreVersion: '0.1.0' });
+  });
+
+  it('takes a text default given per language', function () {
+    const field = textField(ids.titleField);
+    const contract = contractOf({
+      collections: [
+        collection(ids.cars, [
+          { ...field, defaultValue: { en: 'Contact', de: 'Kontakt' } },
+        ]),
+      ],
+    });
+
+    expect(parseContract(JSON.stringify(contract), where)).toEqual(contract);
+  });
+
+  it('refuses a text default a theme wrote as one string', function () {
+    const field = textField(ids.titleField);
+    const contract = {
+      ...contractOf({ collections: [collection(ids.cars, [field])] }),
+      collections: [
+        {
+          ...collection(ids.cars, []),
+          fieldDefinitions: [{ ...field, defaultValue: 'Kontakt' }],
+        },
+      ],
+    };
+
+    expect(() => parseContract(JSON.stringify(contract), where)).toThrow(
       `${where} is no Contract:`
     );
   });

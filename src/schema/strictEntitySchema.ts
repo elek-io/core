@@ -25,7 +25,7 @@ import {
   entrySchema,
   updateEntrySchema,
 } from './entrySchema.js';
-import type { FieldDefinition } from './fieldSchema.js';
+import type { FieldDefinition, FieldDefinitionOrGroup } from './fieldSchema.js';
 import type { ProjectLanguages } from './projectSchema.js';
 import {
   type ComponentResolver,
@@ -57,6 +57,21 @@ export function strictTranslatableRecordOf<T extends z.ZodTypeAny>(
  */
 export function strictTranslatableString(languages: ProjectLanguages) {
   return strictTranslatableRecordOf(z.string().trim().min(1), languages);
+}
+
+/**
+ * The one translatable slot a Project does not have to fill in every
+ * language: a field definition's default. A theme gives the words it has, and
+ * a language it leaves out stays empty, so the record is partial. A language
+ * the Project does not hold is still refused.
+ *
+ * The values are checked by the field definition's own schema, so only the
+ * keys are read here.
+ *
+ * @see ../../contributing/language-scoped-validation.md
+ */
+function partialProjectLanguageRecord(languages: ProjectLanguages) {
+  return z.partialRecord(z.enum(languages), z.unknown());
 }
 
 // ---------------------------------------------------------------------------
@@ -98,10 +113,41 @@ function checkLabelAndDescription(
   );
 }
 
+/**
+ * Checks the languages of the default a `text`, `textarea` or `markdown`
+ * definition gives per language. Every other field type holds one default for
+ * all of them, and a group holds none.
+ */
+function checkDefaultValueLanguages(
+  node: FieldDefinitionOrGroup,
+  pd: z.ZodTypeAny,
+  ctx: z.RefinementCtx,
+  path: (string | number)[]
+) {
+  if ('isGroup' in node) {
+    return;
+  }
+  if (
+    node.fieldType !== 'text' &&
+    node.fieldType !== 'textarea' &&
+    node.fieldType !== 'markdown'
+  ) {
+    return;
+  }
+  checkStrictTranslatable(
+    node.defaultValue,
+    pd,
+    ctx,
+    [...path, 'defaultValue'],
+    true
+  );
+}
+
 function checkCollectionAdminMetadata(
   val: z.infer<typeof createCollectionSchema>,
   ctx: z.RefinementCtx,
-  ts: z.ZodTypeAny
+  ts: z.ZodTypeAny,
+  pd: z.ZodTypeAny
 ) {
   checkStrictTranslatable(val.name.singular, ts, ctx, ['name', 'singular']);
   checkStrictTranslatable(val.name.plural, ts, ctx, ['name', 'plural']);
@@ -111,14 +157,12 @@ function checkCollectionAdminMetadata(
   // edited. A group's own label and description are admin metadata too.
   for (const [i, fdOrGroup] of val.fieldDefinitions.entries()) {
     checkLabelAndDescription(fdOrGroup, ts, ctx, ['fieldDefinitions', i]);
+    checkDefaultValueLanguages(fdOrGroup, pd, ctx, ['fieldDefinitions', i]);
     if ('isGroup' in fdOrGroup) {
       for (const [j, fd] of fdOrGroup.fieldDefinitions.entries()) {
-        checkLabelAndDescription(fd, ts, ctx, [
-          'fieldDefinitions',
-          i,
-          'fieldDefinitions',
-          j,
-        ]);
+        const path = ['fieldDefinitions', i, 'fieldDefinitions', j];
+        checkLabelAndDescription(fd, ts, ctx, path);
+        checkDefaultValueLanguages(fd, pd, ctx, path);
       }
     }
   }
@@ -127,13 +171,15 @@ function checkCollectionAdminMetadata(
 function checkComponentAdminMetadata(
   val: z.infer<typeof createComponentSchema>,
   ctx: z.RefinementCtx,
-  ts: z.ZodTypeAny
+  ts: z.ZodTypeAny,
+  pd: z.ZodTypeAny
 ) {
   checkStrictTranslatable(val.name, ts, ctx, ['name']);
   checkStrictTranslatable(val.description, ts, ctx, ['description'], true);
   // Components hold a flat list, so the index is already the real path.
   for (const [i, fd] of val.fieldDefinitions.entries()) {
     checkLabelAndDescription(fd, ts, ctx, ['fieldDefinitions', i]);
+    checkDefaultValueLanguages(fd, pd, ctx, ['fieldDefinitions', i]);
   }
 }
 
@@ -157,8 +203,9 @@ export function getCreateCollectionSchemaFromLanguages(
   languages: ProjectLanguages
 ) {
   const ts = strictTranslatableString(languages);
+  const pd = partialProjectLanguageRecord(languages);
   return createCollectionSchema.superRefine((val, ctx) => {
-    checkCollectionAdminMetadata(val, ctx, ts);
+    checkCollectionAdminMetadata(val, ctx, ts, pd);
   });
 }
 
@@ -170,8 +217,9 @@ export function getUpdateCollectionSchemaFromLanguages(
   languages: ProjectLanguages
 ) {
   const ts = strictTranslatableString(languages);
+  const pd = partialProjectLanguageRecord(languages);
   return updateCollectionSchema.superRefine((val, ctx) => {
-    checkCollectionAdminMetadata(val, ctx, ts);
+    checkCollectionAdminMetadata(val, ctx, ts, pd);
   });
 }
 
@@ -189,8 +237,9 @@ export function getCreateComponentSchemaFromLanguages(
   languages: ProjectLanguages
 ) {
   const ts = strictTranslatableString(languages);
+  const pd = partialProjectLanguageRecord(languages);
   return createComponentSchema.superRefine((val, ctx) => {
-    checkComponentAdminMetadata(val, ctx, ts);
+    checkComponentAdminMetadata(val, ctx, ts, pd);
   });
 }
 
@@ -202,8 +251,9 @@ export function getUpdateComponentSchemaFromLanguages(
   languages: ProjectLanguages
 ) {
   const ts = strictTranslatableString(languages);
+  const pd = partialProjectLanguageRecord(languages);
   return updateComponentSchema.superRefine((val, ctx) => {
-    checkComponentAdminMetadata(val, ctx, ts);
+    checkComponentAdminMetadata(val, ctx, ts, pd);
   });
 }
 
@@ -220,8 +270,8 @@ export function getUpdateComponentSchemaFromLanguages(
  * A `componentResolver` is required whenever a field definition is
  * dynamic, or schema generation throws.
  *
- * This variant validates a stored Entry, so it keeps `id`, `coreVersion`,
- * `created` and `updated`.
+ * This variant validates a stored Entry, so it keeps `id`, `created` and
+ * `updated`.
  */
 export function getEntrySchemaFromFieldDefinitions(
   fieldDefinitions: FieldDefinition[],

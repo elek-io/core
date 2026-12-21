@@ -112,7 +112,7 @@ export const deleteAssetSchema = assetFileSchema
 export type DeleteAssetProps = z.infer<typeof deleteAssetSchema>;
 
 export const migrateAssetSchema = z.looseObject(
-  assetFileSchema.pick({ id: true, coreVersion: true }).shape
+  assetFileSchema.pick({ id: true }).shape
 );
 export type MigrateAssetProps = z.infer<typeof migrateAssetSchema>;
 

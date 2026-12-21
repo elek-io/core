@@ -1,10 +1,13 @@
 import slugify from '@sindresorhus/slugify';
 import { v4 as generateUuid } from 'uuid';
-import { type Uuid } from '../schema/baseSchema.js';
+import { type SupportedLanguage, type Uuid } from '../schema/baseSchema.js';
+import type { FieldDefinition } from '../schema/fieldSchema.js';
+import type { ProjectLanguages } from '../schema/projectSchema.js';
 import type {
   CoreErrorReason,
   CoreErrorType,
 } from '../schema/serviceSchema.js';
+import type { Value } from '../schema/valueSchema.js';
 
 // Framework-agnostic mdast rendering primitive, surfaced on the main
 // @elek-io/core entry for both node and browser. Framework bindings such as
@@ -66,6 +69,88 @@ export function slug(string: string, options?: SlugOptions): string {
     lowercase: options?.lowercase ?? true,
     decamelize: options?.decamelize ?? true,
   });
+}
+
+/**
+ * One slot per language of the Project, each holding what `contentOf` reads
+ * for it. Every Value Core writes carries one, so a language is never absent
+ * from a stored Value.
+ */
+function contentOf<T>(
+  languages: ProjectLanguages,
+  contentIn: (language: SupportedLanguage) => T
+): Partial<Record<SupportedLanguage, T>> {
+  return Object.fromEntries(
+    languages.map((language) => [language, contentIn(language)])
+  );
+}
+
+/**
+ * The Value a new Entry starts with for one field definition.
+ *
+ * Each language gets the field's own default for it, and a language the field
+ * gives none for stays empty. A markdown tree is copied per language, so an
+ * edit to one Entry's tree leaves the field definition and every other Entry
+ * alone. A reference field and a `dynamic` field start with an empty list,
+ * which still leaves a required field for its caller to fill.
+ *
+ * @see ../../docs/schema-changes.md
+ */
+export function defaultValueOf(
+  fieldDefinition: FieldDefinition,
+  languages: ProjectLanguages
+): Value {
+  switch (fieldDefinition.valueType) {
+    case 'string': {
+      const given = fieldDefinition.defaultValue;
+      return {
+        objectType: 'value',
+        valueType: 'string',
+        content: contentOf(languages, (language) =>
+          given === null || typeof given === 'string'
+            ? given
+            : (given[language] ?? null)
+        ),
+      };
+    }
+
+    case 'number':
+      return {
+        objectType: 'value',
+        valueType: 'number',
+        content: contentOf(languages, () => fieldDefinition.defaultValue),
+      };
+
+    case 'boolean':
+      // A toggle is always required and always carries a default
+      return {
+        objectType: 'value',
+        valueType: 'boolean',
+        content: contentOf(languages, () => fieldDefinition.defaultValue),
+      };
+
+    case 'reference':
+      return {
+        objectType: 'value',
+        valueType: 'reference',
+        content: contentOf(languages, () => []),
+      };
+
+    case 'component':
+      return { objectType: 'value', valueType: 'component', content: [] };
+
+    case 'mdast': {
+      const given = fieldDefinition.defaultValue;
+      return {
+        objectType: 'value',
+        valueType: 'mdast',
+        content: contentOf(languages, (language) => {
+          const tree = given === null ? undefined : given[language];
+          return tree === undefined ? null : structuredClone(tree);
+        }),
+      };
+    }
+  }
 }
 
 // --- Error types ---
@@ -162,12 +247,17 @@ export class CoreError extends Error {
     return new CoreError('UpgradeFailed', message, cause);
   }
   /**
-   * Data on disk was written by a newer Core than the one installed, so
-   * migrations refuse to run and the fix is a dependency bump. Shares 422
-   * with `UpgradeFailed`, which is why `type` is the discriminant.
+   * Data on disk was written by a Core of another major and minor than the
+   * one installed, so the fix is a dependency update or an upgrade of the
+   * Project. Shares 422 with `UpgradeFailed`, which is why `type` is the
+   * discriminant, and `reason` says which direction it is.
    */
-  static versionSkew(message: string, cause?: unknown) {
-    return new CoreError('VersionSkew', message, cause);
+  static versionSkew(
+    message: string,
+    cause?: unknown,
+    reason?: CoreErrorReason
+  ) {
+    return new CoreError('VersionSkew', message, cause, reason);
   }
   /**
    * elek.io Cloud refused because this client passed its rate limit. Only
