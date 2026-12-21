@@ -50,7 +50,9 @@ The 18 field types are grouped by purpose. Each entry below shows the field-defi
 
 ### Text and input (value type: `string`)
 
-All string field types share `defaultValue: string | null`. They differ in the validation Zod applies to the value content.
+Every string field type but `text` and `textarea` shares `defaultValue: string | null`, one default for every language. `text` and `textarea` hold `{ [lang]: string } | null` instead, one default per language, because a theme's own words differ per language. They differ in the validation Zod applies to the value content.
+
+A default per language names at least one language or is `null`, which is the one way to say there is no default. It names only languages the Project holds, and a language it leaves out stays empty in a new Entry, see [Default values per language](#default-values-per-language).
 
 #### `text`
 
@@ -66,23 +68,23 @@ Single-line text input with optional length bounds.
   description: null,
   isRequired: true,
   isDisabled: false,
-  isUnique: true,
+  isUnique: false,  // a unique field carries no default, see the table above
   inputWidth: '12',
   min: 1,         // optional, nullable, ≥1
   max: 120,       // optional, nullable, ≥1
-  defaultValue: null,
+  defaultValue: { en: 'Contact', de: 'Kontakt' },  // or null
 }
 ```
 
-Validation: when both `min` and `max` are set, `min` must be ≤ `max`. A non-null `defaultValue` must itself satisfy the length bounds (`min` ≤ `defaultValue.length` ≤ `max`), so a definition cannot ship a default that its own values would reject.
+Validation: when both `min` and `max` are set, `min` must be ≤ `max`. Each language of a non-null `defaultValue` must itself satisfy the length bounds, so a definition cannot ship a default that its own values would reject. The issue names the language that is too short or too long.
 
 #### `textarea`
 
-Identical shape to `text`. Editor renders a multi-line textarea.
+Identical shape to `text`, `defaultValue` per language included. Editor renders a multi-line textarea.
 
 #### `email`, `url`, `ipv4`, `telephone`
 
-Same base shape as `text` minus `min` / `max`. Each applies a Zod format check on the value (`z.email()`, `z.url()`, `z.ipv4()`, `z.e164()` respectively) and constrains `defaultValue` to the same format.
+Same base shape as `text` minus `min` / `max`, and with one `defaultValue` for every language. Each applies a Zod format check on the value (`z.email()`, `z.url()`, `z.ipv4()`, `z.e164()` respectively) and constrains `defaultValue` to the same format.
 
 ```typescript
 {
@@ -326,7 +328,7 @@ Authoring of rich body content (formatted text, headings, lists, links, code, em
   },
   ofCollections: [],         // empty array = no restriction (entryReference may target any Collection); a non-empty array restricts it to the listed Collection ids
   ofAssetMimeTypes: ['image/jpeg', 'image/png'],  // empty array = no restriction (assetReference may target any MIME type); a non-empty array restricts it to the listed MIME types
-  defaultValue: null,        // null or a single MdAstRoot tree applied to every language
+  defaultValue: null,        // null or one MdAstRoot tree per language
   isUnique: false,           // forced
   // ... common properties
 }
@@ -336,7 +338,7 @@ Validation:
 
 - When both `min` and `max` are set, `min` must be ≤ `max`. Trees that violate the configured `min`/`max` top-level block count are rejected at write time.
 - `features.taskListItems: true` requires `features.lists: true`.
-- `defaultValue` (when non-null) must satisfy the field's `features` configuration - a default tree can't contain node types the features map disables.
+- Each language of a non-null `defaultValue` must satisfy the field's `features` configuration - a default tree can't contain node types the features map disables. The issue names the language.
 - `entryReference` nodes inside an entry's tree are checked structurally against `ofCollections` at the schema layer (their claimed `collectionId` must be in the allowed list, when non-empty).
 - `assetReference` nodes are checked against `ofAssetMimeTypes` at the service layer (Core reads the referenced Asset's `mimeType` and compares it to the allowed list).
 - Reference existence (the referenced Asset / Entry actually exists on disk) is checked at write time. Dangling references are rejected.
@@ -344,6 +346,28 @@ Validation:
 Per-language value shape: `content: Record<ProjectLanguage, MdAstRoot | null>`. Empty markdown values are canonically `null` per language - the schema rejects empty trees and Milkdown-style empty-paragraph wrappers, forcing Desktop to normalize "effectively empty" editor state to `null` before saving.
 
 > For details on how to render markdown values, convert to a markdown string, and handle entry/asset references in tree nodes, see [`markdown-content.md`](./markdown-content.md).
+
+## Default values per language
+
+`text`, `textarea` and `markdown` hold one default per language, because they carry a theme's own words. Every other field type holds one default that goes into every language.
+
+```typescript
+defaultValue: { en: 'Contact', de: 'Kontakt' }  // text and textarea
+defaultValue: { en: enTree, de: deTree }        // markdown, one MdAstRoot per language
+defaultValue: null                              // no default at all
+```
+
+| What you write | What a new Entry holds |
+| --- | --- |
+| A default in every language | Each language's own words |
+| A default in one language of two | That language's words, the other language empty |
+| `null` | Every language empty |
+| `{}` | Nothing, the field definition is refused |
+
+- Core copies no language into another. A language a theme leaves out stays empty, and an editor fills it in.
+- A default naming a language the Project does not hold is refused, naming the field definition and the language.
+- A required field a default leaves empty in a language stops the write and the Release, each naming the field and the language. See [`schema-changes.md`](./schema-changes.md#default-values-for-added-fields) for the issues a Collection update reports.
+- `defaultValueOf(fieldDefinition, languages)` gives the Value a new Entry starts with, so an app offering a create form fills it the way Core does.
 
 ## Uniqueness
 

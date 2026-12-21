@@ -50,6 +50,14 @@ export interface EntryIssueLocation {
 export interface EntryTransformIssue extends EntryIssueLocation {
   issue: 'missing_required' | 'type_mismatch' | 'constraint_violation';
   currentValue?: Value;
+  /**
+   * The language the issue is open in, so an editor answers with the one word
+   * it asks for: the language a `missing_required` holds nothing in, and the
+   * language whose content a `constraint_violation` refuses, one issue each.
+   * A `type_mismatch` is about the whole Value, and a `dynamic` field holds
+   * one list for every language, so neither names a language.
+   */
+  language?: SupportedLanguage;
 }
 
 /**

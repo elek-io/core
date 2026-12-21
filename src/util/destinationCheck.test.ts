@@ -409,6 +409,40 @@ describe('mappingIssuesOf', function () {
   });
 });
 
+describe('entryIssuesOf, a required field empty in one language', function () {
+  const bilingual: ProjectLanguages = ['en', 'de'];
+  const cars = collection(ids.cars, [textField()]);
+
+  /** What a Release reads about one Entry whose title holds `content` */
+  const issuesOf = (content: Partial<Record<'en' | 'de', string | null>>) =>
+    entryIssuesOf({
+      destinationId: ids.destination,
+      contract: contractOf({ collections: [cars] }),
+      mapping: mappingOf({
+        [ids.cars]: { from: ids.cars, fields: [ids.titleField] },
+      }),
+      collection: cars,
+      entry: entryOf({ title: stringValue(content) }),
+      languages: bilingual,
+    });
+
+  it('names the field and the language the required field is empty in', function () {
+    expect(issuesOf({ en: 'Contact', de: null })).toMatchObject([
+      {
+        issue: 'missing_required',
+        contractFieldSlug: 'title',
+        fieldSlug: 'title',
+        language: 'de',
+        entryId: ids.entry,
+      },
+    ]);
+  });
+
+  it('takes the Entry once every language holds a word', function () {
+    expect(issuesOf({ en: 'Contact', de: 'Kontakt' })).toEqual([]);
+  });
+});
+
 describe('entryIssuesOf, references through the Mapping', function () {
   const cars = collection(ids.cars, [entryField([ids.dealers])]);
   const projectCars = collection(ids.cars, [entryField([ids.elsewhere])]);

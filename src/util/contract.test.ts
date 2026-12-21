@@ -5,6 +5,7 @@ import type {
   ComponentFile,
   Contract,
   FieldDefinition,
+  TextFieldDefinition,
 } from '../schema/index.js';
 import { installedCoreVersion } from './coreVersion.js';
 import { CoreError } from './shared.js';
@@ -26,7 +27,7 @@ const ids = {
   titleField: '00000000-0000-4000-8000-000000000013',
 };
 
-function textField(id: string): FieldDefinition {
+function textField(id: string): TextFieldDefinition {
   return {
     id,
     slug: 'title',
@@ -473,5 +474,35 @@ describe('parseContract', function () {
         where
       )
     ).toEqual({ ...contract, coreVersion: '0.1.0' });
+  });
+
+  it('takes a text default given per language', function () {
+    const field = textField(ids.titleField);
+    const contract = contractOf({
+      collections: [
+        collection(ids.cars, [
+          { ...field, defaultValue: { en: 'Contact', de: 'Kontakt' } },
+        ]),
+      ],
+    });
+
+    expect(parseContract(JSON.stringify(contract), where)).toEqual(contract);
+  });
+
+  it('refuses a text default a theme wrote as one string', function () {
+    const field = textField(ids.titleField);
+    const contract = {
+      ...contractOf({ collections: [collection(ids.cars, [field])] }),
+      collections: [
+        {
+          ...collection(ids.cars, []),
+          fieldDefinitions: [{ ...field, defaultValue: 'Kontakt' }],
+        },
+      ],
+    };
+
+    expect(() => parseContract(JSON.stringify(contract), where)).toThrow(
+      `${where} is no Contract:`
+    );
   });
 });

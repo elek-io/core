@@ -16,7 +16,7 @@ Every service (Asset, Collection, Component, Contract, Destination, Entry, Proje
 
 The shared helper in `src/service/migrations/applyMigrations.ts` drives the chain:
 
-```
+```text
 Input data (structuredClone'd to prevent mutation)
   |
   v
@@ -73,7 +73,7 @@ export const projectMigrations: Migration[] = [
 
 `ProjectService.upgrade()` brings a Project to the installed Core's major and minor. What it does for the person running it is in [Upgrading a Project to this Core](../docs/schema-changes.md#upgrading-a-project-to-this-core).
 
-```
+```text
 upgrade({ id, force? })
   |
   v
@@ -149,7 +149,7 @@ When `read()` is called with a `commitHash`, the service retrieves the file cont
 
 ### Project history read
 
-```
+```text
 read({ id, commitHash })
   |
   v
@@ -173,7 +173,7 @@ Return Project
 
 Same pattern, with an additional step to retrieve the binary asset file:
 
-```
+```text
 read({ projectId, id, commitHash })
   |
   v
