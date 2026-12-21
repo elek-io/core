@@ -13,6 +13,8 @@ Scalar's typefaces were a second request of the same kind, served only from `fon
 
 So the renderer's `cdn` option points at Core's own route, a set of switches turns off what would reach Scalar at runtime or on a click, and the bundle ships inside the package. [`../src/api/lib/reference.ts`](../src/api/lib/reference.ts) holds the route and finds the file, [`../src/api/index.ts`](../src/api/index.ts) holds the switches.
 
+The bundle also holds an "Open in" menu that hands an operation to ChatGPT, Claude, Perplexity, Grok or Cursor. Scalar shows it only for a document those apps can reach, and Core serves its document on loopback, so the page renders no such menu and Core sets no switch for it.
+
 ## Where the bundle comes from
 
 | Step | What |
@@ -39,7 +41,7 @@ Nothing mechanical ties the two versions, because the renderer asks jsDelivr for
 
 `@scalar/hono-api-reference` declares a `hono` peer range, and Core's `hono` pin has to stay inside it. A pin above the range makes `pnpm install` report an unmet peer, and it makes `npm install` of Core's own tarball resolve two physical hono copies: the newest one the range allows, hoisted for the renderer, and Core's own, nested under `@elek-io/core`.
 
-The pinned renderer takes `^4.12.5`, so `hono` stays on the newest 4.x. A hono major waits for the renderer release that widens that range, and a dependency round takes the two together.
+The pinned renderer takes `^4.12.5 || ^5.0.0`, so `hono` is on the 5 line. The next hono major waits for the renderer release that widens that range again, and a dependency round takes the two together.
 
 ## What a change here has to keep true
 
