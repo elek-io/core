@@ -119,9 +119,11 @@ export abstract class AbstractEntityService extends AbstractService {
    * Reads and parses `project.json`, through `JsonFileService`'s cache when
    * caching is on.
    *
-   * A missing or schema-invalid file raises a raw fs error or a `ZodError`
-   * here, becoming a `CoreError` only once the `validated()` boundary
-   * converts it. So callers must not reach for this outside one.
+   * An fs failure other than a missing file raises a raw error here,
+   * becoming a `CoreError` only once the `validated()` boundary converts it,
+   * so callers must not reach for this outside one. A file no schema of
+   * this Core reads already arrives as a `CoreError` naming it, with the
+   * `ZodError` on its cause.
    */
   protected async readProjectFile(projectId: Uuid): Promise<ProjectFile> {
     return this.jsonFileService.read(
@@ -132,9 +134,10 @@ export abstract class AbstractEntityService extends AbstractService {
 
   /**
    * Reads an Entry file, fast-pathing a current-version file and falling back
-   * to `migrateEntryFile(unsafeRead)` only on a Zod shape mismatch, so an
-   * Entry a pull brought in is migrated rather than refused. Any other read
-   * error is a real failure and propagates.
+   * to `migrateEntryFile(unsafeRead)` only on a shape mismatch, which arrives
+   * as the `ZodError` on the cause of the read's own failure, so an Entry a
+   * pull brought in is migrated rather than refused. Any other read error is
+   * a real failure and propagates.
    *
    * The migration starts from the Core version of `project.json`, read on
    * that fallback alone. It carries no version guard, because every scan
@@ -147,7 +150,7 @@ export abstract class AbstractEntityService extends AbstractService {
     try {
       return await this.jsonFileService.read(entryFilePath, entryFileSchema);
     } catch (error) {
-      if (!(error instanceof z.ZodError)) {
+      if (!(error instanceof CoreError && error.cause instanceof z.ZodError)) {
         throw error;
       }
       const projectFile = await this.readProjectFile(projectId);

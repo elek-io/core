@@ -21,6 +21,7 @@ When a key maps directly to another tool's flag or option, keep that tool's name
 
 ## Other accepted shapes
 
+- A key whose `is` form would read as a kind of thing says what the option does instead: `holdsOneEntry`. `isRequired`, `isDisabled` and `isUnique` keep the prefix, because each reads as a state of its field. `isSingleEntry` read as a kind of Collection, and elek.io gives a Collection that holds one Entry no name of its own, see [`../docs/usage.md`](../docs/usage.md#creating-a-collection).
 - Feature toggles keep the feature name, because they read as "enable X": `cache`, and the markdown allowlist keys such as `tables` and `footnotes`.
 - Generic keys shared across types keep their generic name even where the value happens to be boolean: `defaultValue` on a boolean field.
 - Internal result fields may read as past-tense predicates: `wrote`, `changed`.

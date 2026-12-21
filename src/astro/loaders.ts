@@ -151,14 +151,15 @@ export function hasImageExtension(extension: string): boolean {
 }
 
 /**
- * The store id the one Entry of a Single Entry is kept under, so a site
- * reads it with `getEntry("<alias><Slug>", "single")` rather than looking an
- * id up. A Collection holding a list keeps every Entry under its own id.
+ * The store id the one Entry of a Collection that holds one is kept under,
+ * so a site reads it with `getEntry("<alias><Slug>", "single")` rather than
+ * looking an id up. A Collection holding a list keeps every Entry under its
+ * own id.
  *
  * Exported for this file's tests. Nothing re-exports it, so it is not part of
  * the astro entry's surface, and `docs/usage.md` names the string itself.
  */
-export const SINGLE_ENTRY_ID = 'single';
+export const ONE_ENTRY_STORE_ID = 'single';
 
 /**
  * Astro's marker for "resolve this string as an image import". Astro's
@@ -650,12 +651,12 @@ export function elekEntriesLoader<const T extends ElekConfig>(
     // what they hold, so several of them filling one Entry fits no better
     // than a missing field. Which one the site would read is arbitrary.
     if (
-      through.collection.isSingleEntry &&
+      through.collection.holdsOneEntry &&
       source !== undefined &&
       entries.length > 1
     ) {
       named.push(
-        `- Collection "${source.slug.plural}" of Project "${alias}" fills the Single Entry "${through.collection.slug.plural}" of the Contract with ${entries.length} Entries, ${entryIdsOf(entries)}, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one.`
+        `- The Collection "${through.collection.slug.plural}" of the Contract holds one Entry, and Collection "${source.slug.plural}" of Project "${alias}" fills it with ${entries.length} Entries, ${entryIdsOf(entries)}, of which the site would read an arbitrary one. Leave one Entry there, or fill it from a Collection that holds one Entry.`
       );
     }
     if (named.length === 0) {
@@ -769,18 +770,18 @@ export function elekEntriesLoader<const T extends ElekConfig>(
       assertFits(through, source, entries, plan.languages, takers);
     }
 
-    // A Single Entry holds one Entry, which the site reads without knowing
-    // its id. `entries.create` refuses a second one while the Collection
-    // holds one, which another writer or two unserialized creates get past,
-    // so which one the site would read is not decided and the build stops
-    if (plan.isSingleEntry && entries.length > 1) {
+    // Such a Collection holds one Entry, which the site reads without
+    // knowing its id. `entries.create` refuses a second one while the
+    // Collection holds one, which another writer or two unserialized creates
+    // get past, so which one the site reads is not decided and the build stops
+    if (plan.holdsOneEntry && entries.length > 1) {
       throw CoreError.conflict(
-        `Collection "${source?.id ?? props.collectionIdOrSlug}" of Project "${alias}" is a Single Entry holding ${entries.length} Entries, ${entryIdsOf(entries)}, so which one the site reads is not decided. Delete all but one, then build again.`
+        `Collection "${source?.id ?? props.collectionIdOrSlug}" of Project "${alias}" is set to hold one Entry, and ${entries.length} Entries are in it, ${entryIdsOf(entries)}, so which one the site reads is not decided. Delete all but one, then build again.`
       );
     }
     const seen = new Set<string>();
     for (const { entry, values: read } of taken) {
-      const storeId = plan.isSingleEntry ? SINGLE_ENTRY_ID : entry.id;
+      const storeId = plan.holdsOneEntry ? ONE_ENTRY_STORE_ID : entry.id;
       seen.add(storeId);
       // Read in the Contract's shape where the site names a Destination, so
       // the site's code never names the Project's own slugs

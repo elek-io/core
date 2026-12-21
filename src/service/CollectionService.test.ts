@@ -1879,7 +1879,7 @@ describe('CollectionService - a default per language', function () {
       },
       description: { en: 'The words of the theme', de: 'Die Worte des Themes' },
       slug: { singular: slug, plural: `${slug}s` },
-      isSingleEntry: true,
+      holdsOneEntry: true,
       entryTitleFieldDefinitionId: titleFieldId,
       fieldDefinitions: [titleFieldDefinition(titleFieldId)],
     });

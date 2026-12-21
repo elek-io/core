@@ -9,7 +9,7 @@ import {
   createComponent,
   createLocalRemoteRepository,
   createProject,
-  createSingleEntryCollection,
+  createOneEntryCollection,
   createTmpCore,
   expectCoreError,
   projectUpdateProps,
@@ -229,7 +229,7 @@ describe('Reading what each Release changed', function () {
         collectionId: collection.id,
         changeType: 'added',
         bump: 'minor',
-        isSingleEntry: false,
+        holdsOneEntry: false,
       },
     ]);
     expect(changes.entryChanges).toEqual([]);
@@ -275,12 +275,12 @@ describe('Reading what each Release changed', function () {
     expect(majorChanges.entryChanges).toEqual([]);
   });
 
-  it('should say of an added and a deleted Collection whether it is a Single Entry', async function () {
+  it('should say of an added and a deleted Collection whether it holds one Entry', async function () {
     // A Collection one of the two states does not hold cannot be read
     // there, so whoever lists the changes reads it off the change itself
-    const project = await createProject('Single Entries Released');
+    const project = await createProject('One Entry Collections Released');
     onTestFinished(project.destroy);
-    const single = await createSingleEntryCollection(project.id);
+    const single = await createOneEntryCollection(project.id);
     const list = await createTextCollection(core, project.id);
     await core.releases.create({ projectId: project.id });
 
@@ -296,13 +296,13 @@ describe('Reading what each Release changed', function () {
           collectionId: single.id,
           changeType: 'added',
           bump: 'minor',
-          isSingleEntry: true,
+          holdsOneEntry: true,
         },
         {
           collectionId: list.id,
           changeType: 'added',
           bump: 'minor',
-          isSingleEntry: false,
+          holdsOneEntry: false,
         },
       ])
     );
@@ -320,7 +320,7 @@ describe('Reading what each Release changed', function () {
         collectionId: single.id,
         changeType: 'deleted',
         bump: 'major',
-        isSingleEntry: true,
+        holdsOneEntry: true,
       },
     ]);
   });
@@ -524,15 +524,15 @@ describe('Reading what each Release changed', function () {
     ]);
   });
 
-  it('should say nothing of a Single Entry for an added Collection this Core cannot read', async function () {
+  it('should say nothing of one Entry for an added Collection this Core cannot read', async function () {
     const project = await createProject('Added unreadable Collection');
     onTestFinished(project.destroy);
     await createTextCollection(core, project.id);
     await core.releases.create({ projectId: project.id });
 
-    // A Single Entry whose file this Core cannot parse, as one a newer
+    // A Collection holding one Entry whose file this Core cannot parse, as one a newer
     // Core wrote would be
-    const added = await createSingleEntryCollection(project.id);
+    const added = await createOneEntryCollection(project.id);
     const projectPath = core.util.pathTo.project(project.id);
     const collectionFilePath = core.util.pathTo.collectionFile(
       project.id,
@@ -554,7 +554,7 @@ describe('Reading what each Release changed', function () {
       tagId: await tagReleaseOf(project.id, '0.2.0'),
     });
 
-    // Whether it is a Single Entry is a property of a file nothing can
+    // Whether it holds one Entry is a property of a file nothing can
     // read, so the change says it is there and no more. Strictly, because a
     // caller asking with `in` or `Object.keys` tells an absent key from one
     // carrying undefined

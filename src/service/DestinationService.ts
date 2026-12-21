@@ -1188,7 +1188,7 @@ export class DestinationService
             slug: contractCollection.slug,
             description: contractCollection.description,
             icon: contractCollection.icon,
-            isSingleEntry: contractCollection.isSingleEntry,
+            holdsOneEntry: contractCollection.holdsOneEntry,
             fieldDefinitions: fields.fieldDefinitions,
             entryTitleFieldDefinitionId,
           });

@@ -146,7 +146,7 @@ export class CollectionService
   /**
    * Creates a new Collection. Core generates its `id`, while a
    * field-definition `id` is the caller's own and becomes the identity
-   * later updates match on. `isSingleEntry` limits it to one Entry and is
+   * later updates match on. `holdsOneEntry` limits it to one Entry and is
    * the one property `update` cannot change, so pass it here or never.
    *
    * Throws `PreconditionFailed` while a Collection of the Project does not
@@ -187,7 +187,7 @@ export class CollectionService
           ...validatedCollectionProps,
           objectType: 'collection',
           id,
-          isSingleEntry: validatedProps.isSingleEntry ?? false,
+          holdsOneEntry: validatedProps.holdsOneEntry ?? false,
           slug: {
             singular: slug(validatedProps.slug.singular),
             plural: validatedProps.slug.plural,
@@ -318,7 +318,7 @@ export class CollectionService
    * A changed plural slug throws `PreconditionFailed` while a Collection of
    * the Project does not read, and `Conflict` naming every Collection that
    * holds it. A change needing a decision throws `Conflict` with structured
-   * `EntryIssue[]` to retry with `resolutions`, and so does `isSingleEntry`.
+   * `EntryIssue[]` to retry with `resolutions`, and so does `holdsOneEntry`.
    *
    * @see ../../docs/schema-changes.md
    */
@@ -354,11 +354,11 @@ export class CollectionService
         });
 
         if (
-          validatedProps.isSingleEntry !== undefined &&
-          validatedProps.isSingleEntry !== prevCollectionFile.isSingleEntry
+          validatedProps.holdsOneEntry !== undefined &&
+          validatedProps.holdsOneEntry !== prevCollectionFile.holdsOneEntry
         ) {
           throw CoreError.conflict(
-            `Cannot change whether Collection "${validatedProps.id}" is a Single Entry. It is set when the Collection is created and stays that way, so create the Collection you need and add its Entries there.`
+            `Cannot change whether Collection "${validatedProps.id}" holds one Entry. It is set when the Collection is created and stays that way, so create the Collection you need and add its Entries there.`
           );
         }
 
@@ -373,7 +373,7 @@ export class CollectionService
           ...validatedUpdateProps,
           // What the Collection was created as, which the refusal above is
           // what keeps the sent value from ever being another one
-          isSingleEntry: prevCollectionFile.isSingleEntry,
+          holdsOneEntry: prevCollectionFile.holdsOneEntry,
           updated: datetime(),
         };
 

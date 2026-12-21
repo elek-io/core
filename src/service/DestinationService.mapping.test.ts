@@ -202,7 +202,7 @@ async function createCollectionOf(props: {
   projectId: string;
   slug: { singular: string; plural: string };
   fieldDefinitions: FieldDefinition[];
-  isSingleEntry?: boolean;
+  holdsOneEntry?: boolean;
   pointsAt?: string;
 }): Promise<Collection> {
   // A dynamic or reference field cannot title an Entry, so a Collection of
@@ -217,9 +217,9 @@ async function createCollectionOf(props: {
   const created = await core.collections.create({
     projectId: props.projectId,
     icon: 'home',
-    ...(props.isSingleEntry === undefined
+    ...(props.holdsOneEntry === undefined
       ? {}
-      : { isSingleEntry: props.isSingleEntry }),
+      : { holdsOneEntry: props.holdsOneEntry }),
     name: {
       singular: { en: props.slug.singular, de: props.slug.singular },
       plural: { en: props.slug.plural, de: props.slug.plural },
@@ -334,7 +334,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: themeProject.id,
       slug: { singular: 'contact-detail', plural: 'contact-details' },
       fieldDefinitions: [themePhone],
-      isSingleEntry: true,
+      holdsOneEntry: true,
     });
     contract = await core.contracts.export({
       projectId: themeProject.id,
@@ -476,7 +476,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: siteProjectId,
       slug: { singular: 'imprint', plural: 'imprints' },
       fieldDefinitions: [siteTelephone],
-      isSingleEntry: true,
+      holdsOneEntry: true,
     });
 
     const sold = await core.entries.create({
@@ -545,7 +545,7 @@ describe('a Mapping with an editor’s options', function () {
 
   /**
    * The website's Mapping with its posts filled the way given and its
-   * contact details filled from the Project's own Single Entry
+   * contact details filled from the Project's own Collection holding one
    */
   function mappingOf(props: {
     fields: Mapping['collections'][string]['fields'];
@@ -997,7 +997,7 @@ describe('a Mapping with an editor’s options', function () {
     });
 
     it('names a reference no Collection the field allows takes', async function () {
-      // The posts take what is for sale, and the Single Entry of contact
+      // The posts take what is for sale, and the one Entry of contact
       // details takes what is sold, which the related field does not allow
       await withMapping({
         collections: {

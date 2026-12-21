@@ -38,7 +38,7 @@ A definition says more than the type. It also says what the input field looks li
 A Collection says more about its Entries than their field definitions:
 
 - Which of its field definitions holds the Value that titles its Entries, so every app names an Entry the same way. See [Titling an Entry](./fields.md#titling-an-entry).
-- Whether it is limited to one Entry, which makes it a Single Entry. That is where one-off content lives, such as contact details or the logo, and a site reads it as one item rather than a list. Whether a Collection is one is decided when it is created, see [`usage.md`](./usage.md#creating-a-collection).
+- Whether it holds one Entry rather than a list. That is where one-off content lives, such as contact details or the logo, and a site reads it as one item. Whether a Collection holds one Entry is decided when it is created, see [`usage.md`](./usage.md#creating-a-collection).
 
 For the full catalogue of field types and their constraints, see [`fields.md`](./fields.md).
 

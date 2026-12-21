@@ -270,7 +270,7 @@ const issues = await core.destinations.checkAll({
 | `collection_not_mapped` | No Collection of the Project fills a Collection the Contract names, or the Mapping fills it from a Collection the Project no longer holds |
 | `field_not_mapped` | No field definition fills a required field of the Contract, or the Mapping fills a field, required or not, from a field definition its Collection no longer holds |
 | `reference_not_mapped` | A mapped reference field points at a Collection of the Contract that nothing fills |
-| `does_not_fit` | What fills a field cannot: a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare, or a Single Entry of the Contract filled from a Collection holding a list |
+| `does_not_fit` | What fills a field cannot: a Value of another kind, a fixed Value the field refuses, fields joined into a field taking no text, a condition on a Value there is nothing to compare, or a Collection of the Contract that holds one Entry filled from a Collection holding a list |
 | `option_not_matched` | An option of the Project's field becomes no option of the Contract's, because nothing matches it, the match names an option one of the two does not hold, or the two fields are filled onto each other without matching |
 | `missing_required` | The Entry holds no Value for a required field of the Contract |
 | `constraint_violation` | The Entry's Value does not satisfy the Contract's field definition |

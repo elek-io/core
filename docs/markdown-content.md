@@ -116,8 +116,8 @@ The object is checked against `MdastAstroRenderers` by the call itself, so a mis
 
 `entryReference` nodes carry the referenced Entry's UUID. The map above exists only to turn that UUID into the same URL the routes were built from.
 
-- Outside a Single Entry the UUID is also the Entry's store id, so `getEntry('posts', node.entryId)` resolves a reference from anywhere without a map.
-- Into a Single Entry it finds nothing, because the one Entry is stored under `single` there, see [`usage.md`](./usage.md#reading-a-single-entry).
+- Outside a Collection that holds one Entry the UUID is also the Entry's store id, so `getEntry('posts', node.entryId)` resolves a reference from anywhere without a map.
+- Into a Collection that holds one Entry it finds nothing, because the one Entry is stored under `single` there, see [`usage.md`](./usage.md#reading-a-collection-that-holds-one-entry).
 
 A Collection without a slug field routes by UUID instead, with a `getStaticPaths` that returns:
 

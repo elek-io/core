@@ -322,15 +322,15 @@ const collection = await core.collections.create({
 });
 ```
 
-Passing `isSingleEntry: true` to `create()` limits the Collection to one Entry, a Single Entry, which is where one-off content such as contact details belongs. Left out, the Collection holds a list, which is what every Collection created before this option did.
+Passing `holdsOneEntry: true` to `create()` limits the Collection to one Entry, which is where one-off content such as contact details belongs. Left out, the Collection holds a list.
 
-- `core.entries.create()` throws `Conflict` naming the Entry the Single Entry already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
+- `core.entries.create()` throws `Conflict` naming the Entry the Collection already holds, so update that Entry rather than adding one. It counts the Entries on disk, so one a pull or merge brought in holds the place too.
 - That count is a scan-then-write, the assumption uniqueness makes as well, see [`fields.md`](./fields.md#uniqueness). Two `create()` calls at once can both pass it, so a caller that writes in parallel serializes them itself.
-- A Single Entry can therefore end up holding two, and so can another writer. Core refuses a third, and an Astro site stops its build with `Conflict`, naming the Collection and the ids of its Entries.
+- Such a Collection can therefore end up holding two Entries, and so can another writer. Core refuses a third, and an Astro site that reads the Project's own Collection stops its build with `Conflict`, naming the Collection, the Project and the id of every Entry in it.
   - Two Project copies that each filled the same empty one meet in a sync, which refuses with `Conflict` before it pushes, see [synchronizing](./git-and-sync.md#synchronizing).
   - A site reading through a Contract stops its build there too, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
 - `core.collections.update()` throws `Conflict` for any other value than the one the Collection was created with. It takes that value, so sending back a Collection you read changes nothing.
-- A Collection never turns into a Single Entry or back. Create the Collection you need and add its Entries there.
+- A Collection that holds one Entry never turns into one holding a list, or back. Create the Collection you need and add its Entries there.
 
 Field-definition `id`s are caller-supplied (hence the `uuid()` calls) - Core does not generate them. Each `id` is the stable identity Core uses to match field definitions when you update the Collection later, so reuse the same `id` for a field rather than minting a new one. See [`schema-changes.md`](./schema-changes.md#the-golden-rule-field-definitions-are-matched-by-id).
 
@@ -367,7 +367,7 @@ const entry = await core.entries.create({
 ### Reading, listing and counting
 
 ```typescript
-// Read a single Entry
+// Read one Entry
 const one = await core.entries.read({
   projectId: project.id,
   collectionId: collection.id,
@@ -394,7 +394,7 @@ Every `list()` answers what it could not read in `unreadable`, beside the page, 
 
 ### Reading from history
 
-Pass a `commitHash` to `read()` to retrieve an object as it existed at that commit. The historical data is run through the migration chain so it always comes back in the current schema shape.
+Pass a `commitHash` to `read()` to retrieve an object as it existed at that commit. The historical data is run through the migration chain, so it comes back in the current schema shape where a migration covers every change since that commit. A breaking change that ships with no migration leaves each earlier version of a file it changes unreadable to `read()`.
 
 ```typescript
 const history = await core.entries.history({
@@ -580,7 +580,7 @@ entry.data.related.en; // Array<{ id: string; objectType: 'entry'; collectionId:
 
 A `reference` field is an array, empty rather than null when nothing is referenced. The field definition decides what it points at, so the type does too: an Asset reference carries an id, an Entry reference carries the id and the `collectionId` of the Collection the Entry lives in.
 
-That id is also the Astro store id, outside a Single Entry, so following a reference is a `getEntry` away. An Asset resolves against the Project's Assets collection:
+That id is also the Astro store id, outside a Collection that holds one Entry, so following a reference is a `getEntry` away. An Asset resolves against the Project's Assets collection:
 
 ```typescript
 const cover = await getEntry('websiteAssets', entry.data.cover.en[0].id);
@@ -594,9 +594,9 @@ const post = await getEntry('websitePosts', entry.data.related.en[0].id);
 
 An Entry carries no `body` and no rendered HTML, so Astro's `render()` and `<Content />` produce an empty page rather than an error. A `markdown` field arrives on `entry.data` as a tree, which [`markdown-content.md`](./markdown-content.md#rendering-markdown-content-in-astro) renders with `mdastRender`.
 
-### Reading a Single Entry
+### Reading a Collection that holds one Entry
 
-A Collection limited to one Entry, a Single Entry, derives its Astro collection like every other one, under the alias plus its plural slug. Its one Entry is stored under the id `single`, so the site reads it as one item without knowing which Entry it is:
+A Collection that holds one Entry derives its Astro collection like every other one, under the alias plus its plural slug. Its one Entry is stored under the id `single`, so the site reads it as one item without knowing which Entry it is:
 
 ```typescript
 import { getEntry } from 'astro:content';
@@ -605,9 +605,9 @@ const contact = await getEntry('websiteContactDetails', 'single');
 const phone = contact?.data.phone.en ?? null;
 ```
 
-`getEntry` answers `undefined` while the Single Entry holds no Entry yet, which is what it answers for a Project whose editor has not filled it in. The build runs either way, so the page decides what an empty one shows, as the `??` above does.
+`getEntry` answers `undefined` while the Collection holds no Entry yet, which is what it answers for a Project whose editor has not filled it in. The build runs either way, so the page decides what an empty one shows, as the `??` above does.
 
-A reference pointing into a Single Entry carries the referenced Entry's own id, which is no store id there, so read it with `single` too. Nothing outside the loaders changes: `core.entries.list()` answers a Single Entry with a list of one, as it does for every other Collection, and so do the local API and the generated client that read through it.
+A reference pointing into such a Collection carries the referenced Entry's own id, which is no store id there, so read it with `single` too. Nothing outside the loaders changes: `core.entries.list()` answers it with a list of one, as it does for every other Collection, and so do the local API and the generated client that read through it.
 
 ### Rendering a dynamic field
 
@@ -762,7 +762,7 @@ const posts = await getCollection('websitePosts');
 posts[0]?.data.title.en; // the Contract's own field slug
 ```
 
-Everything else reads as it does without a Contract. Values are keyed by the Project's languages, an Entry reference carries the `collectionId` of the Contract Collection it landed in, and a Single Entry of the Contract is read under `single`.
+Everything else reads as it does without a Contract. Values are keyed by the Project's languages, an Entry reference carries the `collectionId` of the Contract Collection it landed in, and a Collection of the Contract that holds one Entry is read under `single`.
 
 - An optional field of the Contract the Mapping leaves out is empty, `null` in every language or an empty list, which is what a field the editor left empty holds too. A required one stops the build, and so does any field the Mapping fills from a field definition that is gone, see [what a build on a Contract receives](#what-a-build-on-a-contract-receives).
 - A Value of the Project the Contract does not ask for is left out, so a site one Contract version behind builds what its own Contract names.
@@ -780,7 +780,7 @@ Contract "@acme/dealer-site" at version 1.1.0 while the website uses 1.0.0:
 - No field of the Project fills the required field "author" of "posts"
 ```
 
-The same error names a field the Mapping fills in a way that cannot work, an option of the Project's field that becomes none of the Contract's, and a Single Entry of the Contract filled from a Collection holding a list, see [what a Mapping can do](./destinations.md#what-a-mapping-can-do).
+The same error names a field the Mapping fills in a way that cannot work, an option of the Project's field that becomes none of the Contract's, and a Collection of the Contract that holds one Entry filled from a Collection holding a list, see [what a Mapping can do](./destinations.md#what-a-mapping-can-do).
 
 Then every Entry a Collection of the Contract refuses, naming the Entry, the field and the language:
 
@@ -792,7 +792,7 @@ filled by Project "website" through Destination "autohaus-ebersfelde.de":
 
 Nothing of that collection is stored while it does not fit, so no page renders half a Collection. Astro loads its collections together and stops on the first one that fails, so the Entries of one Collection are named at a time.
 
-A Single Entry of the Contract filled from a Collection of the Project holding several Entries is named there too, with the ids of its Entries, because which of them the site would read is arbitrary.
+A Collection of the Contract that holds one Entry filled from a Collection of the Project holding several Entries is named there too, with the ids of its Entries, because which of them the site would read is arbitrary.
 
 A pipeline of your own needs this site's repository and read access to the Project's content remote, and nothing else:
 
@@ -839,7 +839,9 @@ The `project` of a loader and the aliases in `elekCollections()`'s options accep
 
 ### Routing by slug
 
-Entries are keyed by their UUID in Astro's store, outside a Single Entry, which is what `getEntry()` and every reference between Entries uses. A Single Entry uses `single`, see [reading a Single Entry](#reading-a-single-entry). For public URLs you usually want a [`slug` field](./fields.md) instead, and `elekSlugPaths()` turns a collection into the paths `getStaticPaths` expects:
+Entries are keyed by their UUID in Astro's store, which is what `getEntry()` and every reference between Entries uses. A Collection that holds one Entry uses `single`, see [reading such a Collection](#reading-a-collection-that-holds-one-entry).
+
+For public URLs you usually want a [`slug` field](./fields.md) instead, and `elekSlugPaths()` turns a collection into the paths `getStaticPaths` expects:
 
 ```astro
 ---

@@ -7,8 +7,8 @@ import {
   createAsset,
   createCollection,
   createEntry,
-  createSingleEntryCollection,
-  singleEntryValues,
+  createOneEntryCollection,
+  oneEntryValues,
   tmpDirPath,
 } from './test/util.js';
 import core from './test/setup.js';
@@ -97,15 +97,15 @@ export const collections = {
     ).toBe(true);
   });
 
-  it('should give a Single Entry as one item under a fixed id, empty or not', async function () {
-    const contactDetails = await createSingleEntryCollection(project.id);
+  it('should give a Collection that holds one Entry as one item under a fixed id, empty or not', async function () {
+    const contactDetails = await createOneEntryCollection(project.id);
     const root = await writeAstroProject('');
     // Astro's content store would otherwise land in node_modules,
     // which every test root shares through its symlink
     const cacheDir = Path.join(root, '.cache');
     const storePath = Path.join(cacheDir, 'data-store.json');
 
-    // A Single Entry nobody has filled in yet, which is what every one of
+    // Such a Collection nobody has filled in yet, which is what every one of
     // them looks like until an editor opens it
     await sync({ root, configFile: false, logLevel: 'info', cacheDir });
 
@@ -121,7 +121,7 @@ export const collections = {
     const entry = await core.entries.create({
       projectId: project.id,
       collectionId: contactDetails.id,
-      values: singleEntryValues('+493012345678'),
+      values: oneEntryValues('+493012345678'),
     });
     await sync({ root, configFile: false, logLevel: 'info', cacheDir });
 
