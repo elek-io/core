@@ -5,6 +5,7 @@ import type {
   Mapping,
   StringFieldDefinition,
 } from '../schema/index.js';
+import { contractVersionFileSchema } from '../schema/index.js';
 import core, {
   CoreError,
   flattenFieldDefinitions,
@@ -231,6 +232,48 @@ describe('a theme that tagged a new version', function () {
         ).contract.version
       ).toEqual('2.0.0');
       expect(await isCommitted()).toBe(true);
+    });
+
+    it('moves a website whose copy in use carries the versions inside it', async function () {
+      // What an older Core wrote: a Core version inside every Collection and
+      // Component of the copy, and none at its top
+      const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+      const website = await websiteOn(theme, { version: '1.0.0' });
+      const copyPath = core.util.pathTo.contractVersionFile(
+        projectId,
+        website.contract.id,
+        '1.0.0'
+      );
+      const copy = contractVersionFileSchema.parse(await Fs.readJson(copyPath));
+      const stamped = <T>(objects: T[]) =>
+        objects.map((object) => ({ ...object, coreVersion: '0.26.0' }));
+      await Fs.writeJson(copyPath, {
+        ...copy,
+        contract: {
+          ...copy.contract,
+          collections: stamped(copy.contract.collections),
+          components: stamped(copy.contract.components),
+        },
+      });
+      const projectPath = core.util.pathTo.project(projectId);
+      await core.git.add(projectPath, [copyPath]);
+      await core.git.commit(projectPath, {
+        method: 'update',
+        reference: { objectType: 'contract', id: website.contract.id },
+      });
+
+      const kept = await core.destinations.keepVersion({
+        projectId,
+        id: website.id,
+      });
+      const switched = await core.destinations.switchVersion({
+        projectId,
+        id: website.id,
+      });
+
+      expect(kept.version).toEqual('2.0.0');
+      expect(switched.outcome).toEqual('switched');
+      expect(switched.destination.contract.version).toEqual('2.0.0');
     });
 
     it('fills a field the new version added whose id the Project carries', async function () {

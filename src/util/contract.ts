@@ -1,4 +1,5 @@
 import {
+  contractCoreVersionSchema,
   contractSchema,
   flattenFieldDefinitions,
   type CollectionFile,
@@ -9,6 +10,7 @@ import {
   type SupportedLanguage,
   type Uuid,
 } from '../schema/index.js';
+import { compareCoreVersion, versionSkewError } from './coreVersion.js';
 import { CoreError } from './shared.js';
 import { keysOf } from './typedObject.js';
 
@@ -205,12 +207,43 @@ export function classifyContractDuplicates(
 }
 
 /**
+ * Throws while this Core does not read the Contract: `BadRequest` naming the
+ * step that writes a Core version for one that names none, which every
+ * Contract exported before this Core does, and `VersionSkew` for one a
+ * newer major or minor exported.
+ *
+ * `source` opens the message, such as `The file at "<path>"`. Anything that
+ * is no object at all is left to the full parse to refuse.
+ */
+export function assertContractOpens(contract: unknown, source: string): void {
+  if (typeof contract !== 'object' || contract === null) {
+    return;
+  }
+  const parsed = contractCoreVersionSchema.safeParse(contract);
+  if (parsed.success === false) {
+    throw CoreError.badRequest(
+      `${source} names no Core version of its own. Export the Contract again with "elek export:contract", commit it and tag that version again.`
+    );
+  }
+  const comparison = compareCoreVersion(parsed.data.coreVersion);
+  if (comparison !== 'newer') {
+    return;
+  }
+  throw versionSkewError({
+    what: source,
+    version: parsed.data.coreVersion,
+    comparison,
+  });
+}
+
+/**
  * The Contract a file's text holds. `source` names the file the way the
  * message opens, such as `The file at "<path>"`.
  *
  * Throws `BadRequest` for text that does not parse as JSON and for JSON that
- * is no Contract. The message names the file rather than quoting it, because
- * the text is the author's own.
+ * is no Contract, and what `assertContractOpens` throws for a Core version
+ * it does not read. The message names the file rather than quoting it,
+ * because the text is the author's own.
  */
 export function parseContract(text: string, source: string): Contract {
   let content: unknown;
@@ -222,6 +255,7 @@ export function parseContract(text: string, source: string): Contract {
       error
     );
   }
+  assertContractOpens(content, source);
   const parsed = contractSchema.safeParse(content);
   if (parsed.success === false) {
     throw CoreError.badRequest(

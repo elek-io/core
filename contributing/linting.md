@@ -48,7 +48,8 @@ This rule is the machine-checked form of the "avoid type casts" convention in [`
 ### What was fixed rather than exempted
 
 - Six `Object.keys` / `Object.entries` sites now go through [`src/util/typedObject.ts`](../src/util/typedObject.ts). TypeScript widens both to `string` because an object may carry keys its type does not mention, which is not true of the schema-built objects Core walks. The one remaining assertion lives inside those two helpers.
-- `ProjectService.ensureProjectIsUpgradeable` asserted the shape of an `unsafeRead` result. It now parses with a `z.looseObject({ coreVersion: z.string() })`. That cast was hiding a real gap: a Project file with no `coreVersion` used to fail somewhere inside semver as a generic `Internal` error, and now fails as `UpgradeFailed`. `ProjectService.test.ts` covers it.
+- `ProjectService.ensureProjectIsUpgradeable` asserted the shape of an `unsafeRead` result. It now parses with `upgradeableFileSchema`, the `z.looseObject({ coreVersion: versionSchema })` of [`src/schema/migrationSchema.ts`](../src/schema/migrationSchema.ts).
+  - That cast was hiding a real gap: a Project file with no `coreVersion` used to fail somewhere inside semver as a generic `Internal` error, and now fails as `UpgradeFailed`. `ProjectService.test.ts` covers it.
 
 ### The exemptions
 

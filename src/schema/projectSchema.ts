@@ -10,6 +10,7 @@ import { collectionExportSchema } from './collectionSchema.js';
 import { componentExportSchema } from './componentSchema.js';
 import { baseFileSchema } from './fileSchema.js';
 import { gitCommitSchema, gitSwitchOptionsSchema } from './gitSchema.js';
+import { unreadableProjectSchema } from './serviceSchema.js';
 
 export const projectSettingsSchema = z.object({
   language: z
@@ -64,6 +65,15 @@ export type ProjectBranch = z.infer<typeof projectBranchSchema>;
 
 export const projectFileSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.project).readonly(),
+  /**
+   * The exact version of the Core that created or last upgraded the Project,
+   * which `create()` and `upgrade()` set and no save changes.
+   *
+   * A Core opens the Project while its own major and minor match, whichever
+   * patch is newer. It is the one Core version a Project holds, so every
+   * file in a commit has the shape this names in that commit.
+   */
+  coreVersion: versionSchema.readonly(),
   name: z.string().trim().min(1),
   description: z.string().trim().min(1),
   version: versionSchema,
@@ -84,6 +94,22 @@ export const projectSchema = projectFileSchema
   .openapi('Project');
 export type Project = z.infer<typeof projectSchema>;
 
+/**
+ * One page of the Projects on this computer, which names each Project it
+ * could not open or read beside the ones it answers.
+ *
+ * Its own schema rather than `paginatedListOf(projectSchema)`, because a
+ * Project Core cannot read carries its name and its Git repository, which no
+ * object inside a Project does.
+ */
+export const projectsListSchema = z.object({
+  total: z.number(),
+  limit: z.number(),
+  offset: z.number(),
+  list: z.array(projectSchema),
+  unreadable: z.array(unreadableProjectSchema),
+});
+
 export const projectHistorySchema = z.strictObject({
   id: uuidSchema.readonly(),
 });
@@ -99,6 +125,17 @@ export const projectHistoryResultSchema = z.object({
   }),
 });
 export type ProjectHistoryResult = z.infer<typeof projectHistoryResultSchema>;
+
+/**
+ * The name a `project.json` carries, read on its own, so a Project Core
+ * cannot open or read whole still says which one it is.
+ *
+ * A name is a text somebody typed, so it is read as text and checked as
+ * text, never trusted as a shape.
+ */
+export const projectNameSchema = z.looseObject(
+  projectFileSchema.pick({ name: true }).shape
+);
 
 export const migrateProjectSchema = z.looseObject(
   projectFileSchema.pick({ id: true, coreVersion: true }).shape

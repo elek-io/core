@@ -1,13 +1,14 @@
 import { z } from '@hono/zod-openapi';
-import { objectTypeSchema, uuidSchema, versionSchema } from './baseSchema.js';
+import { objectTypeSchema, uuidSchema } from './baseSchema.js';
 
 /**
  * The envelope every object file shares, each of them carrying an
  * `objectType`. `user.json`, the log files and the copy of a Contract at one
  * version are not object files and do not extend it.
  *
- * `objectType` also carries `value`, which never names a file of its own, it
- * lives inside an Entry file.
+ * No file carries the Core version that wrote it, `project.json` carries the
+ * one version a Project has. `objectType` also carries `value`, which never
+ * names a file of its own, it lives inside an Entry file.
  *
  * @see ../../docs/storage-layout.md
  */
@@ -23,10 +24,6 @@ export const baseFileSchema = z.object({
    * The ID is part of the files name.
    */
   id: uuidSchema.readonly(),
-  /**
-   * The version of elek.io Core used to create or last update this file
-   */
-  coreVersion: versionSchema.readonly(),
   /**
    * The datetime of the file being created is set by the service of "objectType" while creating it
    */

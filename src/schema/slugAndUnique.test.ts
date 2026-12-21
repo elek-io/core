@@ -59,7 +59,6 @@ function makeCollectionFile(fieldDefinitions: unknown[]) {
   return {
     objectType: 'collection',
     id: uuid(),
-    coreVersion: '1.0.0',
     created: ISO,
     updated: null,
     name: { singular: { en: 'Product' }, plural: { en: 'Products' } },
@@ -95,7 +94,6 @@ function makeComponentFile(fieldDefinitions: unknown[]) {
   return {
     objectType: 'component',
     id: uuid(),
-    coreVersion: '1.0.0',
     created: ISO,
     updated: null,
     name: { en: 'Hero' },

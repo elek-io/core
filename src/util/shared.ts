@@ -247,12 +247,17 @@ export class CoreError extends Error {
     return new CoreError('UpgradeFailed', message, cause);
   }
   /**
-   * Data on disk was written by a newer Core than the one installed, so
-   * migrations refuse to run and the fix is a dependency bump. Shares 422
-   * with `UpgradeFailed`, which is why `type` is the discriminant.
+   * Data on disk was written by a Core of another major and minor than the
+   * one installed, so the fix is a dependency update or an upgrade of the
+   * Project. Shares 422 with `UpgradeFailed`, which is why `type` is the
+   * discriminant, and `reason` says which direction it is.
    */
-  static versionSkew(message: string, cause?: unknown) {
-    return new CoreError('VersionSkew', message, cause);
+  static versionSkew(
+    message: string,
+    cause?: unknown,
+    reason?: CoreErrorReason
+  ) {
+    return new CoreError('VersionSkew', message, cause, reason);
   }
   /**
    * elek.io Cloud refused because this client passed its rate limit. Only

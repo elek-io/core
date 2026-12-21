@@ -39,6 +39,7 @@ import {
   type FieldDefinition,
   type ProjectLanguages,
   type Uuid,
+  type Version,
   type Value,
   projectScopeSchema,
 } from '../schema/index.js';
@@ -86,8 +87,6 @@ export class ComponentService
   extends AbstractSlugIndexedEntityService<ComponentFile>
   implements CrudServiceWithListCount<Component>
 {
-  private coreVersion: string;
-
   protected entityFileSchema = componentFileSchema;
   protected entityObjectType = objectTypeSchema.enum.component;
 
@@ -102,7 +101,6 @@ export class ComponentService
   }
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -119,8 +117,6 @@ export class ComponentService
       cacheService,
       gitService
     );
-
-    this.coreVersion = coreVersion;
   }
 
   /**
@@ -139,6 +135,7 @@ export class ComponentService
       resolveComponentIdSchema,
       props
     );
+    await this.assertProjectOpens('resolveComponentId', parsed.projectId);
     return this.resolveId(parsed.projectId, parsed.idOrSlug);
   }
 
@@ -165,6 +162,7 @@ export class ComponentService
       createComponentSchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -191,7 +189,6 @@ export class ComponentService
           ...validatedComponentProps,
           objectType: 'component',
           id,
-          coreVersion: this.coreVersion,
           slug: validatedProps.slug,
           created: datetime(),
           updated: null,
@@ -226,6 +223,7 @@ export class ComponentService
       readComponentSchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('read', validatedProps.projectId);
         if (!validatedProps.commitHash) {
           const componentFile = await this.jsonFileService.read(
             this.pathTo.componentFile(
@@ -245,7 +243,13 @@ export class ComponentService
             ),
             validatedProps.commitHash
           );
-          const componentFile = this.migrate(JSON.parse(content));
+          const componentFile = this.migrate(
+            await this.readProjectVersionAtCommit(
+              validatedProps.projectId,
+              validatedProps.commitHash
+            ),
+            JSON.parse(content)
+          );
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the caller's narrowing claim, see contributing/linting.md
           return this.toComponent(componentFile) as T;
         }
@@ -293,6 +297,7 @@ export class ComponentService
       componentHistorySchema,
       props,
       async (validatedProps) => {
+        await this.assertProjectOpens('history', validatedProps.projectId);
         return this.gitService.log(
           this.pathTo.project(validatedProps.projectId),
           {
@@ -329,6 +334,7 @@ export class ComponentService
       updateComponentSchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
 
@@ -778,6 +784,7 @@ export class ComponentService
   public async delete(props: DeleteComponentProps): Promise<void> {
     return this.mutating('delete', deleteComponentSchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertProjectOpens('delete', props.projectId);
       await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntities = await this.findReferences(
@@ -824,6 +831,7 @@ export class ComponentService
     props: ListComponentsProps
   ): Promise<PaginatedList<T>> {
     return this.validated('list', listComponentsSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const offset = props.offset || 0;
       const limit = props.limit ?? 15;
 
@@ -860,6 +868,7 @@ export class ComponentService
    */
   public async count(props: CountComponentsProps): Promise<number> {
     return this.validated('count', countComponentsSchema, props, async () => {
+      await this.assertProjectOpens('count', props.projectId);
       const refs = await this.listReferences(
         objectTypeSchema.enum.component,
         props.projectId
@@ -879,22 +888,24 @@ export class ComponentService
    * Returns all Component UUIDs for a given project
    */
   public async listAllIds(projectId: string): Promise<string[]> {
+    await this.assertProjectOpens('listAllIds', projectId);
     const { index } = await this.getSlugIndex(projectId);
     return Object.keys(index);
   }
 
   /**
-   * Migrates a potentially outdated Component file to the current schema.
+   * Migrates a potentially outdated Component file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedComponentFile: unknown) {
-    return migrateComponentFile(
-      this.coreVersion,
-      potentiallyOutdatedComponentFile
-    );
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedComponentFile: unknown
+  ) {
+    return migrateComponentFile(fromVersion, potentiallyOutdatedComponentFile);
   }
 
   private toComponent(componentFile: ComponentFile): Component {

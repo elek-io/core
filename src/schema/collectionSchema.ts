@@ -72,7 +72,6 @@ export const createCollectionSchema = collectionFileShapeSchema
   .omit({
     id: true,
     objectType: true,
-    coreVersion: true,
     created: true,
     updated: true,
   })
@@ -140,7 +139,7 @@ export const countCollectionsSchema = z.strictObject({
 export type CountCollectionsProps = z.infer<typeof countCollectionsSchema>;
 
 export const migrateCollectionSchema = z.looseObject(
-  collectionFileShapeSchema.pick({ id: true, coreVersion: true }).shape
+  collectionFileShapeSchema.pick({ id: true }).shape
 );
 export type MigrateCollectionProps = z.infer<typeof migrateCollectionSchema>;
 

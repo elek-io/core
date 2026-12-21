@@ -14,7 +14,7 @@ A class extending `Error` with 9 typed variants (`src/util/shared.ts`):
 | `Conflict` | 409 | Sync failed, uncommitted changes, slug clash, a field definition change that needs a resolution or would delete stored content, a Release a website cannot take, an Asset a site's content references that the Project does not hold, or a Single Entry a site's build finds holding more than one Entry |
 | `PreconditionFailed` | 412 | Remote origin missing (setup required), mutation attempted in read-only mode or on a provisioned copy, or an object a site's build, an export or a Release needs that cannot be read |
 | `UpgradeFailed` | 422 | Project version upgrade failed |
-| `VersionSkew` | 422 | Content written by a newer Core than installed |
+| `VersionSkew` | 422 | Content written by a Core of another major and minor than the one installed |
 | `RateLimited` | 429 | elek.io Cloud refused a call because this client passed its rate limit |
 | `Internal` | 500 | Git errors, FS errors, unexpected failures |
 
@@ -66,6 +66,8 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 | `git_host_unreachable` | elek.io Cloud could not reach its git host |
 | `theme_without_version` | the theme's address has tagged no version to read its Contract from |
 | `unreadable_objects` | an object the call needs cannot be read, so going on would leave it out. The `cause` holds each as a `list()` answers it in `unreadable` |
+| `older_core_version` | an older Core wrote the Project, so it opens again after an upgrade |
+| `newer_core_version` | a newer Core wrote the Project or the Contract, so the installed Core does not read it |
 
 Every `PreconditionFailed` of `core.projects.synchronize()` names its cause, one for each state [`git-and-sync.md`](./git-and-sync.md#a-refused-sync-names-its-cause) lists.
 
@@ -89,7 +91,7 @@ Two surfaces parse no props, so each one drops a key it does not know:
 | `core.git`, its options objects and the props of `core.git.readFileAtRemoteTag()` | `core.git.init(path, { initalBranch: 'draft' })` makes a repository on git's own default branch rather than on `draft`. `core.git.tags` is not part of this and refuses an unknown key |
 | `core.references.findEntriesReferencing()` | `{ projectId, collectionId, entryIdd }` scans for what references the whole Collection rather than the Entry, because the key that is spelled right is what says which target it is |
 
-So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `coreVersion`, `created` and `updated`, which no call takes. A Project also carries `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take:
+So pass the keys the call names rather than a whole object you read. A Project, an Asset, a Collection, a Component and an Entry each carry `objectType`, `created` and `updated`, which no call takes. A Project also carries `coreVersion`, `version`, `remoteOriginUrl` and `isProvisioned`, and an Asset `extension`, `mimeType`, `size` and `absolutePath`, which their `update()` does not take:
 
 ```typescript
 const collection = await core.collections.read({ projectId, id });

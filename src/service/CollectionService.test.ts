@@ -84,8 +84,8 @@ describe('CollectionService', function () {
       projectId: project.id,
       id: collection.id,
     });
-    // What every caller used to send back, which carried four keys only the
-    // file holds. TypeScript does not check a key in a spread
+    // What every caller used to send back, which carried three keys only
+    // the file holds. TypeScript does not check a key in a spread
     const updating = core.collections.update({
       ...read,
       ...collectionUpdateProps(project.id, read),
@@ -94,7 +94,6 @@ describe('CollectionService', function () {
 
     await expect(updating).rejects.toMatchObject({ type: 'BadRequest' });
     await expect(updating).rejects.toThrow('objectType');
-    await expect(updating).rejects.toThrow('coreVersion');
     await expect(updating).rejects.toThrow('created');
     await expect(updating).rejects.toThrow('updated');
     // The keys are on the cause as well, so an app names them itself
@@ -104,7 +103,7 @@ describe('CollectionService', function () {
     expect(cause instanceof ZodError ? cause.issues : []).toEqual([
       expect.objectContaining({
         code: 'unrecognized_keys',
-        keys: ['objectType', 'coreVersion', 'created', 'updated'],
+        keys: ['objectType', 'created', 'updated'],
       }),
     ]);
     expect(
@@ -1828,9 +1827,9 @@ describe('CollectionService - the field definition that titles an Entry', functi
       expect(reader.collections.isCollection(withoutTheChoice)).toBe(false);
 
       // The path an older Project's upgrade takes refuses it too
-      expect(() => reader.collections.migrate(withoutTheChoice)).toThrow(
-        expect.objectContaining({ type: 'BadRequest' })
-      );
+      expect(() =>
+        reader.collections.migrate(project.coreVersion, withoutTheChoice)
+      ).toThrow(expect.objectContaining({ type: 'BadRequest' }));
     } finally {
       // Back to what Core wrote, so the Project is left as it was found
       await Fs.writeFile(filePath, asWritten);

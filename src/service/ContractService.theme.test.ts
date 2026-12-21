@@ -176,13 +176,43 @@ describe('reading a Contract from a theme', function () {
     const theme = await createFakeTheme();
     await theme.release({
       tag: 'v1.0.0',
-      files: { [CONTRACT_FILE_NAME]: '{ "name": "@acme/dealer-site" }' },
+      files: {
+        [CONTRACT_FILE_NAME]: `{ "coreVersion": "${core.coreVersion}", "name": "@acme/dealer-site" }`,
+      },
     });
 
     await expectCoreError(
       core.contracts.readFromTheme({ url: theme.url }),
       'BadRequest',
       'is no Contract'
+    );
+  });
+
+  it('refuses a Contract that names no Core version, with the step that writes one', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: { [CONTRACT_FILE_NAME]: '{ "name": "@acme/dealer-site" }' },
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'names no Core version of its own. Export the Contract again with "elek export:contract"'
+    );
+  });
+
+  it('refuses a Contract a newer Core exported, naming both versions', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf({ ...at('1.0.0'), coreVersion: '99.0.0' }),
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'VersionSkew',
+      '99.0.0'
     );
   });
 

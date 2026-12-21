@@ -1,7 +1,7 @@
 import {
   flattenFieldDefinitions,
   type ComponentFile,
-  type Contract,
+  type ContractCopy,
   type FieldDefinition,
   type FieldDefinitionOrGroup,
   type Uuid,
@@ -58,7 +58,7 @@ export interface ContractComponentsNeeded {
  */
 export function contractComponentsNeeded(props: {
   fieldDefinitions: readonly FieldDefinitionOrGroup[];
-  contract: Contract;
+  contract: ContractCopy;
 }): ContractComponentsNeeded {
   const held = new Map(
     props.contract.components.map((component) => [component.id, component])

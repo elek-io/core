@@ -31,6 +31,7 @@ import {
   type Value,
   type UniqueValueConflict,
   type Collection,
+  type Version,
   collectionScopeSchema,
 } from '../schema/index.js';
 import type { PathTo } from '../util/node.js';
@@ -68,13 +69,11 @@ export class EntryService
   extends AbstractEntityService
   implements CrudServiceWithListCount<Entry>
 {
-  private coreVersion: string;
   private collectionService: CollectionService;
   private componentService: ComponentService;
   private referenceService: ReferenceService;
 
   constructor(
-    coreVersion: string,
     options: ElekIoCoreOptions,
     pathTo: PathTo,
     logService: LogService,
@@ -95,7 +94,6 @@ export class EntryService
       cacheService
     );
 
-    this.coreVersion = coreVersion;
     this.collectionService = collectionService;
     this.componentService = componentService;
     this.referenceService = referenceService;
@@ -124,6 +122,7 @@ export class EntryService
       createEntrySchema
     );
     await this.assertNotProvisioned('create', projectId);
+    await this.assertProjectOpens('create', projectId);
     await this.assertOnDraft('create', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
@@ -173,7 +172,6 @@ export class EntryService
         const entryFile: EntryFile = {
           objectType: 'entry',
           id,
-          coreVersion: this.coreVersion,
           values: validatedProps.values,
           created: datetime(),
           updated: null,
@@ -229,6 +227,7 @@ export class EntryService
    */
   public read<T extends Entry = Entry>(props: ReadEntryProps): Promise<T> {
     return this.validated('read', readEntrySchema, props, async () => {
+      await this.assertProjectOpens('read', props.projectId);
       if (!props.commitHash) {
         const entryFile = await this.jsonFileService.read(
           this.pathTo.entryFile(props.projectId, props.collectionId, props.id),
@@ -242,7 +241,13 @@ export class EntryService
           this.pathTo.entryFile(props.projectId, props.collectionId, props.id),
           props.commitHash
         );
-        const entryFile = this.migrate(JSON.parse(content));
+        const entryFile = this.migrate(
+          await this.readProjectVersionAtCommit(
+            props.projectId,
+            props.commitHash
+          ),
+          JSON.parse(content)
+        );
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the caller's narrowing claim, see contributing/linting.md
         return this.toEntry(entryFile) as T;
       }
@@ -263,6 +268,7 @@ export class EntryService
    */
   public history(props: EntryHistoryProps): Promise<GitCommitWithRelease[]> {
     return this.validated('history', entryHistorySchema, props, async () => {
+      await this.assertProjectOpens('history', props.projectId);
       const projectPath = this.pathTo.project(props.projectId);
       const commits = await this.gitService.log(projectPath, {
         filePath: this.pathTo.entryFile(
@@ -299,6 +305,7 @@ export class EntryService
       updateEntrySchema
     );
     await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
     await this.assertOnDraft('update', projectId);
     const languages = await this.readProjectLanguages(projectId);
     const collection = await this.collectionService.read({
@@ -402,6 +409,7 @@ export class EntryService
   public delete(props: DeleteEntryProps): Promise<void> {
     return this.mutating('delete', deleteEntrySchema, props, async () => {
       await this.assertNotProvisioned('delete', props.projectId);
+      await this.assertProjectOpens('delete', props.projectId);
       await this.assertOnDraft('delete', props.projectId);
 
       const referencingEntries =
@@ -455,6 +463,7 @@ export class EntryService
     props: ListEntriesProps
   ): Promise<PaginatedList<T>> {
     return this.validated('list', listEntriesSchema, props, async () => {
+      await this.assertProjectOpens('list', props.projectId);
       const offset = props.offset || 0;
       const limit = props.limit ?? 15;
 
@@ -497,6 +506,7 @@ export class EntryService
    */
   public count(props: CountEntriesProps): Promise<number> {
     return this.validated('count', countEntriesSchema, props, async () => {
+      await this.assertProjectOpens('count', props.projectId);
       const entryReferences = await this.listReferences(
         objectTypeSchema.enum.entry,
         props.projectId,
@@ -518,14 +528,18 @@ export class EntryService
   }
 
   /**
-   * Migrates a potentially outdated Entry file to the current schema.
+   * Migrates a potentially outdated Entry file to the current schema, from the
+   * Core version of the `project.json` it belongs to.
    *
    * Throws `BadRequest` when the file does not match what Core expects, with
-   * the underlying `ZodError` as its cause, and `VersionSkew` when it was
-   * written by a newer Core than the one installed. Reads no disk.
+   * the underlying `ZodError` as its cause, and `VersionSkew` for a
+   * `fromVersion` of a newer major or minor. Reads no disk.
    */
-  public migrate(potentiallyOutdatedEntryFile: unknown): EntryFile {
-    return migrateEntryFile(this.coreVersion, potentiallyOutdatedEntryFile);
+  public migrate(
+    fromVersion: Version,
+    potentiallyOutdatedEntryFile: unknown
+  ): EntryFile {
+    return migrateEntryFile(fromVersion, potentiallyOutdatedEntryFile);
   }
 
   /**
@@ -606,8 +620,12 @@ export class EntryService
         collectionId,
         otherId
       );
-      const otherEntry =
-        await this.referenceService.readEntryFileMigrating(otherEntryPath);
+      // Read without the guard, which `create` and `update` ran once for
+      // this Project before they reached the scan
+      const otherEntry = await this.readMigratedEntryFile(
+        projectId,
+        otherEntryPath
+      );
       entries.push({ entryId: otherId, values: otherEntry.values });
     }
 

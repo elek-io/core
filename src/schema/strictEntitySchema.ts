@@ -270,8 +270,8 @@ export function getUpdateComponentSchemaFromLanguages(
  * A `componentResolver` is required whenever a field definition is
  * dynamic, or schema generation throws.
  *
- * This variant validates a stored Entry, so it keeps `id`, `coreVersion`,
- * `created` and `updated`.
+ * This variant validates a stored Entry, so it keeps `id`, `created` and
+ * `updated`.
  */
 export function getEntrySchemaFromFieldDefinitions(
   fieldDefinitions: FieldDefinition[],

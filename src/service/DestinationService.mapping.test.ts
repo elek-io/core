@@ -1312,7 +1312,6 @@ describe('a Mapping with an editor’s options', function () {
       await Fs.outputJson(core.util.pathTo.destinationFile(siteProjectId, id), {
         objectType: 'destination',
         id,
-        coreVersion: website.coreVersion,
         created: website.created,
         updated: null,
         name: 'without-separator.example',
@@ -1358,7 +1357,6 @@ describe('a Mapping with an editor’s options', function () {
       await Fs.outputJson(path, {
         objectType: 'destination',
         id,
-        coreVersion: website.coreVersion,
         created: website.created,
         updated: null,
         name: 'written-before.example',
@@ -1594,7 +1592,6 @@ describe('a Mapping with an editor’s options', function () {
       ): Contract['components'][number] => ({
         objectType: 'component',
         id,
-        coreVersion: '0.28.0',
         created: '2026-11-26T00:00:00.000Z',
         updated: null,
         name: { en: slug, de: slug },

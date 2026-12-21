@@ -14,7 +14,6 @@ const ids = {
 const stored = {
   objectType: 'destination',
   id: ids.destination,
-  coreVersion: '0.29.0',
   created: '2026-11-24T00:00:00.000Z',
   updated: null,
   name: 'autohaus-ebersfelde.de',

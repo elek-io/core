@@ -1,7 +1,14 @@
 import Fs from 'fs-extra';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ZodError, type ZodType } from 'zod';
-import type { ElekIoCoreOptions, ServiceType } from '../schema/index.js';
-import type { PathTo } from '../util/node.js';
+import {
+  upgradeableFileSchema,
+  type ElekIoCoreOptions,
+  type ServiceType,
+  type Version,
+} from '../schema/index.js';
+import { compareCoreVersion, versionSkewError } from '../util/coreVersion.js';
+import { isFileNotFound, type PathTo } from '../util/node.js';
 import { CoreError } from '../util/shared.js';
 import type { LogService } from './LogService.js';
 
@@ -125,6 +132,154 @@ export abstract class AbstractService {
     );
     this.logBoundaryError(context, error);
     throw error;
+  }
+
+  /**
+   * The upgrade whose own calls are running right now, as the Project path
+   * and the branch it drove that Project's working tree onto.
+   *
+   * An `AsyncLocalStorage`, so the allowance reaches the upgrade's own call
+   * chain and nothing else. Static, because the upgrade runs in
+   * `ProjectService` and those writes run in its sibling services.
+   *
+   * @see ../../contributing/error-handling-internals.md
+   */
+  private static readonly upgrade = new AsyncLocalStorage<{
+    projectPath: string;
+    branch: string;
+  }>();
+
+  /**
+   * Runs the body with its own calls on `projectPath` allowed: writes on
+   * `branch` beside `draft`, and reads and writes of a Project of another
+   * major and minor, which is what an upgrade is there to change.
+   *
+   * The allowance ends with the body, whatever it does, so a failed upgrade
+   * leaves no Project writable off `draft`.
+   */
+  protected static upgradingOn<T>(
+    projectPath: string,
+    branch: string,
+    body: () => Promise<T>
+  ): Promise<T> {
+    return AbstractService.upgrade.run({ projectPath, branch }, body);
+  }
+
+  /** The upgrade in flight, which `assertOnDraft` and the version guard let through */
+  protected static upgradeInFlight():
+    { projectPath: string; branch: string } | undefined {
+    return AbstractService.upgrade.getStore();
+  }
+
+  /**
+   * Throws a logged `VersionSkew` while `project.json` names a Core of
+   * another major and minor than the installed one, so nothing of the
+   * Project is read, saved or deleted by a Core that does not open it.
+   *
+   * Called by every public method at the point where the Project id is first
+   * known, beside `assertNotProvisioned`. A read-only Core, a provisioned
+   * copy and a call passing `runsOnAnOlderProject` read an older Project
+   * too. A Project delete is exempt, and a newer Project is refused always.
+   *
+   * @see ../../docs/schema-changes.md
+   */
+  protected async assertProjectOpens(
+    context: string,
+    projectId: string,
+    runsOnAnOlderProject = false
+  ): Promise<void> {
+    // The upgrade's own calls, which are what moves the Project onto this
+    // Core's version, so the guard would otherwise refuse every one of them
+    if (
+      AbstractService.upgradeInFlight()?.projectPath ===
+      this.pathTo.project(projectId)
+    ) {
+      return;
+    }
+    const version = await this.readProjectCoreVersion(context, projectId);
+    const comparison = compareCoreVersion(version);
+    if (comparison === 'same') {
+      return;
+    }
+    if (
+      comparison === 'older' &&
+      (runsOnAnOlderProject || (await this.readsAnOlderProject(projectId)))
+    ) {
+      return;
+    }
+    throw this.logged(
+      context,
+      versionSkewError({ what: `Project "${projectId}"`, version, comparison })
+    );
+  }
+
+  /**
+   * Whether this Core reads a Project an older Core wrote without upgrading
+   * it, which a read-only Core and a provisioned copy do because neither
+   * writes into the Project.
+   */
+  private async readsAnOlderProject(projectId: string): Promise<boolean> {
+    if (this.options.isReadOnly === true) {
+      return true;
+    }
+    return Fs.pathExists(this.pathTo.projectProvisionedMarker(projectId));
+  }
+
+  /**
+   * The Core version `project.json` names, read loosely so a Project an
+   * older Core wrote answers it too.
+   *
+   * A file that is not there, does not hold JSON or names no readable
+   * version refuses with the error of that read, because the guard runs
+   * outside `validated()` for a call that parses its props in two stages.
+   * Every refusal is a logged `CoreError`, so such a call answers one too.
+   */
+  private async readProjectCoreVersion(
+    context: string,
+    projectId: string
+  ): Promise<Version> {
+    const path = this.pathTo.projectFile(projectId);
+    let text: string;
+    try {
+      text = await Fs.readFile(path, { flag: 'r', encoding: 'utf8' });
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        throw this.logged(
+          context,
+          CoreError.notFound(`File "${path}" does not exist`)
+        );
+      }
+      // Every other read failure, such as a path that is no file at all,
+      // carries the error of that read as its cause, because the guard runs
+      // outside the boundary that would normalize it
+      throw this.logged(context, CoreError.fromUnknown(error));
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch (error) {
+      throw this.logged(
+        context,
+        CoreError.internal(`File "${path}" does not hold valid JSON`, error)
+      );
+    }
+    const parsed = upgradeableFileSchema.safeParse(json);
+    if (parsed.success === false) {
+      throw this.logged(
+        context,
+        CoreError.badRequest(
+          `File "${path}" names no Core version this Core can read, so there is no version to open the Project by.`,
+          parsed.error
+        )
+      );
+    }
+    return parsed.data.coreVersion;
+  }
+
+  /** Logs the error at the boundary and hands it back to be thrown */
+  private logged(context: string, error: CoreError): CoreError {
+    this.logBoundaryError(context, error);
+    return error;
   }
 
   /**

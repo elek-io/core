@@ -6,11 +6,13 @@ This document describes how Projects are upgraded to a new Core version and how 
 
 Every service (Asset, Collection, Component, Contract, Destination, Entry, Project) has a `migrate()` method that transforms a potentially outdated JSON file into the current schema. The migration follows three stages:
 
-1. **Loose parse** - validate with `migrateXSchema` (relaxed schema that accepts any `coreVersion`)
-2. **Apply migration chain** - walk through registered `Migration` steps from the file's `coreVersion` to the target version
+1. **Loose parse** - validate with `migrateXSchema`, which asks for the file's id alone
+2. **Apply migration chain** - walk through registered `Migration` steps from the Core version of the Project's own `project.json`
 3. **Strict parse** - validate the result with the current `xFileSchema`
 
-### `applyMigrations(data, migrations, targetVersion)`
+`project.json` is the only file carrying a Core version, so every `migrate()` but the Project's takes the version to migrate from as its first argument. Who reads which version is in [Which Core opens a Project](../docs/schema-changes.md#which-core-opens-a-project).
+
+### `applyMigrations(data, migrations, fromVersion)`
 
 The shared helper in `src/service/migrations/applyMigrations.ts` drives the chain:
 
@@ -18,26 +20,21 @@ The shared helper in `src/service/migrations/applyMigrations.ts` drives the chai
 Input data (structuredClone'd to prevent mutation)
   |
   v
-Is data.coreVersion === targetVersion? --yes--> return data
+Is fromVersion of a newer major or minor than this Core? --yes--> throw VersionSkew
   |
   no
   v
-Is data.coreVersion newer than targetVersion (semver)? --yes--> throw VersionSkew
+Find migration where migration.from === fromVersion
   |
-  no
-  v
-Find migration where migration.from === data.coreVersion
+  +--> Found: run migration, take migration.to as the version, loop back
   |
-  +--> Found: run migration, stamp coreVersion = migration.to, loop back
-  |
-  +--> Not found: stamp coreVersion = targetVersion, return (backward-compatible gap)
+  +--> Not found: return the data (backward-compatible gap)
 ```
 
 - Migrations are exact version matches (`from: '1.0.0'`), not semver ranges
-- Each `Migration.run()` is a pure function - it must not mutate input or set `coreVersion`
-- `applyMigrations` stamps `coreVersion` after each step
+- Each `Migration.run()` is a pure function - it must not mutate input and writes no `coreVersion`, which no file but `project.json` carries
 - If no migration exists for an older version gap, the data is assumed backward-compatible
-- Data written by a Core newer than the installed one throws a `CoreError` of type `VersionSkew` naming both versions. It is never silently down-stamped. The comparison uses semver, so build metadata is ignored and a stable version counts as newer than its own pre-releases.
+- Data a Core of a newer major or minor wrote throws a `CoreError` of type `VersionSkew` naming both versions. It is never silently down-stamped. The patch is ignored, because a patch never changes the shape of a stored file
 
 ### Migration files
 
@@ -53,7 +50,7 @@ Each service has its own migration array under `src/service/migrations/`:
 | `entryMigrations.ts`       | EntryService       |
 | `projectMigrations.ts`     | ProjectService     |
 
-A Contract's `<version>.json` copies are no object files and carry no `coreVersion`, so `contractMigrations.ts` is about `contract.json` alone. The Collections and Components a copy holds are the theme's rather than the Project's.
+A Contract's `<version>.json` copies are no object files, so `contractMigrations.ts` is about `contract.json` alone. The Collections and Components a copy holds are the theme's rather than the Project's.
 
 To add a migration, append a `Migration` object to the relevant array:
 
@@ -74,69 +71,64 @@ export const projectMigrations: Migration[] = [
 
 ## Project upgrade flow
 
-`ProjectService.upgrade()` orchestrates upgrading an entire Project and all its objects to the current Core version.
+`ProjectService.upgrade()` brings a Project to the installed Core's major and minor. What it does for the person running it is in [Upgrading a Project to this Core](../docs/schema-changes.md#upgrading-a-project-to-this-core).
 
 ```text
 upgrade({ id, force? })
   |
   v
-Switch to 'draft' branch (if not already on it)
+Refuse a provisioned copy and a Project off 'draft', then run every step
+with the upgrade's own calls allowed on this Project and its branch
   |
   v
-Read project.json (unsafe read, no strict validation)
+Read project.json loosely and compare its major and minor:
+  - of a newer one? --> UpgradeFailed (the dependency needs the update)
+  - the installed one and !force? --> UpgradeFailed (nothing to upgrade to)
   |
   v
-Version checks:
-  - Project coreVersion > Core version? --> Error (client needs update)
-  - Project coreVersion === Core version and !force? --> Error (already up to date)
+Read every object file: unsafeRead -> migrate() from the Project's version
+-> strict parse, with every copy of a Contract version read as it is
+  |
+  +--> One of them does not read? --> Conflict naming each, nothing changed
   |
   v
-List all Asset, Component, Collection, Contract and Destination references
+With a remote: list its refs, fetch, and read its own project.json
+  |
+  +--> Of a newer major or minor? --> VersionSkew, nothing integrated
+  |
+  +--> Rebase onto origin/draft, then read every object file again, because
+  |    what came in is migrated from the version the remote's project.json
+  |    carries
+  |
+  +--> One of them does not read? --> Conflict naming each, with draft reset
+  |    to the commit the upgrade found it on, so nothing changed
+  |
+  +--> The integrated project.json holds the installed major and minor? -->
+  |    The teammate's upgrade that came in is the upgrade, so nothing of its
+  |    own is written and it goes on with the check below
   |
   v
 Create upgrade branch: upgrade/core-{from}-to-{to}
   |
-  v
-  +-- Upgrade all Assets (sequential)
-  |     For each: unsafeRead -> service.migrate() -> service.update()
+  +-- Write every file a migration changes, each the way a consumer writes
+  |   it, so a Collection it changed cascades into its Entries. A file no
+  |   migration changed is left alone, so a teammate's edit of it meets no
+  |   conflict at the next sync
   |
-  +-- Upgrade all Components (sequential)
-  |     For each: unsafeRead -> service.migrate() -> service.update()
-  |
-  +-- Upgrade all Collections (sequential)
-  |     For each: unsafeRead -> service.migrate() -> service.update()
-  |
-  +-- Upgrade all Entries (sequential per Collection)
-  |     For each: unsafeRead -> service.migrate() -> service.update()
-  |
-  +-- Upgrade all Contracts, then all Destinations (sequential)
-  |     For each: unsafeRead -> migrateContractFile() or
-  |     migrateDestinationFile() -> write the file and commit
-  |     Neither service takes a whole file through update(), so the migrated
-  |     file is written the way the Project file below is. The upgrade calls
-  |     the two functions rather than the services, which Core builds after
-  |     the Project service, because an import creates its Project with it
+  +-- Write project.json with the installed version
   |
   v
-Migrate the Project file itself
+Switch back to 'draft', squash-merge the upgrade branch into it, commit with
+method: 'upgrade', tag it and delete the branch
   |
   v
-Switch back to 'draft' branch
+With a remote: check the result the way a sync does, then push
+  |
+  +--> A rule of the sync breaks? --> Conflict, and the tree keeps the
+  |    upgrade without pushing it, as a sync keeps its own
   |
   v
-Squash-merge upgrade branch into 'draft'
-  |
-  v
-Commit with method: 'upgrade'
-  |
-  v
-Create git tag with upgrade metadata
-  |
-  v
-Delete upgrade branch
-  |
-  v
-Done (logged with previous + migrated state)
+Done (logged with the version it came from and the file count it wrote)
 ```
 
 ### Rollback on failure
@@ -147,7 +139,9 @@ If any step inside the `try` block fails:
 2. Force-delete the upgrade branch
 3. Re-throw the error
 
-The `draft` branch remains unchanged since all upgrade work happened on the temporary upgrade branch.
+Every write of the upgrade happens on the temporary upgrade branch, so that rollback leaves `draft` on its own last commit. With a remote, a failure after the rebase resets `draft` to the commit the upgrade found it on, so what the remote brought in is undone with it. That is what lets a refusal say that nothing was changed.
+
+A refusal before the rebase writes nothing at all. One after the squash merge keeps the upgrade, which is what makes a broken rule of the sync something the editor fixes in the Project rather than something that undoes the upgrade.
 
 ## Reading from Git history
 
@@ -207,9 +201,11 @@ Follow the same `getFileContentAtCommit -> JSON.parse -> migrate() -> toX()` pat
 
 A file stored at commit `abc123` may have been written by Core v1.0.0 with a different schema shape. By running `migrate()`, the historical data is transformed through the migration chain to match the current schema, allowing callers to use a single consistent type regardless of when the data was written.
 
+The version it is migrated from is the one the `project.json` of that same commit names, which `AbstractEntityService.readProjectVersionAtCommit` reads, because no other file carries a version of its own. The Project's own file keeps the version that commit holds, so a read of an earlier state never answers a version the Project did not have then.
+
 ### Deferred: migrate-on-read for normal reads
 
-Normal (non-history) reads parse strictly and do not migrate. A read-only Core (CI provisioning) can therefore fail on an older Project whose file shape changed, because the upgrade flow is unavailable there.
+Normal (non-history) reads parse strictly and do not migrate. A read-only Core (CI provisioning) can therefore fail on an older Project whose file shape changed, because the upgrade flow is unavailable there. The guard lets it read such a Project, which is what makes that failure reachable at all.
 
 The intended fix is generalizing the `readEntryFileMigrating` pattern (`src/service/ReferenceService.ts`) to the normal read paths of the entity services, gated on read-only mode:
 
@@ -222,6 +218,6 @@ This is deliberately deferred until the first real migration lands. Every migrat
 
 - [`releases.md`](../docs/releases.md) - the related `upgrade` tag and versioned snapshots
 - [`schema-changes.md`](../docs/schema-changes.md) - a separate mechanism: editing field definitions cascades into existing content
-- [`storage-layout.md`](../docs/storage-layout.md) - the `coreVersion` stamp on each file that drives migrations
+- [`storage-layout.md`](../docs/storage-layout.md) - the `coreVersion` in `project.json` that drives migrations
 - [`git-and-sync.md`](../docs/git-and-sync.md) - the branches and history reads this builds on
 - [`error-handling.md`](../docs/error-handling.md) - `UpgradeFailed` and the other error types

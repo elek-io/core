@@ -1,8 +1,43 @@
 # Schema changes
 
-What happens to existing content when you edit a Collection's or Component's field definitions. Changing a schema in elek.io Core is not just a metadata edit - Core cascades the change into every affected Entry so stored content stays valid against its schema, all in a single commit.
+What happens to existing content when you edit a Collection's or Component's field definitions, and which Core opens a Project at all. Changing a schema in elek.io Core is not just a metadata edit - Core cascades the change into every affected Entry so stored content stays valid against its schema, all in a single commit.
 
 For the field types this operates on, see [`fields.md`](./fields.md). For the data model, see [`concepts.md`](./concepts.md).
+
+## Which Core opens a Project
+
+`project.json` carries the exact version of the Core that created or last upgraded the Project, and it is the only file that carries one. Every other file in a commit has the shape the `project.json` of that same commit names. A Core opens a Project while the major and the minor of that version match its own:
+
+| The version `project.json` names | What Core does with the Project |
+| --- | --- |
+| The installed major and minor, whichever patch | Reads and saves it |
+| An older major or minor | Refuses every call with `VersionSkew`, reason `older_core_version`, until [an upgrade](#upgrading-a-project-to-this-core) ran |
+| A newer major or minor | Refuses every call with `VersionSkew`, reason `newer_core_version`. Update the `@elek-io/core` dependency to the version the message names |
+
+A patch never changes the shape of a stored file, so two Cores of one minor read and write each other's Projects whichever patch is newer.
+
+What each call does with a Project of another major or minor:
+
+- `core.projects.list()` answers it in `unreadable` with the reason, its `name` and its `remoteOriginUrl`, so an app names the Project and can delete it. `total` counts it.
+- `core.projects.listOutdated()` answers every Project of an older major or minor, which is what an app offers the upgrade for.
+- `core.projects.delete()` is outside the rule and keeps its own guards, so a Project that does not open is still removed from this computer. `core.projects.getChanges()`, which those guards ask and which reads git alone, is outside it too.
+- `core.projects.branches.switch({ branch: 'draft' })` runs on a Project of an older major or minor, with no options at all, because it commits nothing and discards nothing and `draft` is the branch the upgrade needs. A working tree left on `main` gets back that way. Every other branch, every switch that carries options and a Project of a newer major or minor are refused.
+- `core.projects.clone()` keeps a Project of an older major or minor, which then shows with its upgrade, and refuses one of a newer one with `VersionSkew`, leaving nothing on this computer.
+- `core.projects.synchronize()` reads the remote's own `project.json` after the fetch and before it integrates anything, so a remote a newer Core wrote leaves the working copy and its changes as they were.
+- A read-only Core and a provisioned copy read a Project of an older major or minor too, because neither writes into it. Both refuse a newer one, see [`provisioning.md`](./provisioning.md#troubleshooting).
+
+## Upgrading a Project to this Core
+
+`core.projects.upgrade()` brings a Project of an older major or minor to the installed one, in one commit with an `upgrade` tag beside it:
+
+1. It reads every file of the Project with the installed schemas, the migrations of the Project's own version applied, and throws `Conflict` naming each file it cannot read. Nothing is changed then.
+2. With a remote it fetches, refuses a remote `project.json` of a newer major or minor with `VersionSkew` before it integrates anything, and then integrates the remote's `draft`, so two teammates never upgrade one Project apart.
+   - It reads every file of the integrated tree again. A refusal there puts `draft` back on the commit it found, so nothing was changed.
+   - A teammate's upgrade that comes in this way is the upgrade, and nothing of its own is written.
+3. It writes `project.json` and the files a migration changes, and no other file, so a teammate's edit of any other file meets no conflict at the next synchronization.
+4. Then it checks the result the way a synchronization does and pushes it. A rule that breaks there, such as a reference that leads nowhere, keeps the upgraded Project without sharing it. The refusal says that the upgrade is in place and names what to fix. Fix it in the Project, which this Core now opens, and synchronize.
+
+It throws `UpgradeFailed` for a Project that already holds the installed major and minor without `force`, and for one a newer Core wrote. A remote it cannot reach, a `project.json` a newer Core wrote and a text conflict each change nothing.
 
 ## The golden rule: field definitions are matched by `id`
 
@@ -11,7 +46,7 @@ Every field definition has a stable `id` (UUID). The cascade matches old and new
 - Keep a field's `id` and you keep its data - even if you rename its `slug` or change its type.
 - Give a field a new `id` (even with the same `slug`) and Core treats it as **removing** the old field and **adding** a new one - the old content is dropped.
 
-When you call `core.collections.update()` or `core.components.update()`, always send back the existing field definitions with their original `id`s, changing only what you intend to change. Send the keys the call names rather than the whole Collection or Component you read, which carries four keys no call takes, see [`error-handling.md`](./error-handling.md#a-key-a-call-does-not-know).
+When you call `core.collections.update()` or `core.components.update()`, always send back the existing field definitions with their original `id`s, changing only what you intend to change. Send the keys the call names rather than the whole Collection or Component you read, which carries keys no call takes, see [`error-handling.md`](./error-handling.md#a-key-a-call-does-not-know).
 
 ## What cascades where
 
@@ -262,7 +297,7 @@ try {
 
 ### What the upgrade does
 
-`core.projects.upgrade()` accepts the content a migration Core ships deletes, and nothing else. A Project stays unreadable until its migrations have run, so a refusal there would leave a Project nobody can upgrade. Each accepted loss is written to the log as ids and a count.
+[An upgrade](#upgrading-a-project-to-this-core) accepts the content a migration Core ships deletes, and nothing else. A Project stays unreadable until its migrations have run, so a refusal there would leave a Project nobody can upgrade. Each accepted loss is written to the log as ids and a count.
 
 ## Atomicity
 

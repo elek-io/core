@@ -4,6 +4,7 @@ import {
   defineElekConfig,
   type ElekConfig,
 } from './elekConfig.js';
+import { installedCoreVersion } from '../util/coreVersion.js';
 import { CoreError } from '../util/shared.js';
 
 const projectId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -24,6 +25,7 @@ function expectBadRequest(fn: () => unknown, contains: string): void {
 /** The smallest Contract a theme can state, which needs no Collection */
 function contract() {
   return {
+    coreVersion: installedCoreVersion,
     name: '@acme/dealer-site',
     version: '1.0.0',
     languages: ['en'],
@@ -185,6 +187,47 @@ describe('defineElekConfig', function () {
         }),
       'nothing reads this Contract'
     );
+  });
+
+  it('should reject a Contract that names no Core version', function () {
+    const { coreVersion: _, ...withoutTheVersion } = contract();
+
+    expectBadRequest(
+      () =>
+        defineElekConfig({
+          projects: { website: { id: projectId, destination: 'website' } },
+          contract: withoutTheVersion,
+        }),
+      'names no Core version of its own'
+    );
+  });
+
+  it('should reject a Contract a newer Core exported', function () {
+    let error: unknown = null;
+    try {
+      defineElekConfig({
+        projects: { website: { id: projectId, destination: 'website' } },
+        contract: { ...contract(), coreVersion: '999.0.0' },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error instanceof CoreError && error.type).toEqual('VersionSkew');
+    expect(error instanceof CoreError && error.reason).toEqual(
+      'newer_core_version'
+    );
+    expect(error instanceof CoreError && error.message).toContain('999.0.0');
+  });
+
+  it('should take a Contract an older Core exported', function () {
+    expect(() =>
+      defineElekConfig({
+        projects: { website: { id: projectId, destination: 'website' } },
+        contract: { ...contract(), coreVersion: '0.1.0' },
+      })
+    ).not.toThrow();
   });
 
   it('should reject a contract that is no Contract', function () {

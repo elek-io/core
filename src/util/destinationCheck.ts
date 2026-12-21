@@ -2,7 +2,7 @@ import {
   flattenFieldDefinitions,
   getValuesSchema,
   type CollectionFile,
-  type Contract,
+  type ContractCopy,
   type EntryCondition,
   type EntryFile,
   type FieldDefinition,
@@ -32,7 +32,7 @@ import type {
  * hold stays unmapped, and the check reports it.
  */
 export function mappingByMatchingIds(props: {
-  contract: Contract;
+  contract: ContractCopy;
   collections: readonly CollectionFile[];
 }): Mapping {
   const projectCollections = new Map(
@@ -79,8 +79,8 @@ export function mappingByMatchingIds(props: {
  * new version does not hold fills nothing of it, so it is left out.
  */
 export function mappingForVersion(props: {
-  contract: Contract;
-  inUse: Contract;
+  contract: ContractCopy;
+  inUse: ContractCopy;
   replaced: Mapping;
   collections: readonly CollectionFile[];
 }): Mapping {
@@ -147,7 +147,7 @@ export function mappingForVersion(props: {
  */
 export function mappingIssuesOf(props: {
   destinationId: Uuid;
-  contract: Contract;
+  contract: ContractCopy;
   mapping: Mapping;
   collections: readonly CollectionFile[];
   languages: ProjectLanguages;
@@ -422,7 +422,7 @@ export function takesEntry(props: {
  */
 export function entryIssuesOf(props: {
   destinationId: Uuid;
-  contract: Contract;
+  contract: ContractCopy;
   mapping: Mapping;
   collection: CollectionFile;
   entry: EntryFile;
@@ -663,7 +663,7 @@ export function entryIssuesOf(props: {
  * out.
  */
 export function contractValuesOf(props: {
-  contract: Contract;
+  contract: ContractCopy;
   mapping: Mapping;
   contractCollectionId: Uuid;
   collection: CollectionFile;
@@ -1203,7 +1203,7 @@ function referencedCollectionIdsOf(field: FieldDefinition): Uuid[] {
  */
 function contractCollectionsBySource(
   mapping: Mapping,
-  contract: Contract
+  contract: ContractCopy
 ): Map<Uuid, ConditionedFill[]> {
   const held = new Set(contract.collections.map(({ id }) => id));
   const bySource = new Map<Uuid, ConditionedFill[]>();
@@ -1316,7 +1316,7 @@ function onContractCollections(
 function componentProblemsOf(
   field: FieldDefinition,
   value: Value | undefined,
-  contract: Contract
+  contract: ContractCopy
 ): Array<{ issue: DestinationValueIssue['issue']; message: string }> {
   if (value === undefined) {
     return field.isRequired === true
@@ -1466,7 +1466,7 @@ function valueAtPath(
  * it and a sync refuses one a merge brought in.
  */
 export function rowsNotOfContract(
-  contract: Contract,
+  contract: ContractCopy,
   mapping: Mapping
 ): Array<{ contractCollectionId: Uuid; contractFieldDefinitionId?: Uuid }> {
   const held = new Set(contract.collections.map(({ id }) => id));
