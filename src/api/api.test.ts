@@ -11,7 +11,7 @@ import type {
 } from '../index.node.js';
 import Fs from 'fs-extra';
 import Os from 'node:os';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createProject,
   createAsset,
@@ -583,6 +583,59 @@ describe('API', function () {
     expect(res.status).toEqual(200);
     const count = await res.json();
     expect(count).toEqual(1);
+  });
+
+  it('writes the ids a request addressed into its response record', async function () {
+    const base = `/content/v1/projects/${project.id}`;
+    const byId = `${base}/collections/${collection.id}`;
+    const requests: [string, Record<string, string>][] = [
+      [base, { 'elek.project.id': project.id }],
+      [
+        byId,
+        {
+          'elek.project.id': project.id,
+          'elek.collection.id': collection.id,
+          'elek.request.lookup': 'id',
+        },
+      ],
+      [
+        `${base}/collections/${collection.slug.plural}`,
+        {
+          'elek.project.id': project.id,
+          'elek.collection.id': collection.id,
+          'elek.request.lookup': 'slug',
+        },
+      ],
+      [
+        `${byId}/entries/${entry.id}`,
+        {
+          'elek.project.id': project.id,
+          'elek.collection.id': collection.id,
+          'elek.entry.id': entry.id,
+          'elek.request.lookup': 'id',
+        },
+      ],
+      [
+        `${base}/assets/${asset.id}`,
+        { 'elek.project.id': project.id, 'elek.asset.id': asset.id },
+      ],
+    ];
+    const info = vi.spyOn(core.logger, 'info');
+
+    try {
+      for (const [path, ids] of requests) {
+        info.mockClear();
+        const res = await app.request(path);
+
+        expect(res.status).toEqual(200);
+        const record = info.mock.calls
+          .map(([props]) => props)
+          .find((props) => props.message.startsWith('Response for API'));
+        expect(record?.meta).toMatchObject(ids);
+      }
+    } finally {
+      info.mockRestore();
+    }
   });
 
   // Error handling
