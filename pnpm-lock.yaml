@@ -225,6 +225,9 @@ importers:
       '@changesets/cli':
         specifier: 3.1.0
         version: 3.1.0
+      '@changesets/read':
+        specifier: 1.1.0
+        version: 1.1.0
       '@commander-js/extra-typings':
         specifier: 15.1.0
         version: 15.1.0(commander@15.1.0)
