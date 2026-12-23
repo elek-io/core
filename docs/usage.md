@@ -498,7 +498,7 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
 - `elek website:move --project <id> --name <website> --theme <address>` - move a website's theme to another git address, which every website of the Project on that theme follows. `<website>` is the name the website was given, or its ID.
   - The address it came from stays in the Project's history, in the commits written before the move.
   - Each website on that theme keeps its Mapping, the version it uses and the version that waits. Only the address changes.
-  - It refuses an address that does not tag a version the Project keeps a copy of, that carries another Contract at one of them, or that tags one of them without a Contract Core can read, naming every such version. A website of the Project that Core cannot read refuses it before anything is written.
+  - It refuses an address that does not tag a version the Project keeps a copy of, that carries another Contract at one of them, or that tags one of them without a Contract of that version, naming every such version. A website of the Project that Core cannot read refuses it before anything is written.
   - A move to the address the Contract already has writes nothing, and says so instead of naming a new address.
   - It writes and commits in the data directory and reads the new address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#moving-a-theme-to-another-address).
 - `elek api:start [port]` - start the local REST API (default port `31310`).

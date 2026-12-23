@@ -415,7 +415,7 @@ describe('a theme that moved to another address', function () {
 
     expect(refused).toContain('does not tag "3.0.0"');
     expect(refused).toContain('carries another Contract at "2.0.0"');
-    expect(refused).toContain('holds no Contract Core can read at "4.0.0"');
+    expect(refused).toContain('holds no Contract of "4.0.0"');
     // The one version the new address carries as the Project keeps it
     expect(refused).not.toContain('"1.0.0"');
     expect(await addressOf(website)).toEqual(theme.url);
@@ -437,9 +437,34 @@ describe('a theme that moved to another address', function () {
         origin: { kind: 'git', url: moved.url },
       }),
       'BadRequest',
-      'holds no Contract Core can read at "1.0.0"'
+      'holds no Contract of "1.0.0"'
     );
 
+    expect(await addressOf(website)).toEqual(theme.url);
+  });
+
+  it('names a version the new address tags with another version of itself', async function () {
+    const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+    const website = await websiteOn(theme, { version: '1.0.0' });
+    await core.destinations.keepVersion({ projectId, id: website.id });
+    // The tag of 1.0.0 carries the Contract of 1.1.0, which is no Contract of
+    // 1.0.0, and 2.0.0 is missing beside it
+    const moved = await createFakeTheme();
+    await moved.release({ tag: 'v1.0.0', files: contractFileOf(at('1.1.0')) });
+
+    const refused = await core.contracts
+      .update({
+        projectId,
+        id: website.contract.id,
+        origin: { kind: 'git', url: moved.url },
+      })
+      .then(
+        () => null,
+        (caught: unknown) => String(caught)
+      );
+
+    expect(refused).toContain('does not tag "2.0.0"');
+    expect(refused).toContain('holds no Contract of "1.0.0"');
     expect(await addressOf(website)).toEqual(theme.url);
   });
 

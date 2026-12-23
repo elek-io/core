@@ -342,9 +342,9 @@ export class ContractService extends AbstractEntityService {
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
    * and while a kept Contract is unreadable, `Conflict` naming every other
    * kept Contract at the new address, `BadRequest` naming every version the new
-   * address lacks, carries another Contract at or holds no readable Contract
-   * at, and what `readFromTheme` throws about the address. The address it
-   * has is answered as it is.
+   * address lacks, carries another Contract at or holds no Contract of, and
+   * what `readFromTheme` throws about the address. The address it has is
+   * answered as it is.
    */
   public async update(props: UpdateContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('update');
@@ -500,8 +500,8 @@ export class ContractService extends AbstractEntityService {
   /**
    * Throws `BadRequest` naming every version the Project keeps a copy of
    * that a git address does not tag, tags with another Contract than the
-   * copy, or tags without a Contract Core can read, so a move names all of
-   * them at once rather than the first.
+   * copy, or tags without a Contract of that version, so a move names all
+   * of them at once rather than the first.
    *
    * The tags the address advertises are read once, which refuses an address
    * Core does not accept before git runs, and every version is read against
@@ -556,7 +556,7 @@ export class ContractService extends AbstractEntityService {
         : [`carries another Contract at ${quoted(different)}`]),
       ...(unreadable.length === 0
         ? []
-        : [`holds no Contract Core can read at ${quoted(unreadable)}`]),
+        : [`holds no Contract of ${quoted(unreadable)}`]),
     ];
     throw CoreError.badRequest(
       `Contract "${kept.id}" cannot move, because the address ${named.join(' and ')}. Project "${projectId}" keeps a copy of each of those versions. Tag every one of them there, each with the Contract the Project keeps, or keep the address the Contract has.`
