@@ -349,6 +349,15 @@ describe('A Project of another Core version', function () {
             version: '1.0.0',
           }),
       ],
+      [
+        'contracts.update',
+        () =>
+          core.contracts.update({
+            projectId: project.id,
+            id,
+            origin: { kind: 'git', url: '/srv/themes/never.git' },
+          }),
+      ],
       ['contracts.list', () => core.contracts.list({ projectId: project.id })],
       [
         'contracts.count',
