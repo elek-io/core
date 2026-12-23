@@ -15,6 +15,7 @@ import {
   createBareRemoteOf,
   createProject,
   createTmpCore,
+  expectTimestampBetween,
   tmpDirPath,
 } from '../test/util.js';
 import { CoreError } from '../util/shared.js';
@@ -724,13 +725,19 @@ describe('the tail a person saves as a file', function () {
     const { core } = createTmpCore();
     const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
 
+    const before = Date.now();
     await core.logger.saveTail({ filePath });
+    const after = Date.now();
 
     const covered = windowOf(await Fs.readFile(filePath, 'utf8'));
     expect(Date.parse(covered.to) - Date.parse(covered.from)).toBe(DAY_MS);
     // The window ends when the file was written, which is what a reader
     // joins the records against
-    expect(Date.now() - Date.parse(covered.to)).toBeLessThan(DAY_MS);
+    expectTimestampBetween(
+      covered.to,
+      { before, after },
+      'the end of the window the file says it covers'
+    );
     for (const entry of recordsOfFile(await Fs.readFile(filePath, 'utf8'))) {
       expect(Date.parse(entry.timestamp)).toBeGreaterThanOrEqual(
         Date.parse(covered.from)
