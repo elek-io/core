@@ -1,6 +1,7 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CONTRACT_FILE_NAME } from '../schema/index.js';
 import type { Contract, Destination } from '../schema/index.js';
 import core, { uuid } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
@@ -364,21 +365,38 @@ describe('a theme that moved to another address', function () {
     expect(await addressOf(website)).toEqual(theme.url);
   });
 
-  it('names every version that is missing and every one that is different', async function () {
-    const theme = await themeWith([at('1.0.0'), at('2.0.0'), at('3.0.0')]);
+  it('names every version that is missing, different or without a Contract', async function () {
+    const theme = await themeWith([
+      at('1.0.0'),
+      at('2.0.0'),
+      at('3.0.0'),
+      at('4.0.0'),
+    ]);
     const website = await websiteOn(theme, { version: '1.0.0' });
-    await core.destinations.keepVersion({
-      projectId,
-      id: website.id,
-      version: '2.0.0',
+    for (const [version, replacing] of [
+      ['2.0.0', undefined],
+      ['3.0.0', '2.0.0'],
+      ['4.0.0', '3.0.0'],
+    ] as const) {
+      await core.destinations.keepVersion({
+        projectId,
+        id: website.id,
+        version,
+        ...(replacing === undefined ? {} : { replacing }),
+      });
+    }
+    // One problem of each kind at once: 2.0.0 carries another Contract,
+    // 3.0.0 is not tagged at all and 4.0.0 is tagged without a Contract
+    const moved = await createFakeTheme();
+    await moved.release({ tag: 'v1.0.0', files: contractFileOf(at('1.0.0')) });
+    await moved.release({
+      tag: 'v2.0.0',
+      files: contractFileOf(changed('2.0.0')),
     });
-    await core.destinations.keepVersion({
-      projectId,
-      id: website.id,
-      version: '3.0.0',
-      replacing: '2.0.0',
+    await moved.release({
+      tag: 'v4.0.0',
+      files: { 'index.astro': '<html />' },
     });
-    const moved = await themeWith([at('1.0.0'), changed('2.0.0')]);
 
     const refused = await core.contracts
       .update({
@@ -393,7 +411,60 @@ describe('a theme that moved to another address', function () {
 
     expect(refused).toContain('does not tag "3.0.0"');
     expect(refused).toContain('carries another Contract at "2.0.0"');
+    expect(refused).toContain('holds no Contract Core can read at "4.0.0"');
+    // The one version the new address carries as the Project keeps it
     expect(refused).not.toContain('"1.0.0"');
+    expect(await addressOf(website)).toEqual(theme.url);
+  });
+
+  it('names a version whose Contract at the new address does not parse', async function () {
+    const theme = await themeWith([at('1.0.0')]);
+    const website = await websiteOn(theme);
+    const moved = await createFakeTheme();
+    await moved.release({
+      tag: 'v1.0.0',
+      files: { [CONTRACT_FILE_NAME]: '{ not json\n' },
+    });
+
+    await expectCoreError(
+      core.contracts.update({
+        projectId,
+        id: website.contract.id,
+        origin: { kind: 'git', url: moved.url },
+      }),
+      'BadRequest',
+      'holds no Contract Core can read at "1.0.0"'
+    );
+
+    expect(await addressOf(website)).toEqual(theme.url);
+  });
+
+  it('refuses a Contract a newer Core wrote at the new address as that skew', async function () {
+    const theme = await themeWith([at('1.0.0'), at('2.0.0')]);
+    const website = await websiteOn(theme, { version: '1.0.0' });
+    await core.destinations.keepVersion({ projectId, id: website.id });
+    // A version the Project cannot read at all is no version list, so it
+    // leaves the comparison rather than joining the versions 2.0.0 misses
+    const moved = await createFakeTheme();
+    await moved.release({
+      tag: 'v1.0.0',
+      files: contractFileOf({ ...at('1.0.0'), coreVersion: '99.0.0' }),
+    });
+
+    const refused = await core.contracts
+      .update({
+        projectId,
+        id: website.contract.id,
+        origin: { kind: 'git', url: moved.url },
+      })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+    expect(refused).toMatchObject({ type: 'VersionSkew' });
+    expect(String(refused)).toContain('99.0.0');
+    expect(String(refused)).not.toContain('does not tag "2.0.0"');
     expect(await addressOf(website)).toEqual(theme.url);
   });
 

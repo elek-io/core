@@ -342,8 +342,9 @@ export class ContractService extends AbstractEntityService {
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
    * and while a kept Contract is unreadable, `Conflict` for an address
    * another kept Contract has, `BadRequest` naming every version the new
-   * address lacks or carries another Contract at, and what `readFromTheme`
-   * throws about the address. The address it has is answered as it is.
+   * address lacks, carries another Contract at or holds no readable Contract
+   * at, and what `readFromTheme` throws about the address. The address it
+   * has is answered as it is.
    */
   public async update(props: UpdateContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('update');
@@ -495,8 +496,9 @@ export class ContractService extends AbstractEntityService {
 
   /**
    * Throws `BadRequest` naming every version the Project keeps a copy of
-   * that a git address does not tag, or tags with another Contract than the
-   * copy, so a move names all of them at once rather than the first.
+   * that a git address does not tag, tags with another Contract than the
+   * copy, or tags without a Contract Core can read, so a move names all of
+   * them at once rather than the first.
    *
    * The tags the address advertises are read once, which refuses an address
    * Core does not accept before git runs, and every version is read against
@@ -512,19 +514,35 @@ export class ContractService extends AbstractEntityService {
     const tagged = themeVersions(refNames);
     const missing: string[] = [];
     const different: string[] = [];
+    const unreadable: string[] = [];
     for (const version of kept.versions) {
       if (tagged.includes(version) === false) {
         missing.push(version);
         continue;
       }
-      const theme = await this.themeContractAt(url, refNames, version);
+      const theme = await this.themeContractAt(url, refNames, version).catch(
+        (error: unknown) => {
+          if (isTagWithoutContract(error)) {
+            return null;
+          }
+          throw error;
+        }
+      );
+      if (theme === null) {
+        unreadable.push(version);
+        continue;
+      }
       const copy = await this.readVersion({ projectId, id: kept.id, version });
       if (isDeepStrictEqual(contractCopyOf(theme.contract), copy.contract)) {
         continue;
       }
       different.push(version);
     }
-    if (missing.length === 0 && different.length === 0) {
+    if (
+      missing.length === 0 &&
+      different.length === 0 &&
+      unreadable.length === 0
+    ) {
       return;
     }
 
@@ -533,6 +551,9 @@ export class ContractService extends AbstractEntityService {
       ...(different.length === 0
         ? []
         : [`carries another Contract at ${quoted(different)}`]),
+      ...(unreadable.length === 0
+        ? []
+        : [`holds no Contract Core can read at ${quoted(unreadable)}`]),
     ];
     throw CoreError.badRequest(
       `Contract "${kept.id}" cannot move, because the address ${named.join(' and ')}. Project "${projectId}" keeps a copy of each of those versions. Tag every one of them there, each with the Contract the Project keeps, or keep the address the Contract has.`
@@ -752,4 +773,21 @@ function assertImportable(contract: Contract): void {
 /** Every version of a list, quoted, as a refusal names them */
 function quoted(versions: readonly string[]): string {
   return versions.map((version) => `"${version}"`).join(', ');
+}
+
+/**
+ * Whether a refusal of one of a theme's tags is about the Contract that tag
+ * holds rather than about the address: `NotFound` for a tag holding no
+ * `elek.contract.json`, `BadRequest` for one holding a file that is no
+ * Contract or names another version.
+ *
+ * Every other failure says nothing about that one version, the `VersionSkew`
+ * of a Contract a newer Core wrote and git failing at the address itself, so
+ * it leaves the comparison rather than joining a list of versions.
+ */
+function isTagWithoutContract(error: unknown): boolean {
+  return (
+    error instanceof CoreError &&
+    (error.type === 'NotFound' || error.type === 'BadRequest')
+  );
 }

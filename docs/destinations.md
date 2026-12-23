@@ -430,7 +430,7 @@ elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://g
 | --- | --- |
 | The new address carries a credential, is a relative path, or git would run it as a command | `BadRequest` |
 | The new address cannot be read at all, or needs access you do not have | `Internal`, or `Unauthorized` |
-| The new address does not tag a version the Project keeps a copy of, or carries another Contract at one of them | `BadRequest`, naming every such version |
+| The new address does not tag a version the Project keeps a copy of, carries another Contract at one of them, or tags one of them without a Contract Core can read | `BadRequest`, naming every such version |
 | Another Contract the Project keeps already comes from the new address | `Conflict`, naming that Contract |
 | A Contract the Project keeps cannot be read | `PreconditionFailed`, reason `unreadable_objects` |
 | The Project keeps no Contract under that id | `NotFound` |
