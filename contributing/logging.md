@@ -273,10 +273,30 @@ Three rules hold:
 - **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
   - [`core.logger.fileErrors()`](../src/service/LogService.ts) carries those same codes for the log file alone, at any time rather than at a close, for an application that tells a person its diagnostics are incomplete.
 - **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
-  - The same emit reaches the logger too, where Core registers no `error` listener, so winston's re-emit throws out of the callback the error was raised from. A removal past `maxFiles` raises inside the write that rotated, so that callback is a record call, which `write()` catches and `fileErrors()` names rather than handing the caller an `fs` error about a file it does not own.
-  - An error raised asynchronously, such as the read of the file an archive gzips, reaches no record call, and the host process still exits 1 before any close. With `log.hasProcessErrorHandlers` true winston's own exception handler takes it silently, with it false Node prints the unhandled `error` event.
-  - So a report carries `errors` where something survived the raise, such as the suite raising it itself or a record call catching it, and not where the raise took the process with it.
+  - winston 3.19.0 adds the transport back before it re-emits, and the `finish` that close causes unpipes it a second time.
+  - So the log file is out of the logger either way, and no record reaches it after its own error.
+  - A record that meets the re-added transport raises `ERR_STREAM_WRITE_AFTER_END` on the stream the close ended, which is why the listener records a label rather than swallowing one.
+  - A report carries `errors` for every error a transport raised, because Core survives all of them now. It carries no error of the log file's own write stream, which takes no transport out of the logger, and `fileErrors()` carries those instead.
 - **A part that ended is never reported.** Each part's own `finish` is recorded as it arrives, the transports from the moment the logger is built and winston from the close itself, so a part whose end came while Core ran is no part a stall names. A close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
+
+## An error of the log file
+
+**Core survives every error of its own log file, and says what it was.** A host of Core used to exit 1 about 10ms after one, silently under the default `log.hasProcessErrorHandlers`, which cost whoever was using it whatever they had not saved. A log file is a diagnostic, so nothing about it may end the application it writes for.
+
+Core listens in two places, because no one event carries both halves:
+
+| What raises it | Where Core hears it | What it is |
+| --- | --- | --- |
+| The transport, from its archive and removal branches | the `error` event of Core's own winston logger, which winston re-emits every transport's error on | a gzip that cannot read or write, and a removal past `maxFiles` that cannot unlink |
+| The rotating file's own write stream | the `error` event of `rotatingFile.logStream` | a log file that cannot be opened or written at all, and the ended stream a failed rotation leaves |
+
+`winston-daily-rotate-file` never passes the second one on to its transport, and [`file-stream-rotator`](https://github.com/rogerc/file-stream-rotator) bubbles what the `fs` stream raised onto that stream and no further. A `logs` directory the User cannot write therefore reached no listener Core could add to the logger, and ended every start.
+
+Three rules hold:
+
+- **The label only, on the console, for every host.** Core writes each failure as an `error` record naming the part and the label, which the CLI's user and a build's output read with no subscription. The message of an `fs` error names the log file's own path, and this record reaches a console rather than only the file written for the machine it is on.
+- **One record per distinct label.** The record is written through the logger, so a log file that failed raises again on the record naming it. The second label is the last one, which bounds a real failure to two lines rather than to a cycle.
+- **Core does not repair the log file.** It neither reopens it, moves it nor writes it elsewhere. Winston takes the transport out of the logger, so what follows is recorded on the console and in `fileErrors()`, and the application decides what to tell a person. That is the product boundary: Core finds and names the failure, an application words it.
 
 ## Handing a log file over
 
@@ -391,6 +411,9 @@ The other half is what a log file has to contain rather than what it must not:
 - [`logLevels.test.ts`](../src/service/logLevels.test.ts) runs a Core at `info`, the level a packaged elek.io Desktop runs at, and reads its log file back. Every file mutation and the commit are in it, no cache decision and no git command that only asked something is.
 - [`LogService.record.test.ts`](../src/service/LogService.record.test.ts) covers the record shape, including that a field winston left on the info object does not reach the file.
 - [`logTail.test.ts`](../src/service/logTail.test.ts) covers the third question, which is what may leave the machine once a log file is handed to someone else.
+- [`LogService.test.ts`](../src/service/LogService.test.ts) runs an application of Core in a process of its own for each step of a rotation that fails and for a log file Core cannot open, with the process error handlers on and off.
+  - Only a process of its own answers it. What ended a host was `process.exit(1)` inside winston's exception handler, and that ends a test worker just as silently.
+  - Each case plants a real `fs` failure rather than emitting an error, and the host imports Core's source through a resolve hook it writes out itself, so no build stands between the test and the code.
 
 A sentinel test is a scanner, and a scanner cannot prove absence. As a test that is the right trade: a false negative costs a missed case rather than a User's data, and it catches call sites added later, which is the failure mode review does not.
 

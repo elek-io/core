@@ -1,6 +1,8 @@
+import { execFile, type ExecFileException } from 'node:child_process';
 import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Logger } from 'winston';
 import { transports as winstonTransports } from 'winston';
@@ -9,7 +11,11 @@ import { LogService } from './LogService.js';
 import type { ElekIoCoreOptions } from '../schema/index.js';
 import { createPathTo } from '../util/node.js';
 import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
-import { cleanupTimeoutMs, hungTeardownMs } from '../test/budgets.js';
+import {
+  cleanupTimeoutMs,
+  hungTeardownMs,
+  testTimeoutMs,
+} from '../test/budgets.js';
 import { uuid } from '../util/shared.js';
 
 /** One of the transports a logger writes through, as LogService has it */
@@ -321,6 +327,48 @@ describe('an error the log file raised', function () {
   });
 });
 
+/** Every record the log files of this test file's data directory hold */
+async function logFileContent(): Promise<string> {
+  const names = await Fs.readdir(pathTo.logs);
+  const files = await Promise.all(
+    names
+      .filter((name) => name.endsWith('.log'))
+      .map((name) => Fs.readFile(Path.join(pathTo.logs, name), 'utf8'))
+  );
+
+  return files.join('');
+}
+
+describe('an error the console raised', function () {
+  it('leaves the application running, and the log file holds what failed', async function () {
+    // The console is the one part whose failure the durable sink can still
+    // record, which is the other half of why only the log file handles an
+    // uncaught exception
+    const { log, consoleTransport } = logServiceWithItsFile();
+
+    raise(
+      consoleTransport,
+      Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })
+    );
+
+    expect(await log.close()).toEqual({
+      isFinished: true,
+      waitingFor: [],
+      errors: ['EPIPE'],
+    });
+    expect(
+      log.fileErrors(),
+      'The console failing says nothing about the log file, which still works.'
+    ).toEqual([]);
+
+    const content = await logFileContent();
+    expect(content).toContain(
+      '"level":"error","severityNumber":17,"message":"Error on the console: EPIPE"'
+    );
+    expect(content).toContain('"attributes":{"error.type":"EPIPE"}');
+  });
+});
+
 describe('what the log file raised', function () {
   it('is empty while nothing failed, so an application reads no failure into a working log file', function () {
     const log = new LogService(options, pathTo);
@@ -352,6 +400,23 @@ describe('what the log file raised', function () {
       log.fileErrors().join(' '),
       'The answer carries the code rather than the message, which names the log file.'
     ).not.toContain(pathTo.logs);
+  });
+
+  it('writes one record per distinct label, so the record of a failure cannot raise the next one for ever', function () {
+    // The record goes through the logger, so a log file that failed raises
+    // again on the record naming it. Two labels is the whole of a real
+    // failure: its own, and the write after the end its close caused
+    const { log, rotatingFile } = logServiceWithItsFile();
+    const records = vi.spyOn(log, 'error');
+
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, new TypeError('cb is not a function'));
+
+    expect(records.mock.calls.map(([props]) => props.message)).toEqual([
+      'Error on the log file: ENOSPC',
+      'Error on the log file: TypeError',
+    ]);
   });
 });
 
@@ -389,6 +454,280 @@ describe('a record call the log file raises out of', function () {
       // the schema is there to catch whether or not the log file failed
       log.info({ source: 42, message: 'A payload the schema refuses' })
     ).toThrow();
+  });
+});
+
+/**
+ * What a host of Core fails at, as the failure a test plants.
+ *
+ * `start` is a log file Core cannot open at all, the other three are the
+ * steps of a date rotation: creating the next day's file, archiving the one
+ * before it, and removing the oldest past `maxFiles`.
+ */
+const hostCases = ['start', 'rotation', 'archive', 'removal'] as const;
+type HostCase = (typeof hostCases)[number];
+
+/** What a host process left behind */
+interface HostRun {
+  exitCode: number | null;
+  output: string;
+  dataDir: string;
+}
+
+/**
+ * What a spawned host gets before it is killed, in milliseconds.
+ *
+ * Half the per-test budget, the way concurrentRuns.test.ts bounds a run of
+ * its own, so a host that never exits is killed and reported with its own
+ * output while this test still has time to fail on that.
+ */
+const hostRunMs = testTimeoutMs / 2;
+
+/**
+ * What a child needs to import Core's own source: Node strips the types
+ * itself, and this maps the `.js` specifiers TypeScript writes onto the
+ * `.ts` files they name.
+ *
+ * Written out beside the host rather than kept in `src`, the way
+ * published-docs.test.ts writes the script its consumer runs.
+ */
+const typeScriptHook = `
+export async function resolve(specifier, context, next) {
+  if (specifier.startsWith('.') && specifier.endsWith('.js')) {
+    try {
+      return await next(specifier.replace(/\\.js$/, '.ts'), context);
+    } catch {
+      // Not one of Core's own TypeScript files after all
+    }
+  }
+  return next(specifier, context);
+}
+`;
+
+/** The directory of this test file, which Core's source sits under */
+const sourceDir = Path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * An application that runs Core and meets one failure of the log file, as a
+ * script of its own.
+ *
+ * A process of its own is the only place the answer is readable: what ended
+ * the host was winston's own exception handler or Node's unhandled `error`
+ * event, and both end a test worker just as silently.
+ */
+function hostScript(props: {
+  kase: HostCase | 'uncaught';
+  hasProcessErrorHandlers: boolean;
+  dataDir: string;
+}): string {
+  return `
+import Fs from 'node:fs';
+import Path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { LogService } = await import(
+  pathToFileURL(${JSON.stringify(Path.join(sourceDir, 'LogService.ts'))}).href
+);
+const { createPathTo } = await import(
+  pathToFileURL(${JSON.stringify(Path.join(sourceDir, '..', 'util', 'node.ts'))}).href
+);
+
+const kase = ${JSON.stringify(props.kase)};
+const dir = ${JSON.stringify(props.dataDir)};
+const pathTo = createPathTo(dir);
+const logs = pathTo.logs;
+const sleep = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+// The name the rotating file gives the day of a timestamp, read off the
+// same clock the rotator reads
+const nameOf = (time) => {
+  const day = new Date(time);
+  const pad = (value) => String(value).padStart(2, '0');
+  return (
+    day.getFullYear() + '-' + pad(day.getMonth() + 1) + '-' + pad(day.getDate()) + '.log'
+  );
+};
+
+const waitFor = async (answer) => {
+  for (let round = 0; round < 100; round += 1) {
+    const reached = answer();
+    if (reached !== undefined) return reached;
+    await sleep();
+  }
+  return undefined;
+};
+
+if (kase === 'start') {
+  // A file where the logs directory belongs, so the log file cannot be
+  // opened at all. The transport creates no directory that exists
+  Fs.mkdirSync(dir, { recursive: true });
+  Fs.writeFileSync(logs, 'a file where the logs directory belongs');
+}
+
+const log = new LogService(
+  {
+    log: {
+      level: 'debug',
+      hasProcessErrorHandlers: ${String(props.hasProcessErrorHandlers)},
+    },
+    cache: true,
+    cloud: { url: 'https://api.elek.io', gitUrl: 'https://*.git.elek.io' },
+    dataDir: dir,
+    isReadOnly: false,
+  },
+  pathTo
+);
+console.log('[host] started');
+log.info({ source: 'core', message: 'a record before the failure' });
+
+if (kase === 'uncaught') {
+  setTimeout(() => {
+    throw new Error('the application itself failed');
+  }, 200);
+  setTimeout(() => {
+    console.log('[host] alive, fileErrors ' + JSON.stringify(log.fileErrors()));
+  }, 600);
+} else {
+  const first = kase === 'start'
+    ? undefined
+    : await waitFor(() =>
+        Fs.readdirSync(logs).filter((name) => name.endsWith('.log'))[0]
+      );
+
+  if (kase !== 'start') {
+    const realNow = Date.now;
+    Date.now = () => realNow() + (kase === 'removal' ? 31 : 1) * 24 * 60 * 60 * 1000;
+    // Each one is a real fs failure of one step, rather than an error
+    // emitted by hand: the next day's name taken by a directory, the file
+    // of the day before unreadable, and the archive past maxFiles taken
+    // by a directory its removal cannot unlink
+    if (kase === 'rotation') Fs.mkdirSync(Path.join(logs, nameOf(Date.now())));
+    if (kase === 'archive') Fs.chmodSync(Path.join(logs, first), 0o000);
+    if (kase === 'removal') Fs.mkdirSync(Path.join(logs, first + '.gz'));
+  }
+
+  try {
+    log.info({ source: 'core', message: 'the record that meets the failure' });
+    console.log('[host] the call returned');
+  } catch (error) {
+    console.log('[host] the call threw ' + (error.code ?? error.name));
+  }
+
+  await waitFor(() => (log.fileErrors().length > 0 ? true : undefined));
+  log.info({ source: 'core', message: 'a record after the failure' });
+  console.log('[host] alive, fileErrors ' + JSON.stringify(log.fileErrors()));
+  console.log('[host] close ' + JSON.stringify(await log.close()));
+}
+`;
+}
+
+/** Runs one application that meets a failure of the log file. */
+async function runHost(props: {
+  kase: HostCase | 'uncaught';
+  hasProcessErrorHandlers: boolean;
+}): Promise<HostRun> {
+  const hostDir = Path.join(
+    options.dataDir,
+    'hosts',
+    `${props.kase}-${String(props.hasProcessErrorHandlers)}`
+  );
+  const dataDir = Path.join(hostDir, 'data');
+  const hookPath = Path.join(hostDir, 'resolve-typescript.mjs');
+  const scriptPath = Path.join(hostDir, 'host.mjs');
+  await Fs.outputFile(hookPath, typeScriptHook);
+  await Fs.outputFile(scriptPath, hostScript({ ...props, dataDir }));
+
+  return new Promise<HostRun>((resolve) => {
+    execFile(
+      process.execPath,
+      [
+        '--import',
+        `data:text/javascript,import { register } from "node:module"; register(${JSON.stringify(
+          pathToFileURL(hookPath).href
+        )});`,
+        scriptPath,
+      ],
+      { encoding: 'utf8', timeout: hostRunMs },
+      (error: ExecFileException | null, stdout, stderr) => {
+        resolve({
+          exitCode:
+            error === null
+              ? 0
+              : typeof error.code === 'number'
+                ? error.code
+                : null,
+          output: `${stdout}${stderr}`,
+          dataDir,
+        });
+      }
+    );
+  });
+}
+
+/**
+ * Every host of Core keeps running through a failure of its log file, and
+ * says what the failure was. Each case plants a real `fs` failure of one
+ * step and runs the host as a process of its own, because what used to end
+ * it was `process.exit(1)` inside winston's exception handler.
+ */
+describe('an application whose log file fails', function () {
+  for (const hasProcessErrorHandlers of [true, false]) {
+    // chmod decides nothing about reading a file on Windows, so the one case
+    // that needs an unreadable file is the one case that cannot run there
+    for (const kase of hostCases) {
+      it.skipIf(kase === 'archive' && process.platform === 'win32')(
+        `keeps running and names the failure, ${kase}, with the process error handlers ${hasProcessErrorHandlers ? 'on' : 'off'}`,
+        async function () {
+          const run = await runHost({ kase, hasProcessErrorHandlers });
+
+          // The console transport colorizes its level, so a line is read
+          // from the label on rather than from the level
+          const labels = [
+            ...run.output.matchAll(/Error on the log file: ([A-Z_]+)/g),
+          ].map((match) => match[1]);
+
+          expect(run.exitCode, `The host did not survive:\n${run.output}`).toBe(
+            0
+          );
+          expect(run.output).toContain('[host] alive');
+          expect(
+            labels,
+            'Core writes the failure on its own console for every host, which is what a CLI and a build show.'
+          ).not.toHaveLength(0);
+          expect(
+            [...new Set(labels)],
+            'One record per distinct label is what keeps a record of the failure from raising the next one for ever.'
+          ).toHaveLength(labels.length);
+          expect(run.output).toMatch(/fileErrors \["[A-Z_]+"/);
+          expect(
+            labels.join(' '),
+            'The record carries the label rather than the message, which names the log file.'
+          ).not.toContain(Path.join(run.dataDir, 'logs'));
+        }
+      );
+    }
+  }
+
+  it('still ends on an uncaught error of the application itself', async function () {
+    // What `log.hasProcessErrorHandlers` is for, and what a listener on the
+    // logger must not take over: Core writes the exception into the log file
+    // and winston ends the process, as the docs say
+    const run = await runHost({
+      kase: 'uncaught',
+      hasProcessErrorHandlers: true,
+    });
+
+    expect(run.exitCode, run.output).toBe(1);
+    expect(run.output).toContain('[host] started');
+    expect(
+      run.output,
+      'The log file did not fail, so nothing about it belongs in the answer.'
+    ).toContain('fileErrors []');
+    const logs = Path.join(run.dataDir, 'logs');
+    const name = (await Fs.readdir(logs)).find((file) => file.endsWith('.log'));
+    expect(await Fs.readFile(Path.join(logs, name ?? ''), 'utf8')).toContain(
+      'uncaughtException: the application itself failed'
+    );
   });
 });
 

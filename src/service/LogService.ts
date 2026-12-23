@@ -56,6 +56,7 @@ export class LogService {
   private readonly transportsByPart: Map<LogClosePart, LogTransport>;
   private readonly transportErrors = new Set<string>();
   private readonly fileErrorLabels = new Set<string>();
+  private readonly recordedErrors = new Set<string>();
   private readonly finishedParts = new Set<LogClosePart>();
   private closePromise: Promise<LogCloseResult> | undefined;
 
@@ -75,11 +76,7 @@ export class LogService {
     // part that ended before the close is no part the close waited for
     for (const [part, transport] of transportsByPart) {
       transport.on('error', (error) => {
-        const label = LogService.errorLabelOf(error);
-        this.transportErrors.add(label);
-        if (part === 'file') {
-          this.fileErrorLabels.add(label);
-        }
+        this.transportErrors.add(LogService.errorLabelOf(error));
       });
       transport.once('finish', () => this.finishedParts.add(part));
     }
@@ -91,17 +88,6 @@ export class LogService {
       });
     });
 
-    rotatingFile.on('error', (error) => {
-      this.error({
-        message: `Error rotating log file: ${error.message}`,
-        source: 'core',
-        meta: {
-          'exception.type': error.name,
-          'exception.message': error.message,
-        },
-      });
-    });
-
     this.logger = createLogger({
       level: options.log.level,
       // The timestamp every record is written with. Set once here rather
@@ -109,6 +95,24 @@ export class LogService {
       // change what lands in the file
       format: format.timestamp(),
       transports: logTransports,
+    });
+
+    // winston passes every transport's error on to the logger, which is
+    // where Core listened on nothing: the re-emit threw out of the `fs`
+    // call the error was raised from, and the host process exited 1 with
+    // nothing written anywhere
+    this.logger.on('error', (error: Error, transport?: LogTransport) => {
+      this.noteError(this.partOf(transport), error);
+    });
+
+    // What only the log file raises, which reaches neither of those two.
+    // winston-daily-rotate-file emits `error` on the transport from its
+    // archive and removal branches alone, and file-stream-rotator bubbles
+    // what the fs stream raised onto this stream and no further. It is
+    // what a log file Core cannot open or write at all raises, and what
+    // the stream the unpipe ended raises for every record after
+    rotatingFile.logStream.on('error', (error: Error) => {
+      this.noteError('file', error);
     });
   }
 
@@ -262,12 +266,12 @@ export class LogService {
    *
    * A write after `close()` is dropped rather than thrown, because winston
    * ends the underlying stream and writing to an ended one raises
-   * `ERR_STREAM_WRITE_AFTER_END`. A failure of the log file raises out of
-   * the call as well, from inside the write that rotated.
+   * `ERR_STREAM_WRITE_AFTER_END`. A transport that throws from its own
+   * `log` raises into this call too, which neither listener in the
+   * constructor sees, and a caller owns no log file either way.
    *
-   * Neither reaches the caller, who owns no log file, and `fileErrors()`
-   * names what it was. The payload is parsed first, so a malformed one
-   * still fails whether or not either happened.
+   * So neither reaches the caller and `fileErrors()` names it. The payload
+   * is parsed first, so a malformed one still fails.
    */
   private write(
     level: 'debug' | 'info' | 'warn' | 'error',
@@ -282,9 +286,9 @@ export class LogService {
     try {
       this.logger[level](message, { source, meta });
     } catch (error) {
-      // No record of its own, because the transport's error already wrote
-      // one and this is what followed from it. A record here would be
-      // written through this same call and raise the same error again
+      // No record of its own, because what raised it already wrote one
+      // through the listeners in the constructor. A record from here
+      // would be written through this same call and raise it again
       this.fileErrorLabels.add(
         LogService.errorLabelOf(
           error instanceof Error ? error : new Error(String(error))
@@ -358,6 +362,65 @@ export class LogService {
     const code = 'code' in error ? error.code : undefined;
 
     return typeof code === 'string' ? code : error.name;
+  }
+
+  /**
+   * Keeps what one part of the logger raised, and says so once per label.
+   *
+   * The record goes through the logger, so the console shows what the log
+   * file raised and the log file holds what the console raised. One per
+   * label is what bounds it: a log file that failed raises again on the
+   * record naming it, and that second label is the last one.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private noteError(part: LogClosePart, error: Error): void {
+    const label = LogService.errorLabelOf(error);
+    if (part === 'file') {
+      this.fileErrorLabels.add(label);
+    }
+    if (this.recordedErrors.has(`${part}:${label}`)) {
+      return;
+    }
+    this.recordedErrors.add(`${part}:${label}`);
+
+    this.error({
+      message: LogService.partErrorMessage(part, label),
+      source: 'core',
+      meta: { 'error.type': label },
+    });
+  }
+
+  /** Which part of the logger a transport is, or `logger` for none */
+  private partOf(transport: LogTransport | undefined): LogClosePart {
+    for (const [part, candidate] of this.transportsByPart) {
+      if (candidate === transport) {
+        return part;
+      }
+    }
+
+    return 'logger';
+  }
+
+  /**
+   * What a record calls an error one part of the logger raised.
+   *
+   * The label only, because the message of an error of the log file names
+   * the log file's own path, and this record reaches the console of every
+   * host rather than only the file written for the machine it is on.
+   *
+   * The words are those of `logClosePartNames`, written again rather than
+   * imported, because that map sits in the node entry which imports this
+   * file.
+   */
+  private static partErrorMessage(part: LogClosePart, label: string): string {
+    const words: Record<LogClosePart, string> = {
+      file: 'log file',
+      console: 'console',
+      logger: 'logger',
+    };
+
+    return `Error on the ${words[part]}: ${label}`;
   }
 
   /**
