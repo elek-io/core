@@ -568,8 +568,8 @@ export class ContractService extends AbstractEntityService {
    * them. A caller comparing several versions reads the address once and
    * hands the same ref names in for each of them.
    *
-   * Throws what `readFromTheme()` throws about the version it reads, and
-   * nothing about the address, which the ref names were read with.
+   * Throws what `readFromTheme()` throws from the ref names on, because the
+   * address itself is not read again here.
    */
   private async themeContractAt(
     url: string,
