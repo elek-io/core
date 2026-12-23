@@ -3,10 +3,19 @@ import Fs from 'fs-extra';
 import Path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { schemaNamed } from '../test/schemaNamed.js';
+import { createPathTo } from '../util/node.js';
 import * as schemas from './index.js';
 
+/** One stored file: the schema that reads it, and the path Core builds it at */
+interface StoredFile {
+  schema: string;
+  /** The member of `createPathTo` that builds it, where Core builds one */
+  path?: string;
+}
+
 /**
- * Every file Core stores, by the path it has, with the schema that reads it.
+ * Every file Core stores, by the path it has.
  *
  * A patch changes the shape of none of them, so an editor on another patch of
  * the same minor never drops what a teammate's Core saved. Each shape is
@@ -16,17 +25,36 @@ import * as schemas from './index.js';
  *
  * @see ../../contributing/testing.md
  */
-const storedFiles: Record<string, string> = {
-  'project.json': 'projectFileSchema',
-  'assets/<id>.json': 'assetFileSchema',
-  'collections/<id>/collection.json': 'collectionFileSchema',
-  'collections/<id>/<id>.json': 'entryFileSchema',
-  'components/<id>/component.json': 'componentFileSchema',
-  'contracts/<id>/contract.json': 'contractFileSchema',
-  'contracts/<id>/<version>.json': 'contractVersionFileSchema',
-  'destinations/<id>/destination.json': 'destinationFileSchema',
-  'user.json': 'userFileSchema',
-  'elek.contract.json': 'contractSchema',
+const storedFiles: Record<string, StoredFile> = {
+  'project.json': { schema: 'projectFileSchema', path: 'projectFile' },
+  'assets/<id>.json': { schema: 'assetFileSchema', path: 'assetFile' },
+  'collections/<id>/collection.json': {
+    schema: 'collectionFileSchema',
+    path: 'collectionFile',
+  },
+  'collections/<id>/<id>.json': {
+    schema: 'entryFileSchema',
+    path: 'entryFile',
+  },
+  'components/<id>/component.json': {
+    schema: 'componentFileSchema',
+    path: 'componentFile',
+  },
+  'contracts/<id>/contract.json': {
+    schema: 'contractFileSchema',
+    path: 'contractFile',
+  },
+  'contracts/<id>/<version>.json': {
+    schema: 'contractVersionFileSchema',
+    path: 'contractVersionFile',
+  },
+  'destinations/<id>/destination.json': {
+    schema: 'destinationFileSchema',
+    path: 'destinationFile',
+  },
+  'user.json': { schema: 'userFileSchema', path: 'userFile' },
+  // A theme's own repository holds it, so Core builds no path to it
+  'elek.contract.json': { schema: 'contractSchema' },
 };
 
 /**
@@ -45,6 +73,9 @@ const namedAfterAFile = /FileSchema$/;
 /** The package a changeset names to bump Core */
 const corePackage = '@elek-io/core';
 
+/** The script of a release that writes the copy, which `cd.yml` runs */
+const versionScript = 'version';
+
 const thisFile = fileURLToPath(import.meta.url);
 const schemaFolder = Path.dirname(thisFile);
 const repositoryRoot = Path.resolve(schemaFolder, '../..');
@@ -54,15 +85,18 @@ const testFile = Path.relative(repositoryRoot, thisFile).replaceAll('\\', '/');
 
 /** The committed copy of the shapes, which only a release writes */
 const copyPath = Path.join(schemaFolder, 'storedFileShapes.json');
+const copyFile = Path.relative(repositoryRoot, copyPath).replaceAll('\\', '/');
 
-/** The schema this file reached by name, which the index may have renamed */
-function schemaNamed(name: string): schemas.z.ZodType {
-  const schema: unknown = Reflect.get(schemas, name);
-  if (!(schema instanceof schemas.z.ZodType)) {
-    throw new Error(`${name} is no schema of the index`);
-  }
-  return schema;
+/**
+ * Whether the release's version step is what runs this test, which is the one
+ * run that writes the copy. `pnpm run version` is the script `cd.yml` hands
+ * the release, and pnpm names the running script in `npm_lifecycle_event`.
+ */
+function writesTheCopy(script: string | undefined): boolean {
+  return script === versionScript;
 }
+
+const versionStepRuns = writesTheCopy(process.env['npm_lifecycle_event']);
 
 /**
  * The shape of one stored file, as JSON Schema shows it.
@@ -79,14 +113,50 @@ function shapeOf(schema: schemas.z.ZodType) {
   return shape;
 }
 
-/** The shape of every file on the list above, by the path of that file */
-function shapesOfStoredFiles(): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(storedFiles).map(([file, name]) => [
-      file,
-      shapeOf(schemaNamed(name)),
-    ])
-  );
+/** Why JSON Schema cannot show a schema, and nothing where it can */
+function unreadableReason(schema: schemas.z.ZodType): string | undefined {
+  try {
+    shapeOf(schema);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
+ * What JSON Schema cannot show in one stored file, named by the key that
+ * carries it where the file is an object, and by the file alone otherwise
+ */
+function unreadablePartsOf(file: string, schema: schemas.z.ZodType): string[] {
+  const parts: string[] = [];
+  if (schema instanceof schemas.z.ZodObject) {
+    for (const [key, member] of Object.entries(schema.shape)) {
+      if (!(member instanceof schemas.z.ZodType)) continue;
+      const reason = unreadableReason(member);
+      if (reason !== undefined) parts.push(`${file}, in ${key}: ${reason}`);
+    }
+  }
+  if (parts.length > 0) return parts;
+  return [`${file}: ${unreadableReason(schema) ?? 'no part named it'}`];
+}
+
+/** Every shape the list reads, and every part of it JSON Schema cannot show */
+function readShapes(): {
+  shapes: Record<string, unknown>;
+  unreadable: string[];
+} {
+  const shapes: Record<string, unknown> = {};
+  const unreadable: string[] = [];
+  for (const [file, stored] of Object.entries(storedFiles)) {
+    const schema = schemaNamed(stored.schema);
+    const reason = unreadableReason(schema);
+    if (reason === undefined) {
+      shapes[file] = shapeOf(schema);
+      continue;
+    }
+    unreadable.push(...unreadablePartsOf(file, schema));
+  }
+  return { shapes, unreadable };
 }
 
 /** The copy's format, which prettier leaves alone, see `.prettierignore` */
@@ -94,11 +164,17 @@ function serialize(shapes: Record<string, unknown>): string {
   return `${JSON.stringify(shapes, null, 2)}\n`;
 }
 
-/** What the copy holds, and nothing where no release has written one yet */
-async function storedCopy(): Promise<Record<string, unknown>> {
-  if (!(await Fs.pathExists(copyPath))) return {};
-  const read: unknown = JSON.parse(await Fs.readFile(copyPath, 'utf8'));
-  return schemas.z.record(schemas.z.string(), schemas.z.unknown()).parse(read);
+/** What the copy holds, and nothing at all where no copy is committed */
+async function storedCopy(): Promise<
+  { text: string; shapes: Record<string, unknown> } | undefined
+> {
+  if (!(await Fs.pathExists(copyPath))) return undefined;
+  const text = await Fs.readFile(copyPath, 'utf8');
+  const read: unknown = JSON.parse(text);
+  const shapes = schemas.z
+    .record(schemas.z.string(), schemas.z.unknown())
+    .parse(read);
+  return { text, shapes };
 }
 
 /** Every stored file whose shape differs from the copy, by the path it has */
@@ -112,6 +188,62 @@ function changedShapes(
       (file) => JSON.stringify(copy[file]) !== JSON.stringify(current[file])
     )
     .toSorted();
+}
+
+/** What the check says about the files whose shape left the copy behind */
+function differenceOf(changed: string[]): string {
+  if (changed.length === 0) {
+    return `the copy in ${copyFile} holds every shape this Core reads, in another format, so this test and the copy no longer write one shape the same way`;
+  }
+  if (changed.length === 1) {
+    return `the shape of ${changed[0]} differs from the copy in ${copyFile}`;
+  }
+  return `the shapes of ${changed.length} files differ from the copy in ${copyFile}: ${changed.join(', ')}`;
+}
+
+/** The path shape of one `createPathTo` member, without the data directory */
+function pathShapeOf(
+  pathTo: ReturnType<typeof createPathTo>,
+  dataDir: string,
+  name: string
+) {
+  const member: unknown = Reflect.get(pathTo, name);
+  const built: unknown =
+    typeof member === 'function'
+      ? Reflect.apply(
+          member,
+          pathTo,
+          Array.from({ length: member.length }).fill('<id>')
+        )
+      : member;
+  if (typeof built !== 'string') return undefined;
+  const project = pathTo.project('<id>');
+  const base = built.startsWith(project) ? project : dataDir;
+  return Path.relative(base, built).replaceAll('\\', '/');
+}
+
+/** Every `.json` path Core builds, by the member of `createPathTo` it is */
+function pathShapes(): Record<string, string | undefined> {
+  const dataDir = '<data>';
+  const pathTo = createPathTo(dataDir);
+  const shapes: Record<string, string | undefined> = {};
+  for (const name of Object.keys(pathTo)) {
+    if (!name.endsWith('File')) continue;
+    shapes[name] = pathShapeOf(pathTo, dataDir, name);
+  }
+  return shapes;
+}
+
+/** The path of every stored file that Core builds one for, by its member */
+function pathsOfTheList(): Record<string, string | undefined> {
+  const paths: Record<string, string | undefined> = {};
+  for (const [file, stored] of Object.entries(storedFiles)) {
+    if (stored.path === undefined) continue;
+    // Every parameter of a path member is an id, but the version of the
+    // Contract copy, which the list names for the reader
+    paths[stored.path] = file.replaceAll('<version>', '<id>');
+  }
+  return paths;
 }
 
 /** What one changeset says about one package, which is all this file reads */
@@ -147,7 +279,7 @@ const minorOrMajorIsPending = allowsAChangedShape(
 describe('the files Core stores', function () {
   it('names a schema the index still exports', function () {
     const gone = [
-      ...Object.values(storedFiles),
+      ...Object.values(storedFiles).map((stored) => stored.schema),
       ...Object.keys(notStored),
     ].filter((name) => Reflect.get(schemas, name) === undefined);
 
@@ -155,10 +287,13 @@ describe('the files Core stores', function () {
   });
 
   it('is judged here or named as a file no Core stores', function () {
+    const judged = new Set(
+      Object.values(storedFiles).map((stored) => stored.schema)
+    );
     const unjudged = Object.keys(schemas).filter((name) => {
       return (
         namedAfterAFile.test(name) &&
-        !Object.values(storedFiles).includes(name) &&
+        !judged.has(name) &&
         notStored[name] === undefined
       );
     });
@@ -167,6 +302,17 @@ describe('the files Core stores', function () {
       unjudged,
       'A file Core stores belongs on the list of this test with the path it has, so a patch cannot change its shape unseen. One that is stored under no name of its own is named beside it instead. See contributing/testing.md.'
     ).toEqual([]);
+  });
+
+  it('is on the list with the path Core builds it at', function () {
+    expect(
+      pathShapes(),
+      'Every file path `createPathTo` builds is a file Core stores, so each one belongs on the list of this test under the path it builds. See contributing/testing.md.'
+    ).toEqual(pathsOfTheList());
+
+    // The one stored file Core builds no path to, because a theme's own
+    // repository holds it
+    expect(schemas.CONTRACT_FILE_NAME).toBe('elek.contract.json');
   });
 });
 
@@ -187,6 +333,13 @@ describe('the shape of a stored file', function () {
     );
   });
 
+  it('is one JSON Schema can show, for every file on the list', function () {
+    expect(
+      readShapes().unreadable,
+      'A part JSON Schema cannot show leaves its file out of the comparison, so nothing would say a patch changed it. Keep every stored file representable. See contributing/testing.md.'
+    ).toEqual([]);
+  });
+
   it('names every file whose shape differs from the copy', function () {
     const copy = { 'project.json': { type: 'object' }, 'user.json': {} };
     const current = {
@@ -204,20 +357,28 @@ describe('the shape of a stored file', function () {
   it.skipIf(minorOrMajorIsPending)(
     'changes in no patch of Core',
     async function () {
-      const copy = await storedCopy();
-      const current = shapesOfStoredFiles();
+      const { shapes, unreadable } = readShapes();
 
-      try {
-        await expect(serialize(current)).toMatchFileSnapshot(copyPath);
-      } catch (error) {
-        const changed = changedShapes(copy, current);
+      if (versionStepRuns) {
+        // The copy a release writes holds every stored file, so a part JSON
+        // Schema cannot show stops the release rather than leaving its file out
+        expect(unreadable, 'the release reads every stored shape').toEqual([]);
+        await expect(serialize(shapes)).toMatchFileSnapshot(copyPath);
+        return;
+      }
+
+      const copy = await storedCopy();
+      if (copy === undefined) {
         throw new Error(
-          changed.length > 0
-            ? `A patch of Core changes the shape of no file it stores, and ${changed.join(', ')} differs from the committed copy of the shapes. Write a minor or a major changeset for ${corePackage} where the change is meant, which is what lets the next release carry it. See contributing/testing.md.`
-            : 'The committed copy holds every shape this Core reads, in another format, so this test and the copy no longer write one shape the same way. See contributing/testing.md.',
-          { cause: error }
+          `The copy of the shapes is missing at ${copyFile}. Only the version step of a release writes it, so take the copy back from \`main\` rather than from this working copy. See contributing/testing.md.`
         );
       }
+
+      const named = [...changedShapes(copy.shapes, shapes), ...unreadable];
+      expect(
+        serialize(shapes),
+        `A patch of Core changes the shape of no file it stores, and ${differenceOf(named)}. Write a minor or a major changeset for ${corePackage} where the change is meant, which is what lets the next release carry it. See contributing/testing.md.`
+      ).toBe(copy.text);
     }
   );
 });
@@ -246,8 +407,21 @@ describe('a changeset waiting in the repository', function () {
   });
 });
 
-describe('the release that writes the copy', function () {
-  it('writes it in its own version step, so the copy holds what shipped', async function () {
+describe('the copy of the shapes', function () {
+  it.each([
+    { script: versionScript, writes: true },
+    { script: 'test', writes: false },
+    { script: 'coverage', writes: false },
+    { script: 'dev', writes: false },
+    { script: undefined, writes: false },
+  ])('is written where $script runs the test: $writes', function (row) {
+    expect(
+      writesTheCopy(row.script),
+      'Only the version step of a release writes the copy, so no other run can refresh it past the check, `vitest --update` included. See contributing/testing.md.'
+    ).toBe(row.writes);
+  });
+
+  it('is written in the version step of a release, which `cd.yml` runs', async function () {
     const read: unknown = await Fs.readJson(
       Path.join(repositoryRoot, 'package.json')
     );
@@ -256,7 +430,7 @@ describe('the release that writes the copy', function () {
         scripts: schemas.z.record(schemas.z.string(), schemas.z.string()),
       })
       .parse(read);
-    const script = manifest.scripts['version'] ?? '';
+    const script = manifest.scripts[versionScript] ?? '';
     const workflow = await Fs.readFile(
       Path.join(repositoryRoot, '.github/workflows/cd.yml'),
       'utf8'
@@ -267,7 +441,7 @@ describe('the release that writes the copy', function () {
         versionsThePackages: script.includes('changeset version'),
         writesTheCopy: script.includes(`vitest run ${testFile} --update`),
         isWhatTheReleaseRuns: workflow.includes(
-          'version-script: pnpm run version'
+          `version-script: pnpm run ${versionScript}`
         ),
       },
       'Only a release writes the copy of the shapes, in the version step of its pull request, so the copy always holds the shapes of the last release. See contributing/testing.md.'
