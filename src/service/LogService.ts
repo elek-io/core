@@ -7,7 +7,7 @@ import type { Logform, Logger } from 'winston';
 import { createLogger, format, transports } from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import * as packageJson from '../../package.json' with { type: 'json' };
-import type { LogCloseResult, LogClosePart } from '../index.node.js';
+import type { LogCloseResult } from '../index.node.js';
 import { type ElekIoCoreOptions } from '../schema/index.js';
 import { redactUrlCredentials } from '../util/git.js';
 import type { PathTo } from '../util/node.js';
@@ -16,6 +16,8 @@ import {
   DAY_MS,
   gzip,
   HOST_ARCHS,
+  type LogClosePart,
+  logClosePartNames,
   MASKED_COUNT,
   OS_TYPES,
   REDACTED,
@@ -57,6 +59,9 @@ export class LogService {
   private readonly transportErrors = new Set<string>();
   private readonly fileErrorLabels = new Set<string>();
   private readonly recordedErrors = new Set<string>();
+  private readonly onConsoleStreamError = (error: unknown): void => {
+    this.noteError('console', error);
+  };
   private readonly finishedParts = new Set<LogClosePart>();
   private closePromise: Promise<LogCloseResult> | undefined;
 
@@ -65,6 +70,7 @@ export class LogService {
     const {
       transports: logTransports,
       rotatingFile,
+      fileError,
       transportsByPart,
     } = LogService.createTransports(options, pathTo);
     this.transportsByPart = transportsByPart;
@@ -81,7 +87,7 @@ export class LogService {
       transport.once('finish', () => this.finishedParts.add(part));
     }
 
-    rotatingFile.on('rotate', (oldFilename, newFilename) => {
+    rotatingFile?.on('rotate', (oldFilename, newFilename) => {
       this.info({
         message: `Rotated log file from ${oldFilename} to ${newFilename}`,
         source: 'core',
@@ -101,19 +107,37 @@ export class LogService {
     // where Core listened on nothing: the re-emit threw out of the `fs`
     // call the error was raised from, and the host process exited 1 with
     // nothing written anywhere
-    this.logger.on('error', (error: Error, transport?: LogTransport) => {
+    this.logger.on('error', (error: unknown, transport?: LogTransport) => {
       this.noteError(this.partOf(transport), error);
+      if (this.closePromise) {
+        // winston adds a transport that raised back on the logger, and
+        // `add` registers the process-level handlers again for one that
+        // declares them, which would leave a host that disposed carrying
+        // Core's handlers after all
+        this.logger.exceptions.unhandle();
+        this.logger.rejections.unhandle();
+      }
     });
 
     // What only the log file raises, which reaches neither of those two.
     // winston-daily-rotate-file emits `error` on the transport from its
     // archive and removal branches alone, and file-stream-rotator bubbles
     // what the fs stream raised onto this stream and no further. It is
-    // what a log file Core cannot open or write at all raises, and what
-    // the stream the unpipe ended raises for every record after
-    rotatingFile.logStream.on('error', (error: Error) => {
+    // what a log file Core cannot write raises, and what the stream the
+    // unpipe ended raises for every record after
+    rotatingFile?.logStream.on('error', (error: unknown) => {
       this.noteError('file', error);
     });
+
+    // What only the console raises. winston's console transport writes to
+    // the stream Node maps onto `console._stdout`, and a write that fails
+    // raises there rather than on the transport, which is how one closed
+    // pipe ends a host that logs into it
+    process.stdout.on('error', this.onConsoleStreamError);
+
+    if (fileError !== undefined) {
+      this.noteError('file', fileError);
+    }
   }
 
   /**
@@ -285,15 +309,11 @@ export class LogService {
 
     try {
       this.logger[level](message, { source, meta });
-    } catch (error) {
-      // No record of its own, because what raised it already wrote one
-      // through the listeners in the constructor. A record from here
-      // would be written through this same call and raise it again
-      this.fileErrorLabels.add(
-        LogService.errorLabelOf(
-          error instanceof Error ? error : new Error(String(error))
-        )
-      );
+    } catch {
+      // A caller owns no log file and no console, so nothing about either
+      // reaches it. What raised this is recorded where it was raised: the
+      // rotating file answers its write callback with the error, and a
+      // format that throws answers the stream's callback before it
     }
   }
 
@@ -326,6 +346,7 @@ export class LogService {
       // logger is never left with a live exception or rejection handler
       this.logger.exceptions.unhandle();
       this.logger.rejections.unhandle();
+      process.stdout.removeListener('error', this.onConsoleStreamError);
       // Graceful flush, ends each transport before emitting 'finish'
       this.logger.once('finish', () => {
         this.finishedParts.add('logger');
@@ -358,7 +379,13 @@ export class LogService {
    *
    * @see ../../contributing/logging.md
    */
-  private static errorLabelOf(error: Error): string {
+  private static errorLabelOf(error: unknown): string {
+    if (error instanceof Error === false) {
+      // An `error` event carries whatever was emitted on it, and a label
+      // is read off an `Error` alone. Reading a code off a string would
+      // throw inside the listener and end the host it is there to keep
+      return 'Error';
+    }
     const code = 'code' in error ? error.code : undefined;
 
     return typeof code === 'string' ? code : error.name;
@@ -374,7 +401,7 @@ export class LogService {
    *
    * @see ../../contributing/logging.md
    */
-  private noteError(part: LogClosePart, error: Error): void {
+  private noteError(part: LogClosePart, error: unknown): void {
     const label = LogService.errorLabelOf(error);
     if (part === 'file') {
       this.fileErrorLabels.add(label);
@@ -409,18 +436,16 @@ export class LogService {
    * the log file's own path, and this record reaches the console of every
    * host rather than only the file written for the machine it is on.
    *
-   * The words are those of `logClosePartNames`, written again rather than
-   * imported, because that map sits in the node entry which imports this
-   * file.
+   * The log file's own line says what follows, because a person reading a
+   * build's output has no other way to tell whether what they ran is
+   * still good. The words of a part are those a host shows for it.
    */
   private static partErrorMessage(part: LogClosePart, label: string): string {
-    const words: Record<LogClosePart, string> = {
-      file: 'log file',
-      console: 'console',
-      logger: 'logger',
-    };
+    const named = `Error on the ${logClosePartNames[part]}: ${label}`;
 
-    return `Error on the ${words[part]}: ${label}`;
+    return part === 'file'
+      ? `${named}. elek.io Core goes on, and only its diagnostics are incomplete.`
+      : named;
   }
 
   /**
@@ -500,10 +525,10 @@ export class LogService {
    * Builds the transports a LogService logs through, each under the part a
    * stalled close names it by.
    *
+   * A log file Core cannot open leaves `rotatingFile` undefined, the map
+   * without its `file` part, and what the attempt raised in `fileError`.
+   *
    * Static so the exception handling policy can be asserted directly.
-   * `service/index.ts` is not re-exported from the package entries, so this
-   * stays internal to Core. Only the rotating file handles exceptions and
-   * rejections, never the console, which would loop.
    *
    * @see ../../contributing/logging.md
    */
@@ -512,7 +537,8 @@ export class LogService {
     pathTo: PathTo
   ): {
     transports: Logger['transports'];
-    rotatingFile: DailyRotateFile;
+    rotatingFile: DailyRotateFile | undefined;
+    fileError: unknown;
     transportsByPart: Map<LogClosePart, LogTransport>;
   } {
     const resource = LogService.createLogResource({
@@ -521,6 +547,51 @@ export class LogService {
       arch: process.arch,
     });
 
+    let rotatingFile: DailyRotateFile | undefined;
+    let fileError: unknown;
+    try {
+      rotatingFile = LogService.createRotatingFile(options, pathTo, resource);
+    } catch (error) {
+      // The rotator makes the directory of its log file inside its own
+      // constructor and rethrows every `mkdirSync` error but `EEXIST`,
+      // which a `logs` that is a file answers with `ENOTDIR` on macOS
+      // where Linux answers `EEXIST`. Core logs through the console
+      // alone rather than ending the host it was built for, and the
+      // label says why
+      fileError = error;
+    }
+
+    const consoleTransport = LogService.createConsoleTransport();
+    const transportsByPart = new Map<LogClosePart, LogTransport>(
+      rotatingFile === undefined
+        ? [['console', consoleTransport]]
+        : [
+            ['file', rotatingFile],
+            ['console', consoleTransport],
+          ]
+    );
+
+    return {
+      transports: [...transportsByPart.values()],
+      rotatingFile,
+      fileError,
+      transportsByPart,
+    };
+  }
+
+  /**
+   * The rotating file Core writes its records to, under the day they were
+   * written on.
+   *
+   * It throws what making the directory of its log file raises, which is
+   * the one failure of the log file that reaches no listener, because the
+   * transport that would carry it does not exist yet.
+   */
+  private static createRotatingFile(
+    options: ElekIoCoreOptions,
+    pathTo: PathTo,
+    resource: LogResourceBase
+  ): DailyRotateFile {
     const rotatingFile = new DailyRotateFile({
       dirname: pathTo.logs,
       filename: '%DATE%.log',
@@ -563,8 +634,36 @@ export class LogService {
     rotatingFile._final = (callback) => {
       rotatingFile.logStream.end(() => callback());
     };
+    // winston never answers the write callback of a transport that throws
+    // from `log`, so that transport keeps writing, every later record waits
+    // in its queue unwritten, and the close gives up on it. Answering the
+    // callback with the error instead sends it the way every other error of
+    // a transport goes: the logger's `error` event, one record on the
+    // console, and the unpipe that takes the transport out
+    const write = rotatingFile.log?.bind(rotatingFile);
+    rotatingFile.log = function (
+      info: unknown,
+      callback: (error?: unknown) => void
+    ): void {
+      try {
+        write?.(info, callback);
+      } catch (error) {
+        callback(error);
+      }
+    };
 
-    const consoleTransport = new transports.Console({
+    return rotatingFile;
+  }
+
+  /**
+   * The console Core writes every record to beside the log file.
+   *
+   * It handles no exception and no rejection, because a console write that
+   * fails is itself a new uncaught exception and the cycle runs as fast as
+   * the event loop allows.
+   */
+  private static createConsoleTransport(): LogTransport {
+    return new transports.Console({
       format: format.combine(
         format.colorize(),
         format.timestamp({ format: 'HH:mm:ss' }),
@@ -592,17 +691,6 @@ export class LogService {
         })
       ),
     });
-
-    const transportsByPart = new Map<LogClosePart, LogTransport>([
-      ['file', rotatingFile],
-      ['console', consoleTransport],
-    ]);
-
-    return {
-      transports: [...transportsByPart.values()],
-      rotatingFile,
-      transportsByPart,
-    };
   }
 
   /**
@@ -866,10 +954,16 @@ export class LogService {
     from: Date,
     to: Date
   ): Promise<string[]> {
-    if ((await Fs.pathExists(dir)) === false) {
+    let names: string[];
+    try {
+      names = await Fs.readdir(dir);
+    } catch {
+      // A directory Core could not make, or a path that is a file, is the
+      // log file's own failure, which `fileErrors()` names. A tail answers
+      // the records it could read rather than handing a caller an `fs`
+      // error carrying the log directory's own path
       return [];
     }
-    const names = await Fs.readdir(dir);
 
     return names
       .flatMap((name) => {

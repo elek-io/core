@@ -58,6 +58,7 @@ The resolved options are exposed on `core.options`, and the running Core version
   - Set it to `false` where the host owns its own error handling, such as inside a build. The Astro entry does that for you.
   - `dispose()` removes the handlers again either way.
   - An uncaught error of your own application still ends it with the handlers on, which is what they are for. A failure of Core's own log file never reaches them, see [when the log file fails](#when-the-log-file-fails).
+  - Only the log file handles them, never the console, which a failed console write would put in a cycle. So a log file Core could not open leaves your own handling in place even with this `true`.
 - **`log.hostVersion`** is the version of your own application, written to `service.version` on every record you log with a `source` other than `core`.
   - Core stamps its own version on its own records and has no way to read yours, so without this the records you write carry no version at all, and a log file someone hands you on its own cannot be matched to the build that produced it.
   - It must be a semantic version. A value that is not one throws a `CoreError` rather than writing something the log file's own read contract would reject. See [log files](#log-files) for what a record carries.
@@ -152,14 +153,17 @@ The message of a `CoreError` carries no user and no password either. Where Core 
 
 #### When the log file fails
 
-A failure of the log file never ends your application, with the process error handlers on or off. Core cannot rotate, archive or remove a file, or cannot open or write one at all, and every other call keeps working.
+A failure of the log file never ends your application, with the process error handlers on or off. Core cannot rotate, archive or remove a file, cannot open or write one, or cannot even make the directory it belongs in, and every other call keeps working.
 
-- Core writes the failure on its own console as an `error` record, naming the part and the code: `Error on the log file: ENOSPC`. A command line tool and a build show that line and go on, with nothing to subscribe to.
-- `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
+- Core writes the failure on its own console as an `error` record, naming the part and the code: `Error on the log file: ENOSPC. elek.io Core goes on, and only its diagnostics are incomplete.` A command line tool and a build show that line and go on, with nothing to subscribe to.
+- `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, or the error's name where it has none, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
 - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for it. A payload that is not valid still throws.
-- Core does not repair the log file, so records written after the failure reach the console alone. The log file keeps the records that reached it, which can stop short of the last ones written: the close that the error causes ends the stream the records before it were still in.
+- `core.logger.tail()` answers the records it could read. A log directory it cannot read is no log file it can tail, so the answer holds the records of the files it reached, and none where it reached none.
+- Core does not repair the log file. It never reopens it, moves it or writes it elsewhere, and a log file it could not open leaves it logging through the console alone.
 
-A failure of the console is the mirror of that: your application keeps running, and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
+Where records go after the failure depends on what raised it. An error of a transport takes that transport out of the logger, so later records reach the console alone, and the close that the error causes ends the stream the records before it were still in. An error of the log file's own stream leaves the transport in place, so once the cause has cleared the next rotation writes the file again.
+
+A failure of the console is the mirror of all of it: your application keeps running, and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
 
 #### The log tail
 
@@ -466,7 +470,7 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 - `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which names the log file's own path. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
 - Both are what the close reached at its deadline. A host that disposes again reads that same report back, rather than a part that ended or an error that was raised after it, because the close itself runs once.
 - `core.logger.close()` answers the same three as `{ isFinished, waitingFor, errors }`, for a host that closes the logger on its own.
-- `core.logger.fileErrors()` answers what the log file raised, at any time rather than at a close, and carries what its own write stream raised as well, see [when the log file fails](#when-the-log-file-fails).
+- `core.logger.fileErrors()` answers the same codes for the log file alone, at any time rather than at a close, and carries what its own write stream raised as well, see [when the log file fails](#when-the-log-file-fails).
 
 ## The local API
 

@@ -1,8 +1,9 @@
-import { execFile, type ExecFileException } from 'node:child_process';
+import { execFile, spawn, type ExecFileException } from 'node:child_process';
 import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Logger } from 'winston';
 import { transports as winstonTransports } from 'winston';
@@ -14,6 +15,7 @@ import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
 import {
   cleanupTimeoutMs,
   hungTeardownMs,
+  logDrainTimeoutMs,
   testTimeoutMs,
 } from '../test/budgets.js';
 import { uuid } from '../util/shared.js';
@@ -69,10 +71,9 @@ function logServiceWithItsFile(props?: {
       const transports = createTransports(logOptions, logPathTo);
       built = transports.rotatingFile;
       builtConsole = transports.transportsByPart.get('console');
-      if (props?.isFileStuck === true) {
-        vi.spyOn(transports.rotatingFile, 'end').mockImplementation(
-          () => transports.rotatingFile
-        );
+      const file = transports.rotatingFile;
+      if (props?.isFileStuck === true && file !== undefined) {
+        vi.spyOn(file, 'end').mockImplementation(() => file);
       }
       const consoleTransport = transports.transportsByPart.get('console');
       if (props?.isConsoleStuck === true && consoleTransport !== undefined) {
@@ -129,18 +130,18 @@ function logServiceWhoseLoggerNeverFinishes(): LogService {
 }
 
 /**
- * Raises an error on the log file, the way a failed rotation does.
+ * Raises an error on one of the transports, the way a failed rotation does.
  *
- * Node unpipes a transport that raised, which closes the rotating file, and
- * winston bubbles the error onto a logger carrying no listener of its own.
- * So the emit throws, once Core has recorded what it was.
+ * Node unpipes a transport that raised, which closes it, and winston
+ * re-emits the error on the logger, where the listener Core registers
+ * records what it was and writes the record naming it. So the emit answers
+ * rather than throwing, which is the whole of what this story changed.
+ *
+ * It takes what an `error` event carries, which is anything an emitter
+ * passes it, rather than an `Error` alone.
  */
-function raise(transport: LogTransport, error: Error): void {
-  try {
-    transport.emit('error', error);
-  } catch {
-    // What the logger rethrew, which is not what any of this asserts
-  }
+function raise(transport: LogTransport, error: unknown): void {
+  transport.emit('error', error);
 }
 
 /**
@@ -414,14 +415,109 @@ describe('what the log file raised', function () {
     raise(rotatingFile, new TypeError('cb is not a function'));
 
     expect(records.mock.calls.map(([props]) => props.message)).toEqual([
-      'Error on the log file: ENOSPC',
-      'Error on the log file: TypeError',
+      'Error on the log file: ENOSPC. elek.io Core goes on, and only its diagnostics are incomplete.',
+      'Error on the log file: TypeError. elek.io Core goes on, and only its diagnostics are incomplete.',
     ]);
+  });
+
+  it('names the logger itself for an error no transport of its own carried', function () {
+    // winston re-emits a transport's error with that transport, and an
+    // `error` event on the logger itself carries none. The record then
+    // names the part a stalled close names, rather than reading as the
+    // log file having failed
+    const log = new LogService(options, pathTo);
+    const records = vi.spyOn(log, 'error');
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    loggerOf(log).emit(
+      'error',
+      Object.assign(new Error('a logger error'), {
+        code: 'ERR_STREAM_DESTROYED',
+      })
+    );
+
+    expect(records.mock.calls.map(([props]) => props.message)).toEqual([
+      'Error on the logger: ERR_STREAM_DESTROYED',
+    ]);
+    expect(
+      log.fileErrors(),
+      'The logger is no log file, so nothing about one is answered for it.'
+    ).toEqual([]);
+  });
+
+  it('records what the stream behind the console raised, which reaches no transport', async function () {
+    // A write to a pipe whose reader went away raises on the stream Node
+    // hands the console transport, and reaches neither that transport nor
+    // the logger. The host beside this one drives the real failure
+    const { log } = logServiceWithItsFile();
+    const records = vi.spyOn(log, 'error');
+
+    process.stdout.emit(
+      'error',
+      Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })
+    );
+
+    expect(records.mock.calls.map(([props]) => props.message)).toEqual([
+      'Error on the console: EPIPE',
+    ]);
+    expect(
+      log.fileErrors(),
+      'The console failing says nothing about the log file, which still works.'
+    ).toEqual([]);
+    await log.close();
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'logs through the console alone when it cannot even make the log directory',
+    function () {
+      // What the rotator throws out of its own constructor, which reaches
+      // no stream and no transport: `mkDirForFile` rethrows every
+      // `mkdirSync` error but `EEXIST`, which is `ENOTDIR` on macOS for a
+      // `logs` that is a file and `EACCES` here for a directory nobody may
+      // write in. A mode decides nothing about writing on Windows
+      const dataDir = Path.join(options.dataDir, 'a-directory-nobody-writes');
+      Fs.mkdirpSync(dataDir);
+      Fs.chmodSync(dataDir, 0o500);
+      onTestFinished(function () {
+        Fs.chmodSync(dataDir, 0o700);
+      });
+      const ownPathTo = createPathTo(dataDir);
+      const built = LogService.createTransports(
+        { ...options, dataDir },
+        ownPathTo
+      );
+
+      expect(built.rotatingFile).toBeUndefined();
+      expect(built.fileError).toBeInstanceOf(Error);
+      expect([...built.transportsByPart.keys()]).toEqual(['console']);
+
+      const log = new LogService({ ...options, dataDir }, ownPathTo);
+      onTestFinished(async function () {
+        await log.close();
+      });
+
+      expect(() =>
+        log.info({ source: 'core', message: 'A record with no log file' })
+      ).not.toThrow();
+      expect(log.fileErrors()).toEqual(['EACCES']);
+    }
+  );
+
+  it('names what an error event carried that is no Error at all', function () {
+    // Anything can be emitted on an `error` event, and a label is read off
+    // an Error alone. Reading a code off a string would throw inside the
+    // listener that is there to keep the host running
+    const { log, rotatingFile } = logServiceWithItsFile();
+
+    expect(() => raise(rotatingFile, 'a string nobody wrapped')).not.toThrow();
+    expect(log.fileErrors()).toEqual(['Error']);
   });
 });
 
 describe('a record call the log file raises out of', function () {
-  it('does not hand the caller what the log file raised, and names it instead', function () {
+  it('does not hand the caller what the log file raised, and names it instead', async function () {
     // A removal past maxFiles that meets something other than the archive
     // raises while winston is still inside the call that rotated, which
     // used to leave the caller holding an `fs` error about a file it does
@@ -430,7 +526,9 @@ describe('a record call the log file raises out of', function () {
     onTestFinished(async function () {
       await log.close();
     });
-    vi.spyOn(rotatingFile, 'log').mockImplementationOnce(() => {
+    // On the stream the transport writes to rather than on its `log`, so
+    // the transport's own code still runs and answers its write callback
+    vi.spyOn(rotatingFile.logStream, 'write').mockImplementationOnce(() => {
       throw Object.assign(new Error('write after end'), {
         code: 'ERR_STREAM_WRITE_AFTER_END',
       });
@@ -439,7 +537,10 @@ describe('a record call the log file raises out of', function () {
     expect(() =>
       log.info({ source: 'core', message: 'A record the log file raised on' })
     ).not.toThrow();
-    expect(log.fileErrors()).toEqual(['ERR_STREAM_WRITE_AFTER_END']);
+    await vi.waitFor(
+      () => expect(log.fileErrors()).toEqual(['ERR_STREAM_WRITE_AFTER_END']),
+      { timeout: logDrainTimeoutMs }
+    );
   });
 
   it('still refuses a payload that is not valid, which the caller owns', function () {
@@ -460,12 +561,29 @@ describe('a record call the log file raises out of', function () {
 /**
  * What a host of Core fails at, as the failure a test plants.
  *
- * `start` is a log file Core cannot open at all, the other three are the
- * steps of a date rotation: creating the next day's file, archiving the one
- * before it, and removing the oldest past `maxFiles`.
+ * `start` is a log file Core cannot open, `blocked` a logs directory it
+ * cannot even make, which is what the rotator throws out of its own
+ * constructor. The other three are the steps of a date rotation: creating
+ * the next day's file, archiving the one before it, and removing the
+ * oldest past `maxFiles`. `stall` is that first step raising out of the
+ * transport's `log` while it is still piped, the one throw winston answers
+ * no write callback for.
  */
-const hostCases = ['start', 'rotation', 'archive', 'removal'] as const;
+const hostCases = [
+  'start',
+  'blocked',
+  'rotation',
+  'stall',
+  'archive',
+  'removal',
+] as const;
 type HostCase = (typeof hostCases)[number];
+
+/**
+ * A case whose failure is planted through a directory mode, which decides
+ * nothing about writing a file on Windows.
+ */
+const needsFileModes = new Set<HostCase>(['blocked', 'stall']);
 
 /** What a host process left behind */
 interface HostRun {
@@ -519,7 +637,10 @@ function hostScript(props: {
   kase: HostCase | 'uncaught';
   hasProcessErrorHandlers: boolean;
   dataDir: string;
+  waitBound: number;
 }): string {
+  const waitBound = props.waitBound;
+
   return `
 import Fs from 'node:fs';
 import Path from 'node:path';
@@ -548,13 +669,21 @@ const nameOf = (time) => {
   );
 };
 
+// The bound the test measured for one record reaching the file it is read
+// from, rather than a round count nobody measured. A wait that runs out
+// says so, so a host never goes on with a step that never happened
+const waitMs = ${String(waitBound)};
 const waitFor = async (answer) => {
-  for (let round = 0; round < 100; round += 1) {
+  const until = Date.now() + waitMs;
+  for (;;) {
     const reached = answer();
     if (reached !== undefined) return reached;
+    if (Date.now() >= until) {
+      console.log('[host] the wait ran out after ' + waitMs + 'ms');
+      return undefined;
+    }
     await sleep();
   }
-  return undefined;
 };
 
 if (kase === 'start') {
@@ -562,6 +691,13 @@ if (kase === 'start') {
   // opened at all. The transport creates no directory that exists
   Fs.mkdirSync(dir, { recursive: true });
   Fs.writeFileSync(logs, 'a file where the logs directory belongs');
+}
+
+if (kase === 'blocked') {
+  // A logs directory Core cannot even make, which the rotator raises out
+  // of its own constructor rather than on any stream
+  Fs.mkdirSync(dir, { recursive: true });
+  Fs.chmodSync(dir, 0o500);
 }
 
 const log = new LogService(
@@ -588,24 +724,31 @@ if (kase === 'uncaught') {
     console.log('[host] alive, fileErrors ' + JSON.stringify(log.fileErrors()));
   }, 600);
 } else {
-  const first = kase === 'start'
-    ? undefined
-    : await waitFor(() =>
+  const plantsInTheLogs = kase !== 'start' && kase !== 'blocked';
+  const first = plantsInTheLogs
+    ? await waitFor(() =>
         Fs.readdirSync(logs).filter((name) => name.endsWith('.log'))[0]
-      );
+      )
+    : undefined;
 
-  if (kase !== 'start') {
+  if (plantsInTheLogs) {
     const realNow = Date.now;
     Date.now = () => realNow() + (kase === 'removal' ? 31 : 1) * 24 * 60 * 60 * 1000;
     // Each one is a real fs failure of one step, rather than an error
-    // emitted by hand: the next day's name taken by a directory, the file
-    // of the day before unreadable, and the archive past maxFiles taken
-    // by a directory its removal cannot unlink
+    // emitted by hand: the next day's name taken by a directory, the day's
+    // own directory gone under a parent that refuses one, the file of the
+    // day before unreadable, and the archive past maxFiles taken by a
+    // directory its removal cannot unlink
     if (kase === 'rotation') Fs.mkdirSync(Path.join(logs, nameOf(Date.now())));
+    if (kase === 'stall') {
+      Fs.rmSync(logs, { recursive: true, force: true });
+      Fs.chmodSync(dir, 0o500);
+    }
     if (kase === 'archive') Fs.chmodSync(Path.join(logs, first), 0o000);
     if (kase === 'removal') Fs.mkdirSync(Path.join(logs, first + '.gz'));
   }
 
+  const startedAt = Date.now();
   try {
     log.info({ source: 'core', message: 'the record that meets the failure' });
     console.log('[host] the call returned');
@@ -614,6 +757,7 @@ if (kase === 'uncaught') {
   }
 
   await waitFor(() => (log.fileErrors().length > 0 ? true : undefined));
+  console.log('[host] waited ' + (Date.now() - startedAt) + 'ms');
   log.info({ source: 'core', message: 'a record after the failure' });
   console.log('[host] alive, fileErrors ' + JSON.stringify(log.fileErrors()));
   console.log('[host] close ' + JSON.stringify(await log.close()));
@@ -635,7 +779,10 @@ async function runHost(props: {
   const hookPath = Path.join(hostDir, 'resolve-typescript.mjs');
   const scriptPath = Path.join(hostDir, 'host.mjs');
   await Fs.outputFile(hookPath, typeScriptHook);
-  await Fs.outputFile(scriptPath, hostScript({ ...props, dataDir }));
+  await Fs.outputFile(
+    scriptPath,
+    hostScript({ ...props, dataDir, waitBound: logDrainTimeoutMs })
+  );
 
   return new Promise<HostRun>((resolve) => {
     execFile(
@@ -672,10 +819,15 @@ async function runHost(props: {
  */
 describe('an application whose log file fails', function () {
   for (const hasProcessErrorHandlers of [true, false]) {
-    // chmod decides nothing about reading a file on Windows, so the one case
-    // that needs an unreadable file is the one case that cannot run there
+    // A mode decides nothing about reading or writing a file on Windows, so
+    // the cases a mode plants are the cases that cannot run there. The
+    // start case plants a file instead and runs everywhere, which is the
+    // one macOS answers with the rotator's own throw
     for (const kase of hostCases) {
-      it.skipIf(kase === 'archive' && process.platform === 'win32')(
+      it.skipIf(
+        process.platform === 'win32' &&
+          (kase === 'archive' || needsFileModes.has(kase))
+      )(
         `keeps running and names the failure, ${kase}, with the process error handlers ${hasProcessErrorHandlers ? 'on' : 'off'}`,
         async function () {
           const run = await runHost({ kase, hasProcessErrorHandlers });
@@ -703,6 +855,14 @@ describe('an application whose log file fails', function () {
             labels.join(' '),
             'The record carries the label rather than the message, which names the log file.'
           ).not.toContain(Path.join(run.dataDir, 'logs'));
+          expect(
+            run.output,
+            'A transport that never answers its write callback stalls the close, which gives up on the log file after its bound.'
+          ).toContain('[host] close {"isFinished":true');
+          expect(
+            run.output,
+            'The wait is bounded by what a drain was measured to take, so a host that runs out of it says so.'
+          ).not.toContain('[host] the wait ran out');
         }
       );
     }
@@ -729,6 +889,191 @@ describe('an application whose log file fails', function () {
       'uncaughtException: the application itself failed'
     );
   });
+});
+
+/**
+ * The winston logger a LogService writes through, which is private to it.
+ *
+ * An `error` event carrying no transport of its own reaches the logger
+ * alone, and `logger` is the part a record then names.
+ */
+function loggerOf(log: LogService): Logger {
+  return (log as unknown as { logger: Logger }).logger;
+}
+
+/**
+ * An application whose console cannot be written: its standard output is a
+ * pipe whose reader went away, which is the real failure behind the 20789
+ * records of contributing/logging.md rather than an emitted one.
+ *
+ * It keeps writing until the log file holds the record of the failure,
+ * because the first record can reach the pipe before the reader goes.
+ */
+function consoleHostScript(props: {
+  dataDir: string;
+  hasProcessErrorHandlers: boolean;
+  waitBound: number;
+}): string {
+  return `
+import Fs from 'node:fs';
+import Path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { LogService } = await import(
+  pathToFileURL(${JSON.stringify(Path.join(sourceDir, 'LogService.ts'))}).href
+);
+const { createPathTo } = await import(
+  pathToFileURL(${JSON.stringify(Path.join(sourceDir, '..', 'util', 'node.ts'))}).href
+);
+
+const dir = ${JSON.stringify(props.dataDir)};
+const pathTo = createPathTo(dir);
+const log = new LogService(
+  {
+    log: {
+      level: 'debug',
+      hasProcessErrorHandlers: ${String(props.hasProcessErrorHandlers)},
+    },
+    cache: true,
+    cloud: { url: 'https://api.elek.io', gitUrl: 'https://*.git.elek.io' },
+    dataDir: dir,
+    isReadOnly: false,
+  },
+  pathTo
+);
+
+const holdsTheFailure = () =>
+  Fs.readdirSync(pathTo.logs)
+    .filter((name) => name.endsWith('.log'))
+    .some((name) =>
+      Fs.readFileSync(Path.join(pathTo.logs, name), 'utf8').includes(
+        'Error on the console'
+      )
+    );
+
+const until = Date.now() + ${String(props.waitBound)};
+for (let round = 0; holdsTheFailure() === false && Date.now() < until; round += 1) {
+  log.info({ source: 'core', message: 'a record number ' + round });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+await log.close();
+`;
+}
+
+/** Runs one application whose standard output nobody reads any more. */
+async function runConsoleHost(hasProcessErrorHandlers: boolean): Promise<{
+  exitCode: number | null;
+  records: string;
+  stderr: string;
+}> {
+  const hostDir = Path.join(
+    options.dataDir,
+    'hosts',
+    `console-${String(hasProcessErrorHandlers)}`
+  );
+  const dataDir = Path.join(hostDir, 'data');
+  const hookPath = Path.join(hostDir, 'resolve-typescript.mjs');
+  const scriptPath = Path.join(hostDir, 'host.mjs');
+  await Fs.outputFile(hookPath, typeScriptHook);
+  await Fs.outputFile(
+    scriptPath,
+    consoleHostScript({
+      dataDir,
+      hasProcessErrorHandlers,
+      waitBound: logDrainTimeoutMs,
+    })
+  );
+
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        `data:text/javascript,import { register } from "node:module"; register(${JSON.stringify(
+          pathToFileURL(hookPath).href
+        )});`,
+        scriptPath,
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    // The reader of the host's standard output goes away, so every write
+    // the console transport makes raises on the stream Node hands it
+    child.stdout.destroy();
+    const killer = setTimeout(() => child.kill('SIGKILL'), hostRunMs);
+    child.on('exit', (code) => {
+      clearTimeout(killer);
+      const logs = Path.join(dataDir, 'logs');
+      const names = Fs.existsSync(logs)
+        ? Fs.readdirSync(logs).filter((name) => name.endsWith('.log'))
+        : [];
+      resolve({
+        exitCode: code,
+        records: names
+          .map((name) => Fs.readFileSync(Path.join(logs, name), 'utf8'))
+          .join(''),
+        stderr,
+      });
+    });
+  });
+}
+
+/**
+ * The console failing is the mirror of the log file failing: the durable
+ * sink is the one that can still record it. A write to a pipe whose reader
+ * went away raises on the stream Node hands the console transport, which
+ * reaches neither that transport nor the logger.
+ */
+describe('a tail while the log file fails', function () {
+  it('answers what it could read rather than the fs error of the read', async function () {
+    // The survival path is what makes this reachable: a host that used to
+    // end before any call now asks for a tail, and the `fs` error of
+    // reading the directory carries its absolute path, which sits under
+    // the home directory by default
+    const dataDir = Path.join(options.dataDir, 'tail-of-a-file');
+    const ownPathTo = createPathTo(dataDir);
+    await Fs.outputFile(
+      ownPathTo.logs,
+      'a file where the logs directory belongs'
+    );
+    const log = new LogService({ ...options, dataDir }, ownPathTo);
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    const tail = await log.tail();
+
+    expect(tail.encoding).toBe('gzip+base64');
+    expect(tail.isTruncated).toBe(false);
+    expect(
+      gunzipSync(Buffer.from(tail.data, 'base64')).toString('utf8'),
+      'No log file could be read, so the tail carries no record of one.'
+    ).toBe('');
+    expect(
+      JSON.stringify(tail),
+      'A tail carries no path of its own, let alone the one the read failed on.'
+    ).not.toContain(dataDir);
+  });
+});
+
+describe('a console that cannot be written', function () {
+  for (const hasProcessErrorHandlers of [true, false]) {
+    it(`leaves the application running and the log file holds what failed, with the process error handlers ${hasProcessErrorHandlers ? 'on' : 'off'}`, async function () {
+      const run = await runConsoleHost(hasProcessErrorHandlers);
+
+      expect(
+        run.exitCode,
+        `The host did not survive its own console:\n${run.stderr}`
+      ).toBe(0);
+      expect(
+        run.records,
+        'The log file is the sink that did not fail, so it is where the failure is recorded.'
+      ).toMatch(
+        /"level":"error","severityNumber":17,"message":"Error on the console: [A-Z_]+"/
+      );
+    });
+  }
 });
 
 describe('LogService payload', function () {
@@ -824,8 +1169,8 @@ describe('LogService exception handling', function () {
   it('keeps the durable sink handling them, so nothing is lost', function () {
     const { rotatingFile } = LogService.createTransports(options, pathTo);
 
-    expect(rotatingFile.handleExceptions).toBe(true);
-    expect(rotatingFile.handleRejections).toBe(true);
+    expect(rotatingFile?.handleExceptions).toBe(true);
+    expect(rotatingFile?.handleRejections).toBe(true);
   });
 });
 
@@ -869,6 +1214,22 @@ describe('LogService process error handlers', function () {
     expect(process.listenerCount('uncaughtException')).toBe(baseUncaught);
     expect(process.listenerCount('unhandledRejection')).toBe(baseUnhandled);
     await log.close();
+  });
+
+  it('leaves no process handler behind when a transport raises after the close', async function () {
+    // winston adds a transport that raised back on the logger, and `add`
+    // registers the process-level handlers again for a transport that
+    // declares them. A host that disposed would carry Core's handlers
+    // after all, which `dispose()` says it does not
+    const baseUncaught = process.listenerCount('uncaughtException');
+    const baseUnhandled = process.listenerCount('unhandledRejection');
+    const { log, rotatingFile } = logServiceWithItsFile();
+
+    await log.close();
+    raise(rotatingFile, archiveFailed());
+
+    expect(process.listenerCount('uncaughtException')).toBe(baseUncaught);
+    expect(process.listenerCount('unhandledRejection')).toBe(baseUnhandled);
   });
 
   it('closes cleanly when it registered none', async function () {
