@@ -334,17 +334,16 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
-   * Changes the git address a Contract the Project keeps comes from, for a
-   * theme that moved, and commits. Every Destination on it follows, with its
-   * Mapping and its versions as they are, and the address it came from stays
-   * in the Project's history.
+   * Changes the git address a Contract the Project keeps comes from, and
+   * commits. Every Destination on it follows, with its Mapping and versions
+   * as they are, and the address it came from stays in the Project's history.
    *
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
-   * and while a kept Contract is unreadable, `Conflict` naming every other
-   * kept Contract at the new address, `BadRequest` naming every version the new
-   * address lacks, carries another Contract at or holds no Contract of, and
-   * what `readFromTheme` throws about the address. The address it has is
-   * answered as it is.
+   * and while a kept Contract is unreadable, `Conflict` naming every kept
+   * Contract at the new address, `BadRequest` naming every version it lacks,
+   * carries another Contract at or holds no Contract of, and what
+   * `readFromTheme` throws about the address. The address it has is answered
+   * as it is.
    */
   public async update(props: UpdateContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('update');
