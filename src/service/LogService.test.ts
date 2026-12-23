@@ -1216,6 +1216,25 @@ describe('LogService process error handlers', function () {
     await log.close();
   });
 
+  it('hands the process handlers back as soon as the log file fails', function () {
+    // A log file that failed is no sink for an uncaught exception, and
+    // winston writes one to no other transport. Keeping its handler would
+    // leave an application that threw running, with the error written
+    // nowhere, where Node's own default ends it and prints the stack
+    const baseUncaught = process.listenerCount('uncaughtException');
+    const baseUnhandled = process.listenerCount('unhandledRejection');
+    const { log, rotatingFile } = logServiceWithItsFile();
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    expect(process.listenerCount('uncaughtException')).toBe(baseUncaught + 1);
+    raise(rotatingFile, archiveFailed());
+
+    expect(process.listenerCount('uncaughtException')).toBe(baseUncaught);
+    expect(process.listenerCount('unhandledRejection')).toBe(baseUnhandled);
+  });
+
   it('leaves no process handler behind when a transport raises after the close', async function () {
     // winston adds a transport that raised back on the logger, and `add`
     // registers the process-level handlers again for a transport that

@@ -58,7 +58,7 @@ The resolved options are exposed on `core.options`, and the running Core version
   - Set it to `false` where the host owns its own error handling, such as inside a build. The Astro entry does that for you.
   - `dispose()` removes the handlers again either way.
   - An uncaught error of your own application still ends it with the handlers on, which is what they are for. A failure of Core's own log file never reaches them, see [when the log file fails](#when-the-log-file-fails).
-  - Only the log file handles them, never the console, which a failed console write would put in a cycle. So a log file Core could not open leaves your own handling in place even with this `true`.
+  - Only the log file handles them, never the console, which a failed console write would put in a cycle. A log file that failed is no sink for an uncaught error either, so Core hands the handlers back the moment one fails and your own handling, or Node's default, takes over.
 - **`log.hostVersion`** is the version of your own application, written to `service.version` on every record you log with a `source` other than `core`.
   - Core stamps its own version on its own records and has no way to read yours, so without this the records you write carry no version at all, and a log file someone hands you on its own cannot be matched to the build that produced it.
   - It must be a semantic version. A value that is not one throws a `CoreError` rather than writing something the log file's own read contract would reject. See [log files](#log-files) for what a record carries.
@@ -160,6 +160,7 @@ A failure of the log file never ends your application, with the process error ha
 - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for it. A payload that is not valid still throws.
 - `core.logger.tail()` answers the records it could read. A log directory it cannot read is no log file it can tail, so the answer holds the records of the files it reached, and none where it reached none.
 - Core does not repair the log file. It never reopens it, moves it or writes it elsewhere, and a log file it could not open leaves it logging through the console alone.
+- Core hands back the process-level error handlers of the `log.hasProcessErrorHandlers` option as soon as the log file fails, because an uncaught error has no sink left to be written to. Your application ends on one as Node ends it, with its stack on the standard error.
 
 Where records go after the failure depends on what raised it. An error of a transport takes that transport out of the logger, so later records reach the console alone, and the close that the error causes ends the stream the records before it were still in. An error of the log file's own stream leaves the transport in place, so once the cause has cleared the next rotation writes the file again.
 

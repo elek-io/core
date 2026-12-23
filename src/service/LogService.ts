@@ -108,14 +108,14 @@ export class LogService {
     // call the error was raised from, and the host process exited 1 with
     // nothing written anywhere
     this.logger.on('error', (error: unknown, transport?: LogTransport) => {
-      this.noteError(this.partOf(transport), error);
-      if (this.closePromise) {
+      const part = this.partOf(transport);
+      this.noteError(part, error);
+      if (this.closePromise || part === 'file') {
         // winston adds a transport that raised back on the logger, and
         // `add` registers the process-level handlers again for one that
         // declares them, which would leave a host that disposed carrying
         // Core's handlers after all
-        this.logger.exceptions.unhandle();
-        this.logger.rejections.unhandle();
+        this.releaseProcessHandlers();
       }
     });
 
@@ -127,6 +127,7 @@ export class LogService {
     // unpipe ended raises for every record after
     rotatingFile?.logStream.on('error', (error: unknown) => {
       this.noteError('file', error);
+      this.releaseProcessHandlers();
     });
 
     // What only the console raises. winston's console transport writes to
@@ -137,6 +138,11 @@ export class LogService {
 
     if (fileError !== undefined) {
       this.noteError('file', fileError);
+    }
+    if (rotatingFile === undefined) {
+      // No transport declares them, so winston registered none. The call
+      // is what keeps the state the same as a log file that failed later
+      this.releaseProcessHandlers();
     }
   }
 
@@ -318,6 +324,23 @@ export class LogService {
   }
 
   /**
+   * Hands the host back the process-level handlers winston registered for
+   * the log file.
+   *
+   * A log file that failed is no sink for an uncaught exception, and
+   * winston writes one to no other transport: it prints a warning of its
+   * own, leaves a broken application running and writes the error nowhere.
+   * The host's own handling, or Node's default, is the better answer, and
+   * it is the host's to give.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private releaseProcessHandlers(): void {
+    this.logger.exceptions.unhandle();
+    this.logger.rejections.unhandle();
+  }
+
+  /**
    * Flushes and closes the logger, removing the process-level exception and
    * rejection handlers it registered. `isFinished` says whether winston
    * confirmed the flush within the bound, and a close given up on reports
@@ -344,8 +367,7 @@ export class LogService {
     const finished = new Promise<void>((resolve) => {
       // Remove the process handlers first, synchronously, so an ended
       // logger is never left with a live exception or rejection handler
-      this.logger.exceptions.unhandle();
-      this.logger.rejections.unhandle();
+      this.releaseProcessHandlers();
       process.stdout.removeListener('error', this.onConsoleStreamError);
       // Graceful flush, ends each transport before emitting 'finish'
       this.logger.once('finish', () => {

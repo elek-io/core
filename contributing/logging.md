@@ -302,7 +302,7 @@ Four rules hold:
 - **A transport answers its write callback, whatever it raised.** winston answers none for a transport that throws out of `log`, which leaves that transport writing, every later record in its queue and the close giving up on it after its bound. The wrapper answers it with the error instead, which sends it the way every other error of a transport goes.
 - **Core does not repair the log file.** It neither reopens it, moves it nor writes it elsewhere, and a log file it cannot open leaves it logging through the console alone. The application decides what to tell a person: Core finds and names the failure, an application words it.
   - An error of a transport takes that transport out of the logger, so later records reach the console alone. An error of the write stream leaves it in, so the next rotation writes the file again once the cause has cleared.
-  - A log file Core cannot even open has no transport, so nothing handles an uncaught exception either, and a host keeps its own handling even with `log.hasProcessErrorHandlers` true.
+  - **Core hands the process handlers back the moment the log file fails.** winston writes an uncaught exception to no transport that declares none, so keeping its handler leaves a broken application running with the error written nowhere. Node's own default ends it and prints the stack, which is what a host without Core gets.
 
 ## Handing a log file over
 
