@@ -130,6 +130,70 @@ describe('websiteMoveAction', function () {
     expect(await addressOf(other.contract.id)).toEqual(moved.url);
   });
 
+  it('says that nothing was written for the address the Contract has', async function () {
+    const theme = await themeWith([at('1.0.0', '@acme/same-site')]);
+    const website = await websiteOn('same.example', theme);
+    const logged = vi.spyOn(cli.logger, 'info');
+    const printed = vi
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+
+    let said = '';
+    let terminal = '';
+    try {
+      await websiteMoveAction({
+        project: projectId,
+        name: 'same.example',
+        theme: theme.url,
+      });
+    } finally {
+      said = JSON.stringify(logged.mock.calls);
+      terminal = JSON.stringify(printed.mock.calls);
+      logged.mockRestore();
+      printed.mockRestore();
+    }
+
+    expect(said).toContain('already reads Contract');
+    expect(said).toContain('nothing was written');
+    // There is no new address and nothing to take to the remote
+    expect(said).not.toContain('at its new address');
+    expect(said).not.toContain('Synchronize the Project');
+    expect(terminal).toEqual('[]');
+    expect(await addressOf(website.contract.id)).toEqual(theme.url);
+    expect(
+      (await cli.git.status(cli.util.pathTo.project(projectId))).files
+    ).toEqual([]);
+  });
+
+  it('names every website that reads the theme at its new address', async function () {
+    const theme = await themeWith([at('1.0.0', '@acme/named-site')]);
+    await websiteOn('named-one.example', theme);
+    await websiteOn('named-other.example', theme);
+    const moved = await themeWith([at('1.0.0', '@acme/named-site')]);
+    const printed = vi
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+
+    let terminal = '';
+    try {
+      await websiteMoveAction({
+        project: projectId,
+        name: 'named-one.example',
+        theme: moved.url,
+      });
+    } finally {
+      terminal = JSON.stringify(printed.mock.calls);
+      printed.mockRestore();
+    }
+
+    // The one named included, so the list reads as every website on the theme
+    expect(terminal).toContain(
+      'These websites of the Project read the theme at its new address'
+    );
+    expect(terminal).toContain('\\"named-one.example\\"');
+    expect(terminal).toContain('\\"named-other.example\\"');
+  });
+
   it('takes the website by its id as well', async function () {
     const theme = await themeWith([at('1.0.0', '@acme/by-id-site')]);
     const website = await websiteOn('by-id.example', theme);

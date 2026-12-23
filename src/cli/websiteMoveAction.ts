@@ -8,8 +8,9 @@ import { getCore, websiteNamed, websitesOf } from './util.js';
  * The address is checked against every version the Project keeps a copy of,
  * and the new one is written and committed in the Project of Core's data
  * directory, on its `draft` branch. A Project off that branch is refused. A
- * synchronize takes it to the Project's remote. Throws on failure, the binary
- * entry presents the error.
+ * synchronize takes it to the Project's remote. A move to the address the
+ * Contract already has writes nothing and says so. Throws on failure, the
+ * binary entry presents the error.
  */
 export const websiteMoveAction = async ({
   project,
@@ -19,18 +20,49 @@ export const websiteMoveAction = async ({
   const core = getCore();
   const websites = await websitesOf(core, project);
   const website = websiteNamed(websites, project, name);
+  // The address before the move, which is what says whether anything was
+  // written: a move to the address the Contract has is answered as it is
+  const before = await core.contracts.read({
+    projectId: project,
+    id: website.contract.id,
+  });
   const moved = await core.contracts.update({
     projectId: project,
     id: website.contract.id,
     origin: { kind: 'git', url: theme },
   });
+
+  // Nothing was written, so nothing moved and nothing waits for a
+  // synchronize. Ids rather than the website's name, which somebody typed, as
+  // every record of a website is. See contributing/logging.md.
+  if (
+    before.origin.kind === moved.origin.kind &&
+    before.origin.url === moved.origin.url
+  ) {
+    core.logger.info({
+      source: 'core',
+      message: `Website ${website.id} of Project ${project} already reads Contract ${moved.id} at that address, so nothing was written`,
+    });
+    return;
+  }
+
   const alsoMoved = websites.filter((candidate) => {
     return candidate.contract.id === moved.id && candidate.id !== website.id;
   });
 
-  // Ids rather than the website's name, which somebody typed. This goes
-  // through Core's logger, so it lands in a log file that can be attached to
-  // a bug report. See contributing/logging.md.
+  // The names go to the person at the terminal, because a move reaches
+  // websites they did not name, and the one they named reads as one of them.
+  // Core's logger gets the ids, which is what resolves the line against the
+  // Project without putting a name somebody typed in a log file. See
+  // contributing/logging.md.
+  console.log(
+    `These websites of the Project read the theme at its new address: ${[
+      website,
+      ...alsoMoved,
+    ]
+      .map((candidate) => `"${candidate.name}"`)
+      .join(', ')}.`
+  );
   core.logger.info({
     source: 'core',
     message: `Website ${website.id} of Project ${project} reads Contract ${moved.id} at its new address${
