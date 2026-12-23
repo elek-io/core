@@ -8,6 +8,6 @@
 elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://github.com/acme/dealer-site.git
 ```
 
-- Core reads the new address with your own git access and checks there every version the Project keeps a copy of. A version it does not tag, carries another Contract at, or tags without a Contract Core can read, is refused with `BadRequest` naming every such version, and an address another Contract of the Project comes from with `Conflict` naming that Contract.
+- Core reads the new address with your own git access and checks there every version the Project keeps a copy of. A version it does not tag, carries another Contract at, or tags without a Contract Core can read, is refused with `BadRequest` naming every such version, and an address another Contract of the Project comes from with `Conflict` naming every Contract that comes from it.
 - The address the theme came from stays in the Project's history, in the commits written before the move. The command names every other website of the Project that moved with it.
 - See [`destinations.md`](https://github.com/elek-io/core/blob/main/docs/destinations.md#moving-a-theme-to-another-address).

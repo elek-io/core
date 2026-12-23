@@ -1553,7 +1553,9 @@ export class DestinationService
    */
   private async keepContract(props: ContractToKeep): Promise<KeptContract> {
     const { projectId, origin, contract, commit } = props;
-    const kept = keptAtOrigin({
+    // The record of the origin, which is the first of them while a pull has
+    // landed a second one. Moving a Contract names every one instead
+    const [kept] = keptAtOrigin({
       projectId,
       kept: await this.contractService.list({ projectId, limit: 0 }),
       origin,

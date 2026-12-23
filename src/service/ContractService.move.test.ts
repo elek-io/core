@@ -4,7 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONTRACT_FILE_NAME } from '../schema/index.js';
 import type { Contract, Destination } from '../schema/index.js';
 import core, { uuid } from '../test/setup.js';
-import { contractFileOf, createFakeTheme } from '../test/theme.js';
+import {
+  contractFileOf,
+  createFakeTheme,
+  writeKeptContract,
+} from '../test/theme.js';
 import {
   createCollection,
   createProject,
@@ -488,6 +492,44 @@ describe('a theme that moved to another address', function () {
 
     expect(await addressOf(website)).toEqual(theme.url);
     expect(await addressOf(beside)).toEqual(second.url);
+  });
+
+  it('names every Contract of the Project at the new address', async function () {
+    const theme = await themeWith([at('1.0.0')]);
+    const website = await websiteOn(theme);
+    const other = at('1.0.0');
+    other.name = '@acme/two-records-site';
+    const second = await themeWith([other]);
+    // Two records at one address, which a pull of two branches lands and
+    // Core itself never writes
+    const first = await writeKeptContract({
+      projectId,
+      url: second.url,
+      contracts: [other],
+    });
+    const twin = await writeKeptContract({
+      projectId,
+      url: second.url,
+      contracts: [other],
+    });
+
+    const refused = await core.contracts
+      .update({
+        projectId,
+        id: website.contract.id,
+        origin: { kind: 'git', url: second.url },
+      })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+
+    expect(refused).toMatchObject({ type: 'Conflict' });
+    // Both of them, in whichever order the Project lists them
+    expect(String(refused)).toContain('already keeps Contracts "');
+    expect(String(refused)).toContain(first);
+    expect(String(refused)).toContain(twin);
+    expect(await addressOf(website)).toEqual(theme.url);
   });
 
   it('refuses a Contract the Project does not keep', async function () {

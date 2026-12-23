@@ -340,8 +340,8 @@ export class ContractService extends AbstractEntityService {
    * in the Project's history.
    *
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
-   * and while a kept Contract is unreadable, `Conflict` for an address
-   * another kept Contract has, `BadRequest` naming every version the new
+   * and while a kept Contract is unreadable, `Conflict` naming every other
+   * kept Contract at the new address, `BadRequest` naming every version the new
    * address lacks, carries another Contract at or holds no readable Contract
    * at, and what `readFromTheme` throws about the address. The address it
    * has is answered as it is.
@@ -375,7 +375,7 @@ export class ContractService extends AbstractEntityService {
           return kept;
         }
 
-        const other = keptAtOrigin({
+        const others = keptAtOrigin({
           projectId: validatedProps.projectId,
           kept: await this.list({
             projectId: validatedProps.projectId,
@@ -383,9 +383,12 @@ export class ContractService extends AbstractEntityService {
           }),
           origin,
         });
-        if (other !== undefined) {
+        if (others.length > 0) {
+          const named = quoted(others.map(({ id }) => id));
           throw CoreError.conflict(
-            `Project "${validatedProps.projectId}" already keeps Contract "${other.id}" at that address, and it keeps one Contract per address. Move that Contract instead, or give this one an address of its own.`
+            others.length === 1
+              ? `Project "${validatedProps.projectId}" already keeps Contract ${named} at that address, and it keeps one Contract per address. Move that Contract instead, or give this one an address of its own.`
+              : `Project "${validatedProps.projectId}" already keeps Contracts ${named} at that address, and it keeps one Contract per address. Move those Contracts instead, or give this one an address of its own.`
           );
         }
         await this.assertThemeCarries(
@@ -770,9 +773,9 @@ function assertImportable(contract: Contract): void {
   }
 }
 
-/** Every version of a list, quoted, as a refusal names them */
-function quoted(versions: readonly string[]): string {
-  return versions.map((version) => `"${version}"`).join(', ');
+/** Every item of a list, quoted, as a refusal names them */
+function quoted(items: readonly string[]): string {
+  return items.map((item) => `"${item}"`).join(', ');
 }
 
 /**

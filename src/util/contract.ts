@@ -273,23 +273,27 @@ export function parseContract(text: string, source: string): Contract {
 }
 
 /**
- * The Contract the Project keeps at a git address, and undefined while it
- * keeps none there. A Project keeps one record per address, so this is the
- * one place that decides which record an address names.
+ * Every Contract the Project keeps at a git address, in the order the list
+ * given holds them, and an empty list while it keeps none there. This is the
+ * one place that decides which records an address names.
+ *
+ * A Project keeps one record per address, so a second one at the same
+ * address is a Project a pull landed two of them in, which only a caller
+ * naming every one of them can be repaired through.
  *
  * Throws `PreconditionFailed` while a Contract the Project keeps cannot be
- * read, because that one may be the record of this address.
+ * read, because that one may be a record of this address.
  */
 export function keptAtOrigin(props: {
   projectId: Uuid;
   kept: PaginatedList<KeptContract>;
   origin: ContractOrigin;
-}): KeptContract | undefined {
+}): KeptContract[] {
   refuseUnreadable(
     props.kept.unreadable,
     `Contracts of Project "${props.projectId}"`
   );
-  return props.kept.list.find((candidate) => {
+  return props.kept.list.filter((candidate) => {
     return (
       candidate.origin.kind === props.origin.kind &&
       candidate.origin.url === props.origin.url
