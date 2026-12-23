@@ -316,7 +316,13 @@ It masks a shape, never a meaning. A token on its own, a name a User typed and t
 
 ### The saved file says in words what the blob answers in fields
 
-`tail()` answers `from`, `to` and `isTruncated` beside the records. A file has no fields, and whoever opens it reads the window from nowhere else, so `saveTail()` writes three comment lines above the records and states the drop either way, which is [redact, do not remove](#the-sink-scrubs-what-the-call-site-could-not-decide) applied to the window.
+`tail()` answers `from`, `to` and `isTruncated` beside the records. A file has no fields, and whoever opens it reads the window from nowhere else, so `saveTail()` writes a comment header above the records, which is [redact, do not remove](#the-sink-scrubs-what-the-call-site-could-not-decide) applied to the window.
+
+It states each gap either way, because an absent line would read as nothing lost:
+
+- The oldest records the ceiling dropped.
+- The lines no record came out of.
+- The log files whose read stopped before their end.
 
 Two shapes were measured against `jq` and against a reader gating on `logRecordSchema`, which is what Core's own does:
 

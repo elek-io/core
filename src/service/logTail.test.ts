@@ -678,7 +678,7 @@ describe('the tail a person saves as a file', function () {
     const seeded = (entry: LogRecord) => entry.message === 'Created entry a3f';
     // Every line of the file is that header or a record, and the records
     // are the gzipped tail's own
-    expect(headerOf(file)).toHaveLength(3);
+    expect(headerOf(file)).toHaveLength(5);
     expect(headerOf(file).length + recordsOfFile(file).length).toBe(
       file.trimEnd().split('\n').length
     );
@@ -762,7 +762,7 @@ describe('the tail a person saves as a file', function () {
 
     const file = await Fs.readFile(filePath, 'utf8');
     expect(recordsOfFile(file)).toEqual([]);
-    expect(headerOf(file)).toHaveLength(3);
+    expect(headerOf(file)).toHaveLength(5);
     // The header and nothing else, so no blank line stands in for a record
     expect(file).toBe(`${headerOf(file).join('\n')}\n`);
   });
@@ -790,6 +790,73 @@ describe('the tail a person saves as a file', function () {
     );
     expect(messagesOfFile(file)).toContain(`4999 ${filler}`);
     expect(messagesOfFile(file)).not.toContain(`0 ${filler}`);
+  });
+});
+
+describe('what a saved tail says it could not read', function () {
+  it('counts the lines of the window no record came out of', async function () {
+    const { core } = createTmpCore();
+    await seedLogFile(core.util.pathTo.logs, logFileName(1), [
+      record({ message: 'before the damage' }),
+      '{"timestamp":"2026-08-21T14:0',
+      '',
+      'not json at all',
+      // Valid JSON, but nothing a log file ever wrote
+      { hello: 'world' },
+      record({ message: 'after the damage' }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    // The blank line is no record either and carries nothing, so the three
+    // that were meant to be records are what the file counts
+    expect(headerOf(file)).toContain(
+      "# Core could not read 3 of that window's lines."
+    );
+    expect(messagesOfFile(file)).toContain('before the damage');
+    expect(messagesOfFile(file)).toContain('after the damage');
+  });
+
+  it('counts a log file whose read stopped before its end', async function () {
+    const { core } = createTmpCore();
+    const logs = core.util.pathTo.logs;
+    await Fs.mkdirp(logs);
+    await Fs.writeFile(
+      Path.join(logs, logFileName(2, '.log.gz')),
+      Buffer.from('this was never gzipped'),
+      'utf8'
+    );
+    await seedLogFile(logs, logFileName(1), [
+      record({ message: 'the file that still reads' }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    expect(headerOf(file)).toContain(
+      "# Core could not read 1 of that window's log files to the end."
+    );
+    expect(messagesOfFile(file)).toContain('the file that still reads');
+  });
+
+  it('says it read every line and every file where it did', async function () {
+    const { core } = createTmpCore();
+    await seedLogFile(core.util.pathTo.logs, logFileName(1), [
+      record({ message: 'a record and nothing else' }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    // Both sides are stated, so no missing line reads as nothing lost
+    const header = headerOf(await Fs.readFile(filePath, 'utf8'));
+    expect(header).toContain("# Core could not read 0 of that window's lines.");
+    expect(header).toContain(
+      "# Core could not read 0 of that window's log files to the end."
+    );
   });
 });
 
@@ -822,6 +889,28 @@ describe('what a saved tail refuses', function () {
       expect(error.type).toBe('Internal');
       expect(error.message).toContain('permission denied');
       expect(error.message).toContain(filePath);
+    }
+  );
+
+  // chmod does not take a read permission away on Windows, so the folder
+  // this needs cannot be set up there
+  it.skipIf(process.platform === 'win32')(
+    'refuses a log folder of its own it cannot read, naming the reason',
+    async function () {
+      const { core } = createTmpCore();
+      const logs = core.util.pathTo.logs;
+      await Fs.mkdirp(logs);
+      await Fs.chmod(logs, 0o000);
+      const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+      const error = await refusalOf(core.logger.saveTail({ filePath }));
+      await Fs.chmod(logs, 0o700);
+
+      // Reading Core's own logs is part of the call, so its failure is a
+      // CoreError like every other failure of a service call
+      expect(error.type).toBe('Internal');
+      expect(error.message).toContain('permission denied');
+      expect(error.message).toContain(logs);
     }
   );
 

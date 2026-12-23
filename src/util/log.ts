@@ -36,6 +36,26 @@ export const TAIL_WINDOW_MS = DAY_MS;
 export const TAIL_MARKER = 'Collecting a log tail';
 
 /**
+ * The comment lines a saved tail opens with, `{from}`, `{to}` and
+ * `{count}` where the file fills a value in.
+ *
+ * Named here rather than in the service, so the documentation test reads
+ * them without loading winston.
+ *
+ * @see ../../contributing/logging.md
+ */
+export const TAIL_FILE_HEADER = {
+  title: '# elek.io Core log tail',
+  window: '# Covers {from} to {to}.',
+  dropped:
+    '# Core dropped the oldest records of that window to stay under the size limit.',
+  droppedNone: '# Core dropped no record of that window.',
+  unreadableLines: "# Core could not read {count} of that window's lines.",
+  unreadableFiles:
+    "# Core could not read {count} of that window's log files to the end.",
+} as const;
+
+/**
  * Ceiling on the records of a tail, before they are gzipped.
  *
  * A safety valve rather than a working limit. Collapsing the repeated

@@ -24,6 +24,7 @@ import {
   REDACTED_EMAIL,
   SECRET_KEY_PARTS,
   SEVERITY_NUMBERS,
+  TAIL_FILE_HEADER,
   TAIL_MARKER,
   TAIL_WINDOW_MS,
   TailBuffer,
@@ -187,12 +188,12 @@ export class LogService {
   /**
    * Writes the same window as a plain text file at `filePath`, for an
    * application whose User saves their diagnostics and reads what they
-   * send. Three comment lines say what the file is, which window it
-   * covers and whether the oldest records went, then the records follow.
+   * send. A comment header says what is in the file and what is not.
    *
-   * Nothing is written inside a Project, so it works in read-only mode and
-   * on a provisioned copy. Throws `BadRequest` for props it refuses and
-   * `Internal` naming the reason and the path for a file it cannot write.
+   * Core opens no Project, so the call works in read-only mode and on a
+   * provisioned copy, and a `filePath` inside a Project is written like
+   * any other. Throws `BadRequest` for props it refuses and `Internal`
+   * for every other failure, naming the reason and the path.
    *
    * @see ../../contributing/logging.md
    */
@@ -202,17 +203,18 @@ export class LogService {
       throw CoreError.badRequest(parsed.error.message, parsed.error);
     }
 
-    const collected = await this.collectTail();
-
     try {
+      const collected = await this.collectTail();
       await Fs.writeFile(
         parsed.data.filePath,
         LogService.toTailFile(collected),
         'utf8'
       );
     } catch (error) {
-      // The reason and the path are what the filesystem's own error says,
-      // and `assets.save()` hands the same one over as `Internal`
+      // Reading Core's own log files is part of the call, so a failure
+      // there is the call's failure too. The reason and the path are what
+      // the filesystem's own error says, and `assets.save()` hands the
+      // same one over as `Internal`
       throw CoreError.fromUnknown(error);
     }
   }
@@ -245,17 +247,24 @@ export class LogService {
       homedir: Os.homedir(),
       platform: process.platform,
     });
+    let unreadableLines = 0;
+    let unreadableFiles = 0;
 
     for (const name of await LogService.logFilesInWindow(
       this.pathTo.logs,
       from,
       to
     )) {
-      await LogService.readLogFile(
+      const read = await LogService.readLogFile(
         Path.join(this.pathTo.logs, name),
         (line) => {
           const record = LogService.toTailRecord(line);
           if (record === null) {
+            // A blank line carries nothing, so nothing of it went
+            // missing. Every other line a record did not come out of did
+            if (line.trim() !== '') {
+              unreadableLines += 1;
+            }
             return;
           }
           const time = Date.parse(record.timestamp);
@@ -265,6 +274,9 @@ export class LogService {
           buffer.add(scrub(record));
         }
       );
+      if (read === false) {
+        unreadableFiles += 1;
+      }
     }
 
     return {
@@ -272,26 +284,39 @@ export class LogService {
       from: from.toISOString(),
       to: to.toISOString(),
       isTruncated: buffer.isTruncated,
+      unreadableLines,
+      unreadableFiles,
     };
   }
 
   /**
    * The saved file: a comment header, then the records as they are.
    *
-   * The header answers what `tail()` answers beside the records, because a
-   * reader of the file has nothing else to read it from. It is comment
-   * lines rather than a record of its own, so the file says it in words
-   * and no line of it claims to be something a log file holds.
+   * The header says what the file holds and what of the window is not in
+   * it, because a reader of the file has nothing else to read it from.
+   * Every gap is stated either way, so no line that is absent reads as
+   * nothing lost. A comment rather than a record of its own, so no line
+   * of the file claims to be one a log file held.
+   *
+   * @see ../../contributing/logging.md
    */
   private static toTailFile(collected: CollectedTail): string {
-    const dropped = collected.isTruncated
-      ? 'Core dropped the oldest records of that window to stay under the size limit.'
-      : 'Core dropped no record of that window.';
-
     return `${[
-      '# elek.io Core log tail',
-      `# Covers ${collected.from} to ${collected.to}.`,
-      `# ${dropped}`,
+      TAIL_FILE_HEADER.title,
+      TAIL_FILE_HEADER.window
+        .replace('{from}', collected.from)
+        .replace('{to}', collected.to),
+      collected.isTruncated
+        ? TAIL_FILE_HEADER.dropped
+        : TAIL_FILE_HEADER.droppedNone,
+      TAIL_FILE_HEADER.unreadableLines.replace(
+        '{count}',
+        String(collected.unreadableLines)
+      ),
+      TAIL_FILE_HEADER.unreadableFiles.replace(
+        '{count}',
+        String(collected.unreadableFiles)
+      ),
       collected.records,
     ]
       .filter((part) => part !== '')
@@ -870,6 +895,7 @@ export class LogService {
 
   /**
    * Streams a log file line by line, gunzipping a rotated one on the way.
+   * Answers false where it gave up before the end of the file.
    *
    * Never read into memory whole: a real one measured 78 MB, and the
    * point of collapsing during the read is that it never has to be.
@@ -877,7 +903,7 @@ export class LogService {
   private static async readLogFile(
     path: string,
     onLine: (line: string) => void
-  ): Promise<void> {
+  ): Promise<boolean> {
     const file = Fs.createReadStream(path);
     const isGzipped = path.endsWith('.gz');
     const stream = isGzipped ? file.pipe(createGunzip()) : file;
@@ -893,9 +919,13 @@ export class LogService {
       for await (const line of lines) {
         onLine(line);
       }
+      return true;
     } catch {
       // A truncated or corrupt file gives up what it already read, which
-      // is better than a report with no logs in it at all
+      // is better than a report with no logs in it at all. What is left
+      // of it is lost, so the caller counts the file and the saved file
+      // says so
+      return false;
     } finally {
       lines.close();
       stream.destroy();
@@ -917,12 +947,16 @@ type RedactionCounts = { masked: number; redacted: number };
  * One collected window, before it is gzipped or written as a file.
  *
  * `records` is the collapsed, scrubbed window as one JSON object per line,
- * which is what `LogTail.data` carries gzipped. The other three are
- * `LogTail`'s own, so both callers answer the same window.
+ * which is what `LogTail.data` carries gzipped. `from`, `to` and
+ * `isTruncated` are `LogTail`'s own, so both callers answer the same
+ * window. The two counts are what the collector could not read of it,
+ * which only the saved file states today.
  */
 type CollectedTail = {
   records: string;
   from: string;
   to: string;
   isTruncated: boolean;
+  unreadableLines: number;
+  unreadableFiles: number;
 };

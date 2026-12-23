@@ -190,16 +190,18 @@ Nothing goes silently. What was replaced says what it was (`~`, `[redacted]`, `[
 await core.logger.saveTail({ filePath: '/home/you/Desktop/elek-io-log.txt' });
 ```
 
-The file opens with three comment lines and carries the records below them, one JSON object per line:
+The file opens with a comment header and carries the records below it, one JSON object per line:
 
 ```text
 # elek.io Core log tail
 # Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.
 # Core dropped no record of that window.
+# Core could not read 0 of that window's lines.
+# Core could not read 0 of that window's log files to the end.
 {"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
 ```
 
-The header says what the call answers beside the records, because whoever opens the file reads them from nowhere else. Where the ceiling bit, its third line says that the oldest records of the window went instead.
+The header says what is in the file and what of the window is not, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two count what Core read nothing out of: a line that is no record, and a log file whose read stopped before its end.
 
 The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
 
@@ -207,9 +209,10 @@ What the call does with the path, which is the contract of [`core.assets.save()`
 
 - A relative path resolves against the working directory of the process, and the parent folder has to exist.
 - A file already at the path is replaced.
-- Nothing is written inside a Project, so the call works in read-only mode and on a provisioned copy.
+- Core opens no Project to write it, so the call works in read-only mode and on a provisioned copy.
+- A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
 
-It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing or that Core cannot write to, naming the reason and the path.
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a log file of Core's own that it cannot read, naming the reason and the path.
 
 #### Masking a text of your own
 

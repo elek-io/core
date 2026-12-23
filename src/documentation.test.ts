@@ -16,6 +16,7 @@ import {
   violationsOf,
   type Violation,
 } from './test/documentation.js';
+import { TAIL_FILE_HEADER } from './util/log.js';
 
 /**
  * Guards the documentation rules that a machine can check.
@@ -241,6 +242,63 @@ describe('documentation', () => {
       );
 
       expect(messages).toStrictEqual([]);
+    });
+  });
+
+  describe('links/log-tail-header', () => {
+    const doc = 'docs/usage.md';
+    const page = readFile(doc);
+    const dropped = '# Core dropped no record of that window.';
+    const covers =
+      '# Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.';
+
+    /** What the rule reports for a page, which is the real one with one defect. */
+    const messagesOf = (content: string) =>
+      rules
+        .filter((rule) => rule.id === 'links/log-tail-header')
+        .flatMap((rule) => rule.check(doc, content))
+        .map((violation) => violation.message);
+
+    it('reports a header line the docs reworded', () => {
+      const messages = messagesOf(page.replace(dropped, '# Nothing was cut.'));
+
+      expect(messages).toStrictEqual([
+        `the block no longer shows the line Core writes ("${TAIL_FILE_HEADER.droppedNone}")`,
+        'Core writes no header line like this one ("# Nothing was cut.")',
+      ]);
+    });
+
+    it('reports a header line Core writes none like', () => {
+      const messages = messagesOf(
+        page.replace(dropped, `${dropped}\n# Core read it all.`)
+      );
+
+      expect(messages).toStrictEqual([
+        'Core writes no header line like this one ("# Core read it all.")',
+      ]);
+    });
+
+    it('reads whatever values the example fills in', () => {
+      const messages = messagesOf(
+        page
+          .replace(covers, '# Covers one moment to another.')
+          .replace(
+            "# Core could not read 0 of that window's lines.",
+            "# Core could not read 12 of that window's lines."
+          )
+      );
+
+      expect(messages).toStrictEqual([]);
+    });
+
+    it('reports the block being taken out', () => {
+      const messages = messagesOf(
+        page.replace(`${TAIL_FILE_HEADER.title}\n`, '')
+      );
+
+      expect(messages).toStrictEqual([
+        `no block shows the saved log tail Core writes, whose first line is "${TAIL_FILE_HEADER.title}"`,
+      ]);
     });
   });
 
