@@ -201,7 +201,7 @@ The file opens with a comment header and carries the records below it, one JSON 
 {"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
 ```
 
-The header says what is in the file and what of the window is not, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two count what Core read nothing out of: a line that is no record, and a log file whose read stopped before its end.
+The header says what is in the file and what of the window is not, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two say what Core could not read of the window: the lines no record came out of, and the log files whose read stopped before their end.
 
 The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
 
