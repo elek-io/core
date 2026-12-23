@@ -752,6 +752,21 @@ describe('the tail a person saves as a file', function () {
     );
   });
 
+  it('still says what it covers where the window holds no record', async function () {
+    // At `error` the marker is dropped with every other info record, so a
+    // window with nothing in it is what the file has to say something about
+    const { core } = createTmpCore({ log: { level: 'error' } });
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    expect(recordsOfFile(file)).toEqual([]);
+    expect(headerOf(file)).toHaveLength(3);
+    // The header and nothing else, so no blank line stands in for a record
+    expect(file).toBe(`${headerOf(file).join('\n')}\n`);
+  });
+
   it('says in the file that the oldest records went when the ceiling bit', async function () {
     const { core } = createTmpCore();
     const filler = 'x'.repeat(1000);
