@@ -190,15 +190,31 @@ function changedShapes(
     .toSorted();
 }
 
-/** What the check says about the files whose shape left the copy behind */
-function differenceOf(changed: string[]): string {
-  if (changed.length === 0) {
-    return `the copy in ${copyFile} holds every shape this Core reads, in another format, so this test and the copy no longer write one shape the same way`;
-  }
+/** What the check says about what left the copy behind, in one sentence */
+function differenceOf(changed: string[], unreadable: string[]): string {
+  const said: string[] = [];
   if (changed.length === 1) {
-    return `the shape of ${changed[0]} differs from the copy in ${copyFile}`;
+    said.push(
+      `the shape of ${changed[0]} differs from the copy in ${copyFile}`
+    );
+  } else if (changed.length > 1) {
+    said.push(
+      `the shapes of ${changed.length} files differ from the copy in ${copyFile}: ${changed.join(', ')}`
+    );
   }
-  return `the shapes of ${changed.length} files differ from the copy in ${copyFile}: ${changed.join(', ')}`;
+  if (unreadable.length > 0) {
+    const parts =
+      unreadable.length === 1 ? 'one part' : `${unreadable.length} parts`;
+    said.push(
+      `JSON Schema cannot show ${parts}, which the copy leaves out: ${unreadable.join('; ')}`
+    );
+  }
+  if (said.length === 0) {
+    said.push(
+      `the copy in ${copyFile} holds every shape this Core reads, in another format, so this test and the copy no longer write one shape the same way`
+    );
+  }
+  return said.join(', and ');
 }
 
 /** The path shape of one `createPathTo` member, without the data directory */
@@ -374,10 +390,10 @@ describe('the shape of a stored file', function () {
         );
       }
 
-      const named = [...changedShapes(copy.shapes, shapes), ...unreadable];
+      const changed = changedShapes(copy.shapes, shapes);
       expect(
         serialize(shapes),
-        `A patch of Core changes the shape of no file it stores, and ${differenceOf(named)}. Write a minor or a major changeset for ${corePackage} where the change is meant, which is what lets the next release carry it. See contributing/testing.md.`
+        `A patch of Core changes the shape of no file it stores, and ${differenceOf(changed, unreadable)}. Write a minor or a major changeset for ${corePackage} where the change is meant, which is what lets the next release carry it. See contributing/testing.md.`
       ).toBe(copy.text);
     }
   );
