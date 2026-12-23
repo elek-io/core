@@ -348,14 +348,15 @@ The CI gains are in the runner performance table above. The timeout of the day h
 
 A patch of Core changes the shape of no file it stores, so an editor on another patch of the same minor never drops what a teammate's Core saved.
 
-[`../src/schema/storedFileShapes.test.ts`](../src/schema/storedFileShapes.test.ts) holds every stored file with the schema that reads it. It compares each shape with `src/schema/storedFileShapes.json`, the committed copy of those shapes, which only a release writes.
+[`../src/schema/storedFileShapes.test.ts`](../src/schema/storedFileShapes.test.ts) holds every stored file with the schema that reads it and the path Core builds it at. It compares each shape with `src/schema/storedFileShapes.json`, the committed copy of those shapes, which only a release writes.
 
 | What the suite finds | What it does |
 | --- | --- |
 | A shape differs, and `.changeset/` holds no minor and no major for Core | Fails, naming each file whose shape changed |
 | A shape differs, and `.changeset/` holds a minor or a major for Core | Skips the comparison, because a minor may change any shape |
-| A schema named `*FileSchema` on neither of the test's two lists | Fails, so a new stored file joins the list with the path it has |
-| A part of a stored file that JSON Schema cannot show | Fails, rather than comparing the shape without that part |
+| A schema named `*FileSchema`, or a file path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the path it has |
+| A part of a stored file that JSON Schema cannot show | Fails whatever waits in `.changeset/`, because the shapes are read outside the comparison |
+| The copy is missing | Fails, naming the copy, because no run but the version step of a release writes one |
 
 It reads `.changeset/` from disk, through `@changesets/read` with no ref, because every job checks the repository out one commit deep and `changeset status` diffs against `main` first.
 
@@ -363,13 +364,16 @@ It reads `.changeset/` from disk, through `@changesets/read` with no ref, becaus
 
 `pnpm run version` versions the packages and then runs that one test with `--update`, and the `version-script` input of [`../.github/workflows/cd.yml`](../.github/workflows/cd.yml) is what runs it. So the release pull request carries the shapes of its own release, and the first patch after it is compared with what shipped.
 
-No feature branch writes the copy. Whoever changes the shape of a stored file writes a minor or a major changeset for `@elek-io/core` instead, which is what lets the next release carry the change and write the copy again.
+No feature branch writes the copy. The test writes it only where `pnpm run version` is the script that runs it, which pnpm names in `npm_lifecycle_event`, so `vitest --update` compares and a missing copy fails.
+
+Whoever changes the shape of a stored file writes a minor or a major changeset for `@elek-io/core` instead, which is what lets the next release carry the change and write the copy again.
 
 ### What the comparison leaves out
 
 - A refinement, such as the `superRefine` of `collectionFileSchema`, which `z.toJSONSchema` drops without a word.
 - The Value rules `getValueSchemaFromFieldDefinition` derives from a field definition.
-- Whoever picks the bump still judges a change to either of them.
+- The log files, which no Core of another patch reads for content. `LogService` reads a record back through `logRecordSchema` to tail it, and a tail leaves out a record it cannot read.
+- Whoever picks the bump still judges a change to any of them.
 
 ### A zod update that writes a shape another way
 
