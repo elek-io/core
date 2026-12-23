@@ -193,3 +193,19 @@ export const websiteUpdateSchema = z.object({
   replacing: versionSchema.optional(),
 });
 export type WebsiteUpdateProps = z.infer<typeof websiteUpdateSchema>;
+
+export const websiteMoveSchema = z.object({
+  /**
+   * The ID of the Project the website belongs to
+   */
+  project: uuidSchema,
+  /**
+   * The name of the website, or its ID
+   */
+  name: z.string().trim().min(1).max(128),
+  /**
+   * The git address the theme moved to
+   */
+  theme: z.string().trim().min(1),
+});
+export type WebsiteMoveProps = z.infer<typeof websiteMoveSchema>;

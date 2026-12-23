@@ -12,6 +12,7 @@ import {
   provisionAction,
   startApiAction,
   websiteAddAction,
+  websiteMoveAction,
   websiteUpdateAction,
 } from './cli/index.js';
 import {
@@ -23,6 +24,7 @@ import {
   importContractSchema,
   provisionSchema,
   websiteAddSchema,
+  websiteMoveSchema,
   websiteUpdateSchema,
 } from './schema/index.js';
 import { CoreError } from './util/shared.js';
@@ -301,6 +303,29 @@ program
     });
 
     await websiteUpdateAction(props);
+  });
+
+program
+  .command('website:move')
+  .description(
+    "Moves the theme of a website of a Project to another git address, which every website of the Project on that theme follows. The address it came from stays in the Project's history"
+  )
+  .requiredOption(
+    '-p, --project <id>',
+    'The ID of the Project the website belongs to'
+  )
+  .requiredOption(
+    '-n, --name <website>',
+    'The name of the website, such as "autohaus-ebersfelde.de", or its ID'
+  )
+  .requiredOption(
+    '-t, --theme <address>',
+    'The git address the theme moved to. Core reads it with your own git access and refuses one carrying a credential.'
+  )
+  .action(async (options) => {
+    const props = websiteMoveSchema.parse(options);
+
+    await websiteMoveAction(props);
   });
 
 // Error presentation for every command in one place: actions throw,

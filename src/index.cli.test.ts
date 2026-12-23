@@ -752,6 +752,74 @@ describe('CLI', function () {
     ).rejects.toThrow('No version waits');
   });
 
+  it("should move a website to its theme's new address via the website:move command", async function () {
+    const themeDir = out('website-move-theme');
+    const movedDir = out('website-moved-theme');
+    const contractArgs = (dir: string) => [
+      cliBinary,
+      'export:contract',
+      dir,
+      '--project',
+      project1.id,
+      '--name',
+      '@acme/move-site',
+      '--contract-version',
+      '1.0.0',
+    ];
+    await execCommand({ command: 'node', args: contractArgs(themeDir) });
+    const themeUrl = await bareThemeOf(themeDir);
+    await execCommand({
+      command: 'node',
+      args: [
+        cliBinary,
+        'website:add',
+        '--project',
+        project1.id,
+        '--name',
+        'relocated.example',
+        '--theme',
+        themeUrl,
+      ],
+    });
+    // The same Contract at the same version, in the repository the theme
+    // moved to
+    await execCommand({ command: 'node', args: contractArgs(movedDir) });
+    const movedUrl = await bareThemeOf(movedDir);
+
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [
+          cliBinary,
+          'website:move',
+          '--project',
+          project1.id,
+          '--name',
+          'relocated.example',
+          '--theme',
+          movedUrl,
+        ],
+      })
+    ).resolves.toBeDefined();
+
+    const page = await core.destinations.list({
+      projectId: project1.id,
+      limit: 0,
+    });
+    const website = page.list.find(
+      (candidate) => candidate.name === 'relocated.example'
+    );
+    expect(website).toBeDefined();
+    expect(
+      (
+        await core.contracts.read({
+          projectId: project1.id,
+          id: website?.contract.id ?? '',
+        })
+      ).origin.url
+    ).toEqual(movedUrl);
+  });
+
   it('should fail loudly when website:add gets an address with a credential', async function () {
     await expect(
       execCommand({
