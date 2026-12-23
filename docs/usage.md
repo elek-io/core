@@ -157,7 +157,7 @@ A failure of the log file never ends your application, with the process error ha
 - Core writes the failure on its own console as an `error` record, naming the part and the code: `Error on the log file: ENOSPC`. A command line tool and a build show that line and go on, with nothing to subscribe to.
 - `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
 - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for it. A payload that is not valid still throws.
-- Core does not repair the log file, so records written after the failure reach the console alone. The log file itself keeps whatever reached it before.
+- Core does not repair the log file, so records written after the failure reach the console alone. The log file keeps the records that reached it, which can stop short of the last ones written: the close that the error causes ends the stream the records before it were still in.
 
 A failure of the console is the mirror of that: your application keeps running, and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
 

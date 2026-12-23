@@ -9,4 +9,4 @@
 - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for a log file that failed. A payload that is not valid still throws, as before.
 - A console that cannot be written is the mirror of it. Your application keeps running and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
 - An uncaught error of your own application still ends it with the process error handlers on, which is what they are for.
-- Core does not repair the log file. Records written after the failure reach the console alone, and the log file keeps whatever reached it before.
+- Core does not repair the log file. Records written after the failure reach the console alone, and the log file keeps the records that reached it, which can stop short of the last ones written.
