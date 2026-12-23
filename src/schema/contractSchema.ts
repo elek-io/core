@@ -175,3 +175,12 @@ export const countContractsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountContractsProps = z.infer<typeof countContractsSchema>;
+
+/**
+ * The props of a move, which change the address a Contract the Project keeps
+ * comes from and nothing else, because its name follows the theme.
+ */
+export const updateContractSchema = readContractSchema.extend({
+  origin: contractOriginSchema,
+});
+export type UpdateContractProps = z.infer<typeof updateContractSchema>;

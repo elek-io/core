@@ -75,6 +75,7 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   readContractVersionSchema: {},
   readThemeContractSchema: {},
   themeVersionsSchema: {},
+  updateContractSchema: { origin: { kind: 'git' } },
 
   checkAllDestinationSchema: {},
   checkDestinationSchema: {},

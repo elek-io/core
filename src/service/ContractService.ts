@@ -1,5 +1,6 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   componentFileSchema,
   contractFileSchema,
@@ -11,14 +12,17 @@ import {
   listContractsSchema,
   objectTypeSchema,
   projectFromContractSchema,
+  projectScopeSchema,
   readContractSchema,
   readContractVersionSchema,
   readThemeContractSchema,
   serviceTypeSchema,
   themeVersionsSchema,
+  updateContractSchema,
   CONTRACT_FILE_NAME,
   type ComponentFile,
   type Contract,
+  type ContractFile,
   type ContractVersionFile,
   type CountContractsProps,
   type ElekIoCoreOptions,
@@ -33,15 +37,19 @@ import {
   type ReadThemeContractProps,
   type ThemeContract,
   type ThemeVersionsProps,
+  type UpdateContractProps,
   type Uuid,
   type Version,
 } from '../schema/index.js';
 import {
   assertContractOpens,
   classifyContractDuplicates,
+  contractCopyOf,
   contractLanguages,
+  keptAtOrigin,
   missingContractReferences,
   parseContract,
+  withoutVersions,
 } from '../util/contract.js';
 import { contractComponentsNeeded } from '../util/contractCreate.js';
 import { classifyUnsafeAddress } from '../util/git.js';
@@ -360,6 +368,94 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
+   * Changes the git address a Contract the Project keeps comes from, for a
+   * theme that moved, and commits. Every Destination on it follows, with its
+   * Mapping and its versions as they are, and the address it came from stays
+   * in the Project's history.
+   *
+   * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
+   * and while a kept Contract is unreadable, `Conflict` for an address
+   * another kept Contract has, `BadRequest` naming every version the new
+   * address lacks or carries another Contract at, and what `readFromTheme`
+   * throws about the address. The address it has is answered as it is.
+   */
+  public async update(props: UpdateContractProps): Promise<KeptContract> {
+    this.assertNotReadOnly('update');
+    const { projectId } = this.parseOrThrow(
+      'update',
+      projectScopeSchema,
+      props,
+      updateContractSchema
+    );
+    await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
+    await this.assertOnDraft('update', projectId);
+
+    return this.mutating(
+      'update',
+      updateContractSchema,
+      props,
+      async (validatedProps) => {
+        const { origin } = validatedProps;
+        const kept = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
+        if (
+          kept.origin.kind === origin.kind &&
+          kept.origin.url === origin.url
+        ) {
+          return kept;
+        }
+
+        const other = keptAtOrigin({
+          projectId: validatedProps.projectId,
+          kept: await this.list({
+            projectId: validatedProps.projectId,
+            limit: 0,
+          }),
+          origin,
+        });
+        if (other !== undefined) {
+          throw CoreError.conflict(
+            `Project "${validatedProps.projectId}" already keeps Contract "${other.id}" at that address, and it keeps one Contract per address. Move that Contract instead, or give this one an address of its own.`
+          );
+        }
+        await this.assertThemeCarries(
+          validatedProps.projectId,
+          kept,
+          origin.url
+        );
+
+        const projectPath = this.pathTo.project(validatedProps.projectId);
+        const contractFilePath = this.pathTo.contractFile(
+          validatedProps.projectId,
+          kept.id
+        );
+        const contractFile: ContractFile = {
+          ...withoutVersions(kept),
+          origin,
+          updated: datetime(),
+        };
+        await this.withGitRollback(projectPath, async () => {
+          await this.jsonFileService.update(
+            contractFile,
+            contractFilePath,
+            contractFileSchema
+          );
+          await this.gitService.add(projectPath, [contractFilePath]);
+          await this.gitService.commit(projectPath, {
+            method: 'update',
+            reference: { objectType: 'contract', id: kept.id },
+          });
+        });
+
+        return { ...contractFile, versions: kept.versions };
+      }
+    );
+  }
+
+  /**
    * One page of the Contracts the Project keeps, newest first.
    *
    * Every Contract is read before the page is cut, because the folder order
@@ -429,6 +525,51 @@ export class ContractService extends AbstractEntityService {
     potentiallyOutdatedContractFile: unknown
   ) {
     return migrateContractFile(fromVersion, potentiallyOutdatedContractFile);
+  }
+
+  /**
+   * Throws `BadRequest` naming every version the Project keeps a copy of
+   * that a git address does not tag, or tags with another Contract than the
+   * copy, so a move names all of them at once rather than the first.
+   *
+   * Reads the address through `readFromTheme()`, which refuses an address
+   * Core does not accept before git runs. The Contract rather than the commit
+   * is compared, because a theme can tag a version it released again at a
+   * new commit.
+   */
+  private async assertThemeCarries(
+    projectId: Uuid,
+    kept: KeptContract,
+    url: string
+  ): Promise<void> {
+    const tagged = await this.versionsFromTheme({ url });
+    const missing: string[] = [];
+    const different: string[] = [];
+    for (const version of kept.versions) {
+      if (tagged.includes(version) === false) {
+        missing.push(version);
+        continue;
+      }
+      const theme = await this.readFromTheme({ url, version });
+      const copy = await this.readVersion({ projectId, id: kept.id, version });
+      if (isDeepStrictEqual(contractCopyOf(theme.contract), copy.contract)) {
+        continue;
+      }
+      different.push(version);
+    }
+    if (missing.length === 0 && different.length === 0) {
+      return;
+    }
+
+    const named = [
+      ...(missing.length === 0 ? [] : [`does not tag ${quoted(missing)}`]),
+      ...(different.length === 0
+        ? []
+        : [`carries another Contract at ${quoted(different)}`]),
+    ];
+    throw CoreError.badRequest(
+      `Contract "${kept.id}" cannot move, because the address ${named.join(' and ')}. Project "${projectId}" keeps a copy of each of those versions. Tag every one of them there, each with the Contract the Project keeps, or keep the address the Contract has.`
+    );
   }
 
   /**
@@ -585,4 +726,9 @@ function assertImportable(contract: Contract): void {
       `The Contract holds Components ${ids.join(', ')}, which point at each other in a ring a Project cannot hold. Point one of them at none of the others.`
     );
   }
+}
+
+/** Every version of a list, quoted, as a refusal names them */
+function quoted(versions: readonly string[]): string {
+  return versions.map((version) => `"${version}"`).join(', ');
 }

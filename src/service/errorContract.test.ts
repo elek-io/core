@@ -194,6 +194,15 @@ const otherFailures = (): Call[] => [
     () => core.entries.delete({ projectId, collectionId, id: missing }),
   ],
   [
+    'moving a Contract that does not exist',
+    () =>
+      core.contracts.update({
+        projectId,
+        id: missing,
+        origin: { kind: 'git', url: '/srv/themes/never.git' },
+      }),
+  ],
+  [
     'deleting a Collection that does not exist',
     () => core.collections.delete({ projectId, id: missing }),
   ],
