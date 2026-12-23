@@ -251,45 +251,11 @@ export class ContractService extends AbstractEntityService {
       readThemeContractSchema,
       props,
       async (validatedProps) => {
-        const refNames = await this.tagRefNames(validatedProps.url);
-        const version = validatedProps.version ?? newestThemeVersion(refNames);
-        if (version === null) {
-          throw CoreError.preconditionFailed(
-            'The theme has tagged no version. Tag one as "v<version>", such as "v1.0.0", and read it again.',
-            undefined,
-            'theme_without_version'
-          );
-        }
-        const tag = themeVersionTag(version);
-        if (refNames.includes(`refs/tags/${tag}`) === false) {
-          throw CoreError.notFound(
-            `The theme has no tag "${tag}". Tag that version, or read one it has tagged.`
-          );
-        }
-
-        const scratchPath = Path.join(this.pathTo.tmp, uuid());
-        try {
-          const read = await this.gitService.readFileAtRemoteTag({
-            url: validatedProps.url,
-            tag,
-            filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
-            scratchPath,
-          });
-          const contract = parseContract(
-            read.content,
-            `The ${CONTRACT_FILE_NAME} of the theme at "${tag}"`
-          );
-          if (contract.version !== version) {
-            throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${contract.version}" rather than "${version}". Export it with the version its tag names.`
-            );
-          }
-          return { contract, version, commit: read.commit };
-        } catch (error) {
-          throw this.asMissingContract(error, tag);
-        } finally {
-          await Fs.remove(scratchPath).catch(() => undefined);
-        }
+        return this.themeContractAt(
+          validatedProps.url,
+          await this.tagRefNames(validatedProps.url),
+          validatedProps.version
+        );
       }
     );
   }
@@ -532,17 +498,18 @@ export class ContractService extends AbstractEntityService {
    * that a git address does not tag, or tags with another Contract than the
    * copy, so a move names all of them at once rather than the first.
    *
-   * Reads the address through `readFromTheme()`, which refuses an address
-   * Core does not accept before git runs. The Contract rather than the commit
-   * is compared, because a theme can tag a version it released again at a
-   * new commit.
+   * The tags the address advertises are read once, which refuses an address
+   * Core does not accept before git runs, and every version is read against
+   * those. The Contract rather than the commit is compared, because a theme
+   * can tag a version it released again at a new commit.
    */
   private async assertThemeCarries(
     projectId: Uuid,
     kept: KeptContract,
     url: string
   ): Promise<void> {
-    const tagged = await this.versionsFromTheme({ url });
+    const refNames = await this.tagRefNames(url);
+    const tagged = themeVersions(refNames);
     const missing: string[] = [];
     const different: string[] = [];
     for (const version of kept.versions) {
@@ -550,7 +517,7 @@ export class ContractService extends AbstractEntityService {
         missing.push(version);
         continue;
       }
-      const theme = await this.readFromTheme({ url, version });
+      const theme = await this.themeContractAt(url, refNames, version);
       const copy = await this.readVersion({ projectId, id: kept.id, version });
       if (isDeepStrictEqual(contractCopyOf(theme.contract), copy.contract)) {
         continue;
@@ -570,6 +537,60 @@ export class ContractService extends AbstractEntityService {
     throw CoreError.badRequest(
       `Contract "${kept.id}" cannot move, because the address ${named.join(' and ')}. Project "${projectId}" keeps a copy of each of those versions. Tag every one of them there, each with the Contract the Project keeps, or keep the address the Contract has.`
     );
+  }
+
+  /**
+   * The Contract a theme states at one of the tags a git address has already
+   * advertised, which is what `readFromTheme()` answers once it has read
+   * them. A caller comparing several versions reads the address once and
+   * hands the same ref names in for each of them.
+   *
+   * Throws what `readFromTheme()` throws about the version it reads, and
+   * nothing about the address, which the ref names were read with.
+   */
+  private async themeContractAt(
+    url: string,
+    refNames: readonly string[],
+    atVersion?: string
+  ): Promise<ThemeContract> {
+    const version = atVersion ?? newestThemeVersion(refNames);
+    if (version === null) {
+      throw CoreError.preconditionFailed(
+        'The theme has tagged no version. Tag one as "v<version>", such as "v1.0.0", and read it again.',
+        undefined,
+        'theme_without_version'
+      );
+    }
+    const tag = themeVersionTag(version);
+    if (refNames.includes(`refs/tags/${tag}`) === false) {
+      throw CoreError.notFound(
+        `The theme has no tag "${tag}". Tag that version, or read one it has tagged.`
+      );
+    }
+
+    const scratchPath = Path.join(this.pathTo.tmp, uuid());
+    try {
+      const read = await this.gitService.readFileAtRemoteTag({
+        url,
+        tag,
+        filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
+        scratchPath,
+      });
+      const contract = parseContract(
+        read.content,
+        `The ${CONTRACT_FILE_NAME} of the theme at "${tag}"`
+      );
+      if (contract.version !== version) {
+        throw CoreError.badRequest(
+          `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${contract.version}" rather than "${version}". Export it with the version its tag names.`
+        );
+      }
+      return { contract, version, commit: read.commit };
+    } catch (error) {
+      throw this.asMissingContract(error, tag);
+    } finally {
+      await Fs.remove(scratchPath).catch(() => undefined);
+    }
   }
 
   /**
