@@ -2,6 +2,7 @@ import Fs from 'fs-extra';
 import Os from 'node:os';
 import Path from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Logger } from 'winston';
 import { transports as winstonTransports } from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import { LogService } from './LogService.js';
@@ -10,6 +11,9 @@ import { createPathTo } from '../util/node.js';
 import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
 import { cleanupTimeoutMs, hungTeardownMs } from '../test/budgets.js';
 import { uuid } from '../util/shared.js';
+
+/** One of the transports a logger writes through, as LogService has it */
+type LogTransport = Logger['transports'][number];
 
 const options: ElekIoCoreOptions = {
   log: { level: 'debug', hasProcessErrorHandlers: true },
@@ -49,13 +53,16 @@ function logServiceWithItsFile(props?: {
 }): {
   log: LogService;
   rotatingFile: DailyRotateFile;
+  consoleTransport: LogTransport;
 } {
   const createTransports = LogService.createTransports.bind(LogService);
   let built: DailyRotateFile | undefined;
+  let builtConsole: LogTransport | undefined;
   vi.spyOn(LogService, 'createTransports').mockImplementation(
     (logOptions, logPathTo) => {
       const transports = createTransports(logOptions, logPathTo);
       built = transports.rotatingFile;
+      builtConsole = transports.transportsByPart.get('console');
       if (props?.isFileStuck === true) {
         vi.spyOn(transports.rotatingFile, 'end').mockImplementation(
           () => transports.rotatingFile
@@ -86,11 +93,11 @@ function logServiceWithItsFile(props?: {
   });
 
   const log = new LogService(options, pathTo);
-  if (built === undefined) {
-    throw new Error('the LogService built no rotating file to hand back');
+  if (built === undefined || builtConsole === undefined) {
+    throw new Error('the LogService built no transports to hand back');
   }
 
-  return { log, rotatingFile: built };
+  return { log, rotatingFile: built, consoleTransport: builtConsole };
 }
 
 /**
@@ -122,7 +129,7 @@ function logServiceWhoseLoggerNeverFinishes(): LogService {
  * winston bubbles the error onto a logger carrying no listener of its own.
  * So the emit throws, once Core has recorded what it was.
  */
-function raise(transport: DailyRotateFile, error: Error): void {
+function raise(transport: LogTransport, error: Error): void {
   try {
     transport.emit('error', error);
   } catch {
@@ -311,6 +318,77 @@ describe('an error the log file raised', function () {
       waitingFor: ['console', 'logger'],
       errors: ['ENOSPC'],
     });
+  });
+});
+
+describe('what the log file raised', function () {
+  it('is empty while nothing failed, so an application reads no failure into a working log file', function () {
+    const log = new LogService(options, pathTo);
+    onTestFinished(async function () {
+      await log.close();
+    });
+
+    expect(log.fileErrors()).toEqual([]);
+  });
+
+  it('names each distinct label the log file raised, and not one the console raised', function () {
+    // What an application asks to tell a person that its diagnostics are
+    // incomplete. The console failing leaves the log file intact, so it is
+    // no answer to that question
+    const { log, rotatingFile, consoleTransport } = logServiceWithItsFile();
+
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, archiveFailed());
+    raise(rotatingFile, new TypeError('cb is not a function'));
+    raise(
+      consoleTransport,
+      Object.assign(new Error('write EPIPE'), {
+        code: 'EPIPE',
+      })
+    );
+
+    expect(log.fileErrors()).toEqual(['ENOSPC', 'TypeError']);
+    expect(
+      log.fileErrors().join(' '),
+      'The answer carries the code rather than the message, which names the log file.'
+    ).not.toContain(pathTo.logs);
+  });
+});
+
+describe('a record call the log file raises out of', function () {
+  it('does not hand the caller what the log file raised, and names it instead', function () {
+    // A removal past maxFiles that meets something other than the archive
+    // raises while winston is still inside the call that rotated, which
+    // used to leave the caller holding an `fs` error about a file it does
+    // not own
+    const { log, rotatingFile } = logServiceWithItsFile();
+    onTestFinished(async function () {
+      await log.close();
+    });
+    vi.spyOn(rotatingFile, 'log').mockImplementationOnce(() => {
+      throw Object.assign(new Error('write after end'), {
+        code: 'ERR_STREAM_WRITE_AFTER_END',
+      });
+    });
+
+    expect(() =>
+      log.info({ source: 'core', message: 'A record the log file raised on' })
+    ).not.toThrow();
+    expect(log.fileErrors()).toEqual(['ERR_STREAM_WRITE_AFTER_END']);
+  });
+
+  it('still refuses a payload that is not valid, which the caller owns', function () {
+    const { log, rotatingFile } = logServiceWithItsFile();
+    onTestFinished(async function () {
+      await log.close();
+    });
+    raise(rotatingFile, archiveFailed());
+
+    expect(() =>
+      // @ts-expect-error a source the union does not carry, which is what
+      // the schema is there to catch whether or not the log file failed
+      log.info({ source: 42, message: 'A payload the schema refuses' })
+    ).toThrow();
   });
 });
 

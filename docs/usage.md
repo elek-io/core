@@ -454,6 +454,7 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 - `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which names the log file's own path. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
 - Both are what the close reached at its deadline. A host that disposes again reads that same report back, rather than a part that ended or an error that was raised after it, because the close itself runs once.
 - `core.logger.close()` answers the same three as `{ isFinished, waitingFor, errors }`, for a host that closes the logger on its own.
+- `core.logger.fileErrors()` answers which of those codes the log file itself raised, at any time rather than at a close. It is empty while nothing failed, and an application reads it to tell a person that its diagnostics are incomplete.
 
 ## The local API
 

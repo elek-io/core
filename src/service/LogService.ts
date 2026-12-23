@@ -55,6 +55,7 @@ export class LogService {
   private readonly pathTo: PathTo;
   private readonly transportsByPart: Map<LogClosePart, LogTransport>;
   private readonly transportErrors = new Set<string>();
+  private readonly fileErrorLabels = new Set<string>();
   private readonly finishedParts = new Set<LogClosePart>();
   private closePromise: Promise<LogCloseResult> | undefined;
 
@@ -74,7 +75,11 @@ export class LogService {
     // part that ended before the close is no part the close waited for
     for (const [part, transport] of transportsByPart) {
       transport.on('error', (error) => {
-        this.transportErrors.add(LogService.errorLabelOf(error));
+        const label = LogService.errorLabelOf(error);
+        this.transportErrors.add(label);
+        if (part === 'file') {
+          this.fileErrorLabels.add(label);
+        }
       });
       transport.once('finish', () => this.finishedParts.add(part));
     }
@@ -154,6 +159,21 @@ export class LogService {
    */
   public error(props: LogProps) {
     this.write('error', props);
+  }
+
+  /**
+   * What Core's own log file raised since Core started, each distinct
+   * label once and in the order they arrived. Empty while nothing failed.
+   *
+   * What an application reads to tell a person that its diagnostics are
+   * incomplete, because a log file that failed leaves every other call
+   * working. A label is the error's `code`, else its `name`, never its
+   * message, which names the log file's own path.
+   *
+   * @see ../../contributing/logging.md
+   */
+  public fileErrors(): string[] {
+    return [...this.fileErrorLabels];
   }
 
   /**
@@ -242,8 +262,12 @@ export class LogService {
    *
    * A write after `close()` is dropped rather than thrown, because winston
    * ends the underlying stream and writing to an ended one raises
-   * `ERR_STREAM_WRITE_AFTER_END`. The payload is still validated, so a
-   * malformed one fails whether or not teardown has run.
+   * `ERR_STREAM_WRITE_AFTER_END`. A failure of the log file raises out of
+   * the call as well, from inside the write that rotated.
+   *
+   * Neither reaches the caller, who owns no log file, and `fileErrors()`
+   * names what it was. The payload is parsed first, so a malformed one
+   * still fails whether or not either happened.
    */
   private write(
     level: 'debug' | 'info' | 'warn' | 'error',
@@ -255,7 +279,18 @@ export class LogService {
       return;
     }
 
-    this.logger[level](message, { source, meta });
+    try {
+      this.logger[level](message, { source, meta });
+    } catch (error) {
+      // No record of its own, because the transport's error already wrote
+      // one and this is what followed from it. A record here would be
+      // written through this same call and raise the same error again
+      this.fileErrorLabels.add(
+        LogService.errorLabelOf(
+          error instanceof Error ? error : new Error(String(error))
+        )
+      );
+    }
   }
 
   /**
