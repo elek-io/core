@@ -401,6 +401,42 @@ elek website:update --project <id> --name autohaus-ebersfelde.de
 elek website:update --project <id> --name autohaus-ebersfelde.de --replace-waiting 1.1.0
 ```
 
+## Moving a theme to another address
+
+A theme that moves, from a folder on your machine to a Git host or from one host to another, keeps every website of the Project on it. Only the address the Project keeps changes.
+
+```typescript
+const moved = await core.contracts.update({
+  projectId: project.id,
+  id: website.contract.id,
+  origin: { kind: 'git', url: 'https://github.com/acme/dealer-site.git' },
+});
+moved.origin.url; // the address the Project reads the theme at from now on
+```
+
+```bash
+elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://github.com/acme/dealer-site.git
+```
+
+- A Project keeps one Contract per address, so every website on that Contract moves together. Each keeps its Mapping, the version it uses and the version that waits, and the Project keeps every copy it held.
+- The CLI command takes the website by its own name or its id, and names every other website of the Project that moved with it. It refuses while a website of the Project cannot be read, because the one named may be that website.
+- Only the address changes, beside the `updated` stamp every write carries. The name stays the one the Contract carries, because a name follows the theme rather than its address.
+- Core reads the new address the way it reads every theme's address, with your own git access, and it checks there every version the Project keeps a copy of.
+- It compares the Contract rather than the commit, because a theme can tag a version it released again at a new commit.
+- The address the theme came from stays in the Project's history, in the commits written before the move. A move takes it out of what the Project reads, never out of what it has already committed.
+- The move is committed on `draft`, so a teammate reads the new address after a pull. Synchronize the Project to take it to its remote.
+
+| What is wrong | What it throws |
+| --- | --- |
+| The new address carries a credential, is a relative path, or git would run it as a command | `BadRequest` |
+| The new address cannot be read at all, or needs access you do not have | `Internal`, or `Unauthorized` |
+| The new address does not tag a version the Project keeps a copy of, or carries another Contract at one of them | `BadRequest`, naming every such version |
+| Another Contract the Project keeps already comes from the new address | `Conflict`, naming that Contract |
+| A Contract the Project keeps cannot be read | `PreconditionFailed`, reason `unreadable_objects` |
+| The Project keeps no Contract under that id | `NotFound` |
+
+Each of these is refused before anything is written, so the Project keeps the address it had. The address the Contract already comes from is answered as it is, with nothing written.
+
 ## What the Project holds
 
 ```text
@@ -414,7 +450,7 @@ elek website:update --project <id> --name autohaus-ebersfelde.de --replace-waiti
 |   |   |-- destination.json          name, kind, Contract, version in use, Mapping, waiting version
 ```
 
-- `contract.json` names where the Contract comes from, `{ "kind": "git", "url": "..." }` for a theme's address.
+- `contract.json` names where the Contract comes from, `{ "kind": "git", "url": "..." }` for a theme's address. `core.contracts.update()` changes it for a theme that moved, see [moving a theme to another address](#moving-a-theme-to-another-address).
 - A `{version}.json` copy carries the Contract as it was read and the commit of its origin it came from, so the Project stays self-contained and offline.
 - A copy is never rewritten. A version already kept is the one a Destination keeps using.
 - A Destination holds a copy's version under `contract.version` for the one it uses, and under `waiting.version` with a Mapping of its own for a newer one that waits.

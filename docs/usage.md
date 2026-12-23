@@ -495,6 +495,11 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
   - A run keeping that version again fills what the Project has gained under an id the version in use does not hold, so a field definition carrying the id the new version's Contract names covers what an earlier run left unmapped. Anything else the editor maps, in elek.io Desktop or through `core.destinations.update()`.
   - It exits non-zero while anything the new version needs is unmapped or any Entry does not fit, naming each. The website keeps the version it uses, so the site goes on building.
   - A website already on the version asked for is left alone. It writes and commits in the data directory and reads the theme's address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#following-a-themes-new-version).
+- `elek website:move --project <id> --name <website> --theme <address>` - move a website's theme to another git address, which every website of the Project on that theme follows. `<website>` is the name the website was given, or its ID.
+  - The address it came from stays in the Project's history, in the commits written before the move.
+  - Each website on that theme keeps its Mapping, the version it uses and the version that waits. Only the address changes.
+  - It refuses an address that does not tag a version the Project keeps a copy of, or that carries another Contract at one of them, naming every such version. A website of the Project that Core cannot read refuses it before anything is written.
+  - It writes and commits in the data directory and reads the new address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#moving-a-theme-to-another-address).
 - `elek api:start [port]` - start the local REST API (default port `31310`).
 - `elek export [outDir] [projects] [template]` - export Projects to JSON (`nested` or `separate` template). `--watch` supported.
 - `elek provision --project <id> --url <url>` - provision a copy of a Project from its remote into the data directory, for example in CI. It runs read-only, so no User is required, and private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.

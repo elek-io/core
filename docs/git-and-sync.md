@@ -152,6 +152,8 @@ Everything a Project's remote accepts is accepted otherwise, an absolute local p
 | --- | --- | --- |
 | The address has tagged no version | `theme_without_version` | tag a version there as `v<version>` |
 
+Moving a theme to another address reads the new one the same way, see [moving a theme to another address](./destinations.md#moving-a-theme-to-another-address).
+
 See [`destinations.md`](./destinations.md#reading-a-themes-contract) for what is read and [`error-handling.md`](./error-handling.md) for the full error model.
 
 ## Inspecting changes against the remote

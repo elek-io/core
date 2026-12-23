@@ -186,6 +186,37 @@ describe('a theme that moved to another address', function () {
     expect(await isCommitted()).toBe(true);
   });
 
+  it("leaves the address it came from in the Project's history", async function () {
+    const theme = await themeWith([at('1.0.0')]);
+    const website = await websiteOn(theme);
+    const moved = await themeWith([at('1.0.0')]);
+    const contractFilePath = core.util.pathTo.contractFile(
+      projectId,
+      website.contract.id
+    );
+    const before = await headOf();
+
+    await core.contracts.update({
+      projectId,
+      id: website.contract.id,
+      origin: { kind: 'git', url: moved.url },
+    });
+
+    // A move takes the address out of what the Project reads, never out of
+    // what it has already committed
+    const atFirst: unknown = JSON.parse(
+      await core.git.getFileContentAtCommit(
+        core.util.pathTo.project(projectId),
+        contractFilePath,
+        before
+      )
+    );
+    expect(atFirst).toMatchObject({ origin: { kind: 'git', url: theme.url } });
+    expect(
+      await core.contracts.read({ projectId, id: website.contract.id })
+    ).toMatchObject({ origin: { kind: 'git', url: moved.url } });
+  });
+
   it('answers the address it already has as it is, and writes nothing', async function () {
     const theme = await themeWith([at('1.0.0')]);
     const website = await websiteOn(theme);
