@@ -68,6 +68,7 @@ import {
   type Value,
 } from '../schema/index.js';
 import { collectionUpdateProps } from '../util/collection.js';
+import { keptAtOrigin, withoutVersions } from '../util/contract.js';
 import {
   contractComponentsNeeded,
   fieldDefinitionsFromContract,
@@ -1552,16 +1553,10 @@ export class DestinationService
    */
   private async keepContract(props: ContractToKeep): Promise<KeptContract> {
     const { projectId, origin, contract, commit } = props;
-    const { list, unreadable } = await this.contractService.list({
+    const kept = keptAtOrigin({
       projectId,
-      limit: 0,
-    });
-    refuseUnreadable(unreadable, `Contracts of Project "${projectId}"`);
-    const kept = list.find((candidate) => {
-      return (
-        candidate.origin.kind === origin.kind &&
-        candidate.origin.url === origin.url
-      );
+      kept: await this.contractService.list({ projectId, limit: 0 }),
+      origin,
     });
     const hasVersion = kept?.versions.includes(contract.version) === true;
     const isNameChanged = kept !== undefined && kept.name !== contract.name;
@@ -2123,12 +2118,6 @@ interface ContractToKeep {
   contract: Contract;
   /** The commit of the origin the Contract was read from */
   commit: string;
-}
-
-/** The stored file of a kept Contract, without what `read` added to it */
-function withoutVersions(kept: KeptContract): ContractFile {
-  const { versions: _, ...contractFile } = kept;
-  return contractFile;
 }
 
 /**

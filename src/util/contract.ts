@@ -5,14 +5,20 @@ import {
   type CollectionFile,
   type ComponentFile,
   type Contract,
+  type ContractCopy,
+  type ContractFile,
+  type ContractOrigin,
   type FieldDefinition,
   type FieldDefinitionOrGroup,
+  type KeptContract,
+  type PaginatedList,
   type SupportedLanguage,
   type Uuid,
 } from '../schema/index.js';
 import { compareCoreVersion, versionSkewError } from './coreVersion.js';
 import { CoreError } from './shared.js';
 import { keysOf } from './typedObject.js';
+import { refuseUnreadable } from './unreadable.js';
 
 /** A Collection or Component a Contract names but does not hold */
 export interface MissingContractReference {
@@ -264,4 +270,41 @@ export function parseContract(text: string, source: string): Contract {
     );
   }
   return parsed.data;
+}
+
+/**
+ * The Contract the Project keeps at a git address, and undefined while it
+ * keeps none there. A Project keeps one record per address, so this is the
+ * one place that decides which record an address names.
+ *
+ * Throws `PreconditionFailed` while a Contract the Project keeps cannot be
+ * read, because that one may be the record of this address.
+ */
+export function keptAtOrigin(props: {
+  projectId: Uuid;
+  kept: PaginatedList<KeptContract>;
+  origin: ContractOrigin;
+}): KeptContract | undefined {
+  refuseUnreadable(
+    props.kept.unreadable,
+    `Contracts of Project "${props.projectId}"`
+  );
+  return props.kept.list.find((candidate) => {
+    return (
+      candidate.origin.kind === props.origin.kind &&
+      candidate.origin.url === props.origin.url
+    );
+  });
+}
+
+/** The stored file of a kept Contract, without what `read` added to it */
+export function withoutVersions(kept: KeptContract): ContractFile {
+  const { versions: _, ...contractFile } = kept;
+  return contractFile;
+}
+
+/** A published Contract as the Project keeps a copy of it */
+export function contractCopyOf(contract: Contract): ContractCopy {
+  const { coreVersion: _, ...copy } = contract;
+  return copy;
 }

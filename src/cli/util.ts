@@ -2,8 +2,12 @@ import chokidar from 'chokidar';
 // Type-only, so it is erased at build time and tsdown stays out of the bundle
 import type { build } from 'tsdown';
 import ElekIoCore from '../index.node.js';
-import type { ConstructorElekIoCoreProps } from '../schema/index.js';
+import type {
+  ConstructorElekIoCoreProps,
+  Destination,
+} from '../schema/index.js';
 import { CoreError } from '../util/shared.js';
+import { refuseUnreadable } from '../util/unreadable.js';
 
 /**
  * The log level is left out on purpose, so ELEK_IO_LOG_LEVEL reaches
@@ -139,4 +143,56 @@ export function escapeForSingleQuotedString(s: string): string {
     .replace(/'/g, "\\'")
     .replace(/\r/g, '\\r')
     .replace(/\n/g, '\\n');
+}
+
+/**
+ * Every website of a Project, which a command naming one reads to find it.
+ *
+ * Throws `PreconditionFailed` while any website of the Project cannot be
+ * read, because the one named may be that website.
+ */
+export async function websitesOf(
+  core: ElekIoCore,
+  projectId: string
+): Promise<Destination[]> {
+  const { list, unreadable } = await core.destinations.list({
+    projectId,
+    limit: 0,
+  });
+  refuseUnreadable(unreadable, `websites of Project ${projectId}`);
+  return list;
+}
+
+/**
+ * The website by the name it was given or by its id, which is the pair an
+ * `elek.config.ts` names a Destination by too.
+ *
+ * Throws `NotFound` listing the names the Project holds, because a name
+ * matching none would otherwise read as a Project without a website, and
+ * `Conflict` naming the ids of every website a name two share.
+ */
+export function websiteNamed(
+  websites: readonly Destination[],
+  projectId: string,
+  named: string
+): Destination {
+  const matching = websites.filter((candidate) => {
+    return candidate.name === named || candidate.id === named;
+  });
+  if (matching.length > 1) {
+    throw CoreError.conflict(
+      `Project ${projectId} has ${matching.length} websites under one name: ${matching
+        .map((candidate) => `"${candidate.id}"`)
+        .join(', ')}. Rename all but one, or name the website by its id.`
+    );
+  }
+  const [website] = matching;
+  if (website === undefined) {
+    throw CoreError.notFound(
+      `Project ${projectId} has no website "${named}". It has ${
+        websites.map((candidate) => `"${candidate.name}"`).join(', ') || 'none'
+      }. Name a website by its own name or its id.`
+    );
+  }
+  return website;
 }
