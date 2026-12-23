@@ -9,8 +9,15 @@ import {
   logTailSchema,
   type LogRecord,
   type LogTail,
+  type SaveLogTailProps,
 } from '../schema/logSchema.js';
-import { createTmpCore } from '../test/util.js';
+import {
+  createBareRemoteOf,
+  createProject,
+  createTmpCore,
+  tmpDirPath,
+} from '../test/util.js';
+import { CoreError } from '../util/shared.js';
 import { LogService } from './LogService.js';
 
 /**
@@ -72,6 +79,68 @@ function recordsOf(tail: LogTail): LogRecord[] {
 
 function messagesOf(tail: LogTail): string[] {
   return recordsOf(tail).map((entry) => entry.message);
+}
+
+/** A folder outside the data directory, which is where an app saves a file */
+async function saveDir(): Promise<string> {
+  const dir = tmpDirPath();
+  await Fs.mkdirp(dir);
+  return dir;
+}
+
+/** The comment lines a saved file opens with, which carry no record */
+function headerOf(file: string): string[] {
+  return file.split('\n').filter((line) => line.startsWith('#'));
+}
+
+function recordsOfFile(file: string): LogRecord[] {
+  return file
+    .split('\n')
+    .filter((line) => line.startsWith('{'))
+    .map((line): unknown => JSON.parse(line))
+    .map((line) => logRecordSchema.parse(line));
+}
+
+function messagesOfFile(file: string): string[] {
+  return recordsOfFile(file).map((entry) => entry.message);
+}
+
+/** The window the header says the file covers */
+function windowOf(file: string): { from: string; to: string } {
+  const covered = /^# Covers (\S+) to (\S+)\.$/m.exec(file);
+  if (covered?.[1] === undefined || covered[2] === undefined) {
+    throw new Error(`The file says no window: ${headerOf(file).join(' ')}`);
+  }
+  return { from: covered[1], to: covered[2] };
+}
+
+/** The `CoreError` a call answered with, or a failure when it answered none */
+async function refusalOf(promise: Promise<unknown>): Promise<CoreError> {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught
+  );
+  if (error instanceof CoreError === false) {
+    throw new Error(`The call was not refused: ${String(error)}`);
+  }
+  return error;
+}
+
+/** Every file below a directory with its size, so a write anywhere shows */
+async function filesUnder(dir: string): Promise<string[]> {
+  const entries = await Fs.readdir(dir, {
+    withFileTypes: true,
+    recursive: true,
+  });
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const path = Path.join(entry.parentPath, entry.name);
+        return `${Path.relative(dir, path)} ${(await Fs.stat(path)).size}`;
+      })
+  );
+  return files.toSorted();
 }
 
 describe('the tail a report carries', function () {
@@ -545,5 +614,248 @@ describe('the scrubbers a tail runs, for the records Core did not author', funct
       'redaction.masked.count': 1,
       'redaction.redacted.count': 1,
     });
+  });
+});
+
+/**
+ * `core.logger.saveTail()` writes the same window as a plain text file
+ * where an application's User picked, so they can read what they attach to
+ * a report. See contributing/logging.md.
+ */
+describe('the tail a person saves as a file', function () {
+  it('writes the window where the application asked, as text rather than a blob', async function () {
+    const { core } = createTmpCore();
+    await seedLogFile(core.util.pathTo.logs, logFileName(1), [
+      record({
+        message: 'inside the window',
+        timestamp: new Date(Date.now() - 3 * HOUR_MS).toISOString(),
+      }),
+      record({
+        message: 'outside the window',
+        timestamp: new Date(Date.now() - 30 * HOUR_MS).toISOString(),
+      }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const bytes = await Fs.readFile(filePath);
+    // The gzip magic, which is what a reader would need a tool for
+    expect([bytes[0], bytes[1]]).not.toEqual([0x1f, 0x8b]);
+    const file = bytes.toString('utf8');
+    expect(file.startsWith('# elek.io Core log tail\n')).toBe(true);
+    expect(messagesOfFile(file)).toContain('inside the window');
+    expect(messagesOfFile(file)).not.toContain('outside the window');
+  });
+
+  it('replaces a file already at the path', async function () {
+    const { core } = createTmpCore();
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+    await Fs.writeFile(filePath, 'an older tail of this app', 'utf8');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    expect(file).not.toContain('an older tail of this app');
+    expect(messagesOfFile(file)).toContain('Collecting a log tail');
+  });
+
+  it('holds the records of the gzipped tail and nothing else', async function () {
+    const { core } = createTmpCore();
+    await seedLogFile(core.util.pathTo.logs, logFileName(1), [
+      record({
+        message: 'Created entry a3f',
+        attributes: { 'elek.entry.id': 'a3f' },
+        timestamp: new Date(Date.now() - 3 * HOUR_MS).toISOString(),
+      }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+    const tail = await core.logger.tail();
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    const seeded = (entry: LogRecord) => entry.message === 'Created entry a3f';
+    // Every line of the file is that header or a record, and the records
+    // are the gzipped tail's own
+    expect(headerOf(file)).toHaveLength(3);
+    expect(headerOf(file).length + recordsOfFile(file).length).toBe(
+      file.trimEnd().split('\n').length
+    );
+    expect(recordsOfFile(file).filter(seeded)).toEqual(
+      recordsOf(tail).filter(seeded)
+    );
+  });
+
+  it('masks what the gzipped tail masks, so the file carries no more', async function () {
+    const { core } = createTmpCore();
+    const path = Path.join(Os.homedir(), 'elek.io', 'projects', 'a3f.json');
+    await seedLogFile(core.util.pathTo.logs, logFileName(1), [
+      record({
+        message: `Created file "${path}"`,
+        attributes: { 'file.path': path },
+      }),
+      record({
+        message: 'Cloning https://nils:ghp_notreal@github.com/a/b.git',
+      }),
+      record({ message: 'Reached out to mara@autohaus-ebersfelde.de.' }),
+      record({
+        message: 'Executed "git commit --author=John Doe <john.doe@test.com>"',
+      }),
+    ]);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    expect(file).not.toContain(Os.homedir());
+    expect(messagesOfFile(file)).toContain(
+      `Created file "${Path.join('~', 'elek.io', 'projects', 'a3f.json')}"`
+    );
+    expect(file).not.toContain('ghp_notreal');
+    expect(file).toContain('https://[redacted]@github.com/a/b.git');
+    expect(file).not.toContain('mara@autohaus-ebersfelde.de');
+    expect(file).toContain('[email]');
+    expect(file).not.toContain('John Doe');
+    expect(file).toContain('--author=[redacted]');
+  });
+
+  it('says in the file which window it covers', async function () {
+    const { core } = createTmpCore();
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const covered = windowOf(await Fs.readFile(filePath, 'utf8'));
+    expect(Date.parse(covered.to) - Date.parse(covered.from)).toBe(DAY_MS);
+    // The window ends when the file was written, which is what a reader
+    // joins the records against
+    expect(Date.now() - Date.parse(covered.to)).toBeLessThan(DAY_MS);
+    for (const entry of recordsOfFile(await Fs.readFile(filePath, 'utf8'))) {
+      expect(Date.parse(entry.timestamp)).toBeGreaterThanOrEqual(
+        Date.parse(covered.from)
+      );
+      expect(Date.parse(entry.timestamp)).toBeLessThanOrEqual(
+        Date.parse(covered.to)
+      );
+    }
+  });
+
+  it('says in the file that no record of the window went', async function () {
+    const { core } = createTmpCore();
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    expect(headerOf(await Fs.readFile(filePath, 'utf8'))).toContain(
+      '# Core dropped no record of that window.'
+    );
+  });
+
+  it('says in the file that the oldest records went when the ceiling bit', async function () {
+    const { core } = createTmpCore();
+    const filler = 'x'.repeat(1000);
+    await seedLogFile(
+      core.util.pathTo.logs,
+      logFileName(1),
+      Array.from({ length: 5000 }, (_unused, index) =>
+        record({
+          message: `${index} ${filler}`,
+          timestamp: new Date(Date.now() - 12 * HOUR_MS + index).toISOString(),
+        })
+      )
+    );
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    const file = await Fs.readFile(filePath, 'utf8');
+    expect(headerOf(file)).toContain(
+      '# Core dropped the oldest records of that window to stay under the size limit.'
+    );
+    expect(messagesOfFile(file)).toContain(`4999 ${filler}`);
+    expect(messagesOfFile(file)).not.toContain(`0 ${filler}`);
+  });
+});
+
+describe('what a saved tail refuses', function () {
+  it('refuses a folder that does not exist, naming the reason and the path', async function () {
+    const { core } = createTmpCore();
+    const filePath = Path.join(await saveDir(), 'no-such-folder', 'tail.txt');
+
+    const error = await refusalOf(core.logger.saveTail({ filePath }));
+
+    expect(error.type).toBe('Internal');
+    expect(error.message).toContain('no such file or directory');
+    expect(error.message).toContain(filePath);
+  });
+
+  // chmod does not take a write permission away on Windows, so the folder
+  // this needs cannot be set up there
+  it.skipIf(process.platform === 'win32')(
+    'refuses a folder it cannot write to, naming the reason and the path',
+    async function () {
+      const { core } = createTmpCore();
+      const dir = Path.join(await saveDir(), 'read-only');
+      await Fs.mkdirp(dir);
+      await Fs.chmod(dir, 0o500);
+      const filePath = Path.join(dir, 'tail.txt');
+
+      const error = await refusalOf(core.logger.saveTail({ filePath }));
+      await Fs.chmod(dir, 0o700);
+
+      expect(error.type).toBe('Internal');
+      expect(error.message).toContain('permission denied');
+      expect(error.message).toContain(filePath);
+    }
+  );
+
+  it('refuses props it does not know, before it reads a log file', async function () {
+    const { core } = createTmpCore();
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const props = { filePath, keepRecords: 10 } as SaveLogTailProps;
+    const error = await refusalOf(core.logger.saveTail(props));
+
+    expect(error.type).toBe('BadRequest');
+    expect(error.message).toContain('keepRecords');
+    expect(await Fs.pathExists(filePath)).toBe(false);
+  });
+});
+
+describe('where a saved tail does not write', function () {
+  it('saves while Core is read-only', async function () {
+    const { core } = createTmpCore({ isReadOnly: true });
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    expect(messagesOfFile(await Fs.readFile(filePath, 'utf8'))).toContain(
+      'Collecting a log tail'
+    );
+  });
+
+  it('saves on a provisioned copy and writes into no Project', async function () {
+    // The call names no Project, so a provisioned copy is in the data
+    // directory rather than in the call. What it must not do is write there
+    const remoteProject = await createProject('Remote Project');
+    const remotePath = await createBareRemoteOf(remoteProject.id);
+    const { core } = createTmpCore();
+    await core.projects.provision({
+      id: remoteProject.id,
+      url: remotePath,
+      ref: 'draft',
+    });
+    const before = await filesUnder(core.util.pathTo.projects);
+    const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+    await core.logger.saveTail({ filePath });
+
+    expect(
+      (await core.projects.read({ id: remoteProject.id })).isProvisioned
+    ).toBe(true);
+    expect(await Fs.pathExists(filePath)).toBe(true);
+    expect(await filesUnder(core.util.pathTo.projects)).toEqual(before);
   });
 });

@@ -11,6 +11,7 @@ import type { LogCloseResult, LogClosePart } from '../index.node.js';
 import { type ElekIoCoreOptions } from '../schema/index.js';
 import { redactUrlCredentials } from '../util/git.js';
 import type { PathTo } from '../util/node.js';
+import { CoreError } from '../util/shared.js';
 import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
 import {
   DAY_MS,
@@ -32,12 +33,14 @@ import type {
   LogRecord,
   LogResource,
   LogTail,
+  SaveLogTailProps,
 } from '../schema/logSchema.js';
 import {
   logConsoleTransportSchema,
   logRecordSchema,
   logSchema,
   logSourceSchema,
+  saveLogTailSchema,
 } from '../schema/logSchema.js';
 
 /**
@@ -169,6 +172,64 @@ export class LogService {
    * @see ../../contributing/logging.md
    */
   public async tail(): Promise<LogTail> {
+    const collected = await this.collectTail();
+    const data = await gzip(Buffer.from(collected.records, 'utf8'));
+
+    return {
+      encoding: 'gzip+base64',
+      from: collected.from,
+      to: collected.to,
+      isTruncated: collected.isTruncated,
+      data: data.toString('base64'),
+    };
+  }
+
+  /**
+   * Writes the same window as a plain text file at `filePath`, for an
+   * application whose User saves their diagnostics and reads what they
+   * send. Three comment lines say what the file is, which window it
+   * covers and whether the oldest records went, then the records follow.
+   *
+   * Nothing is written inside a Project, so it works in read-only mode and
+   * on a provisioned copy. Throws `BadRequest` for props it refuses and
+   * `Internal` naming the reason and the path for a file it cannot write.
+   *
+   * @see ../../contributing/logging.md
+   */
+  public async saveTail(props: SaveLogTailProps): Promise<void> {
+    const parsed = saveLogTailSchema.safeParse(props);
+    if (parsed.success === false) {
+      throw CoreError.badRequest(parsed.error.message, parsed.error);
+    }
+
+    const collected = await this.collectTail();
+
+    try {
+      await Fs.writeFile(
+        parsed.data.filePath,
+        LogService.toTailFile(collected),
+        'utf8'
+      );
+    } catch (error) {
+      // The reason and the path are what the filesystem's own error says,
+      // and `assets.save()` hands the same one over as `Internal`
+      throw CoreError.fromUnknown(error);
+    }
+  }
+
+  /**
+   * Collects the window both `tail()` and `saveTail()` hand over, so the
+   * two cannot drift apart. It writes before it reads: an info record
+   * marking where the tail ended, then a yielded macrotask, a hedge
+   * against winston's missing per-transport flush.
+   *
+   * The scrubbers mask the home directory, a git signature, a credential in
+   * a URL and an address, and drop secret-named keys. Ids, paths and
+   * timestamps stay exact, so a tail is still personal data.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private async collectTail(): Promise<CollectedTail> {
     // winston hands a record to a write stream and there is no per
     // transport flush, so a tail collected right after a crash can stop
     // short of the lines it was collected for. Yielding a macrotask gives
@@ -206,15 +267,35 @@ export class LogService {
       );
     }
 
-    const data = await gzip(Buffer.from(buffer.end(), 'utf8'));
-
     return {
-      encoding: 'gzip+base64',
+      records: buffer.end(),
       from: from.toISOString(),
       to: to.toISOString(),
       isTruncated: buffer.isTruncated,
-      data: data.toString('base64'),
     };
+  }
+
+  /**
+   * The saved file: a comment header, then the records as they are.
+   *
+   * The header answers what `tail()` answers beside the records, because a
+   * reader of the file has nothing else to read it from. It is comment
+   * lines rather than a record of its own, so the file says it in words
+   * and no line of it claims to be something a log file holds.
+   */
+  private static toTailFile(collected: CollectedTail): string {
+    const dropped = collected.isTruncated
+      ? 'Core dropped the oldest records of that window to stay under the size limit.'
+      : 'Core dropped no record of that window.';
+
+    return `${[
+      '# elek.io Core log tail',
+      `# Covers ${collected.from} to ${collected.to}.`,
+      `# ${dropped}`,
+      collected.records,
+    ]
+      .filter((part) => part !== '')
+      .join('\n')}\n`;
   }
 
   /**
@@ -831,3 +912,17 @@ type LogResourceBase = Omit<LogResource, 'service.name'>;
 
 /** How much of a record was rewritten, and how much of it went */
 type RedactionCounts = { masked: number; redacted: number };
+
+/**
+ * One collected window, before it is gzipped or written as a file.
+ *
+ * `records` is the collapsed, scrubbed window as one JSON object per line,
+ * which is what `LogTail.data` carries gzipped. The other three are
+ * `LogTail`'s own, so both callers answer the same window.
+ */
+type CollectedTail = {
+  records: string;
+  from: string;
+  to: string;
+  isTruncated: boolean;
+};

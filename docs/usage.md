@@ -182,6 +182,35 @@ Nothing goes silently. What was replaced says what it was (`~`, `[redacted]`, `[
 
 **A tail is still personal data.** The ids in it resolve against the repository, which makes it pseudonymized rather than anonymous. Scrubbing lowers what a tail carries. It does not change what it is. Ask for consent before collecting one, and decide how long you keep one.
 
+#### Saving the tail as a file
+
+`core.logger.saveTail()` writes the same window as a plain text file, for a button that saves the diagnostics with no network involved:
+
+```typescript
+await core.logger.saveTail({ filePath: '/home/you/Desktop/elek-io-log.txt' });
+```
+
+The file opens with three comment lines and carries the records below them, one JSON object per line:
+
+```text
+# elek.io Core log tail
+# Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.
+# Core dropped no record of that window.
+{"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
+```
+
+The header says what the call answers beside the records, because whoever opens the file reads them from nowhere else. Where the ceiling bit, its third line says that the oldest records of the window went instead.
+
+The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
+
+What the call does with the path, which is the contract of [`core.assets.save()`](./asset-management.md#reading-and-extracting):
+
+- A relative path resolves against the working directory of the process, and the parent folder has to exist.
+- A file already at the path is replaced.
+- Nothing is written inside a Project, so the call works in read-only mode and on a provisioned copy.
+
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing or that Core cannot write to, naming the reason and the path.
+
 #### Masking a text of your own
 
 `core.logger.mask()` runs those same rules over any string, so an application showing text Core wrote keeps no copy of them:

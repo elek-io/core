@@ -278,7 +278,7 @@ Three rules hold:
 
 ## Handing a log file over
 
-[`core.logger.tail()`](../src/service/LogService.ts) reads the last 24 hours of log files back as one gzipped blob. It is what a report attaches when a User consented to it, and equally what a "save my diagnostics to a file" button writes out with no network involved, which is why it lives on the logger and is public rather than sitting inside the reporting service.
+[`core.logger.tail()`](../src/service/LogService.ts) reads the last 24 hours of log files back as one gzipped blob, which is what a report attaches when a User consented to it. `saveTail()` writes the same window as a plain text file, which is what a "save my diagnostics" button needs with no network. Both are public rather than inside the reporting service.
 
 The window comes back in order, oldest record first, because [replay is the point](#what-a-log-file-may-contain): a tail plus the repository says what the User did, in order, with the commit for every step. Ids, paths and timestamps stay exact for the same reason. Only the account name comes out of a path.
 
@@ -313,6 +313,21 @@ Three shapes the rules carry because of that reader, each a stack frame or a lin
 - **No Project and no User**, and it throws on no string. It is reached off `core.logger` rather than a service, so an application can mask before it has either.
 
 It masks a shape, never a meaning. A token on its own, a name a User typed and the content of an Entry pass through it untouched, which is why the call site rule above is still where a leak is decided.
+
+### The saved file says in words what the blob answers in fields
+
+`tail()` answers `from`, `to` and `isTruncated` beside the records. A file has no fields, and whoever opens it reads the window from nowhere else, so `saveTail()` writes three comment lines above the records and states the drop either way, which is [redact, do not remove](#the-sink-scrubs-what-the-call-site-could-not-decide) applied to the window.
+
+Two shapes were measured against `jq` and against a reader gating on `logRecordSchema`, which is what Core's own does:
+
+| Shape | What it costs |
+| --- | --- |
+| A first JSON line holding the three | `jq` reads the whole file, and the person it is written for reads three key names rather than a sentence |
+| Comment lines | `jq` wants `grep -v '^#'` ahead of it, and a gating reader skips them as it skips any line that is not a record |
+
+The file is plain text because a person reads what they attach, so the sentence won over the key names. Nothing in Core or in an application on it reads the file back, and a header record of its own was rejected: no line of this file may claim to be something a log file held.
+
+**One collector, two callers.** `collectTail()` holds the marker, the window, the collapse and the ceiling. `tail()` gzips what it returns and `saveTail()` writes it, so a scrubber can never be missing from one of them.
 
 ### Collapsing what repeated is the algorithm
 

@@ -1,6 +1,6 @@
 # Error handling
 
-All services throw `CoreError` on failure, except `core.logger`, which throws a `ZodError` for props it refuses, see [A key a call does not know](#a-key-a-call-does-not-know). `CoreError` extends `Error` with a `type`, a `statusCode` and, where Core has a value for what it refused, a `reason`. The `ElekIoCore` constructor throws a `CoreError` of type `BadRequest` for invalid options too.
+All services throw `CoreError` on failure, except a `core.logger` call that writes a record, which throws a `ZodError` for props it refuses, see [A key a call does not know](#a-key-a-call-does-not-know). `CoreError` extends `Error` with a `type`, a `statusCode` and, where Core has a value for what it refused, a `reason`. The `ElekIoCore` constructor throws `BadRequest` for invalid options too.
 
 ## CoreError
 
@@ -112,7 +112,7 @@ await core.collections.update({
 });
 ```
 
-`core.logger` refuses an unknown key too, with the `ZodError` itself rather than a `CoreError`, the same way it already refuses a `source` it does not know. Its `meta` stays free, so an attribute name is no key of the call.
+`core.logger.debug()`, `info()`, `warn()` and `error()` refuse an unknown key too, with the `ZodError` itself rather than a `CoreError`, the same way they already refuse a `source` they do not know. Their `meta` stays free, so an attribute name is no key of the call. `core.logger.saveTail()` writes a file rather than a record and refuses with `BadRequest`, as every other call does.
 
 Reading a file is not a call, so the refusal of an unknown key never stops a Project an older Core wrote from reading or upgrading. The local API answers `422` for a query parameter it does not know, see [`local-api.md`](./local-api.md#responses-and-errors).
 
