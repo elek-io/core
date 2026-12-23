@@ -135,7 +135,7 @@ function logServiceWhoseLoggerNeverFinishes(): LogService {
  * Node unpipes a transport that raised, which closes it, and winston
  * re-emits the error on the logger, where the listener Core registers
  * records what it was and writes the record naming it. So the emit answers
- * rather than throwing, which is the whole of what this story changed.
+ * rather than throwing it back at whoever raised it.
  *
  * It takes what an `error` event carries, which is anything an emitter
  * passes it, rather than an `Error` alone.
