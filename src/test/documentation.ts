@@ -445,7 +445,7 @@ function changeBumpsOf(declared: Map<string, string[]>): {
 }
 
 /** What the coverage rule reads. A test documents nobody, so it is left out. */
-const productionSourceFiles = () =>
+export const productionSourceFiles = () =>
   sourceFiles().filter(
     (file) => !file.endsWith('.test.ts') && !file.startsWith('src/test/')
   );

@@ -2,16 +2,21 @@ import { readChangesets } from '@changesets/read';
 import Fs from 'fs-extra';
 import Path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { productionSourceFiles, readFile } from '../test/documentation.js';
 import { schemaNamed } from '../test/schemaNamed.js';
 import { createPathTo } from '../util/node.js';
 import * as schemas from './index.js';
 
-/** One stored file: the schema that reads it, and the path Core builds it at */
+/** One stored file: the schema that reads it, and the paths Core builds it at */
 interface StoredFile {
   schema: string;
-  /** The member of `createPathTo` that builds it, where Core builds one */
-  path?: string;
+  /**
+   * The members of `createPathTo` that build it. More than one where Core
+   * builds the file under the data directory and under a folder it is given.
+   */
+  paths: string[];
 }
 
 /**
@@ -26,35 +31,42 @@ interface StoredFile {
  * @see ../../contributing/testing.md
  */
 const storedFiles: Record<string, StoredFile> = {
-  'project.json': { schema: 'projectFileSchema', path: 'projectFile' },
-  'assets/<id>.json': { schema: 'assetFileSchema', path: 'assetFile' },
+  // Under the data directory, and under the folder of a clone or a
+  // provisioned copy that `projectFileIn` is given
+  'project.json': {
+    schema: 'projectFileSchema',
+    paths: ['projectFile', 'projectFileIn'],
+  },
+  'assets/<id>.json': { schema: 'assetFileSchema', paths: ['assetFile'] },
   'collections/<id>/collection.json': {
     schema: 'collectionFileSchema',
-    path: 'collectionFile',
+    paths: ['collectionFile'],
   },
   'collections/<id>/<id>.json': {
     schema: 'entryFileSchema',
-    path: 'entryFile',
+    paths: ['entryFile'],
   },
   'components/<id>/component.json': {
     schema: 'componentFileSchema',
-    path: 'componentFile',
+    paths: ['componentFile'],
   },
   'contracts/<id>/contract.json': {
     schema: 'contractFileSchema',
-    path: 'contractFile',
+    paths: ['contractFile'],
   },
   'contracts/<id>/<version>.json': {
     schema: 'contractVersionFileSchema',
-    path: 'contractVersionFile',
+    paths: ['contractVersionFile'],
   },
   'destinations/<id>/destination.json': {
     schema: 'destinationFileSchema',
-    path: 'destinationFile',
+    paths: ['destinationFile'],
   },
-  'user.json': { schema: 'userFileSchema', path: 'userFile' },
-  // A theme's own repository holds it, so Core builds no path to it
-  'elek.contract.json': { schema: 'contractSchema' },
+  'user.json': { schema: 'userFileSchema', paths: ['userFile'] },
+  'elek.contract.json': {
+    schema: 'contractSchema',
+    paths: ['themeContractFileIn'],
+  },
 };
 
 /**
@@ -67,8 +79,29 @@ const notStored: Record<string, string> = {
     'the least a `project.json` satisfies for its Core version to be read',
 };
 
+/**
+ * A `.json` path `createPathTo` builds that holds no stored file, each with
+ * why no shape rule covers it
+ */
+const notCompared: Record<string, string> = {
+  copiedAssetsFileIn:
+    'the record one build of a site wrote, which the next build writes again from the Assets it copied',
+};
+
 /** The names this file judges, which is every schema named after a file */
 const namedAfterAFile = /FileSchema$/;
+
+/** The one production file that may name a path to a file Core stores */
+const pathBuilder = 'src/util/node.ts';
+
+/** The calls that build a path, read on the `node:path` import of a file */
+const pathCalls = new Set(['join', 'resolve']);
+
+/** What the last segment of a path to a stored file ends in */
+const jsonExtension = '.json';
+
+/** A part of a template only a variable carries, which this check cannot read */
+const unreadablePart = '\u0000';
 
 /** The package a changeset names to bump Core */
 const corePackage = '@elek-io/core';
@@ -217,35 +250,51 @@ function differenceOf(changed: string[], unreadable: string[]): string {
   return said.join(', and ');
 }
 
-/** The path shape of one `createPathTo` member, without the data directory */
+/** Whether a path's last segment names a JSON file rather than an extension */
+function namesAJsonFile(path: string): boolean {
+  const name = path.split(/[/\\]/).at(-1) ?? '';
+  return name.endsWith(jsonExtension) && name !== jsonExtension;
+}
+
+/**
+ * The path shape of one `createPathTo` member, which is what its path holds
+ * below the root it starts in: the Project folder, the data directory or a
+ * root the member was given, whichever of them is the longest it starts in
+ */
 function pathShapeOf(
   pathTo: ReturnType<typeof createPathTo>,
   dataDir: string,
   name: string
 ) {
   const member: unknown = Reflect.get(pathTo, name);
-  const built: unknown =
+  const args: string[] =
     typeof member === 'function'
-      ? Reflect.apply(
-          member,
-          pathTo,
-          Array.from({ length: member.length }).fill('<id>')
-        )
-      : member;
+      ? Array.from<string>({ length: member.length }).fill('<id>')
+      : [];
+  const built: unknown =
+    typeof member === 'function' ? Reflect.apply(member, pathTo, args) : member;
   if (typeof built !== 'string') return undefined;
-  const project = pathTo.project('<id>');
-  const base = built.startsWith(project) ? project : dataDir;
+  const base = [pathTo.project('<id>'), dataDir, ...args]
+    .filter((root) => built.startsWith(root))
+    .toSorted((one, other) => other.length - one.length)
+    .at(0);
+  if (base === undefined) return undefined;
   return Path.relative(base, built).replaceAll('\\', '/');
 }
 
-/** Every `.json` path Core builds, by the member of `createPathTo` it is */
+/**
+ * Every path `createPathTo` builds that names a `.json` file, by the member
+ * it is. Read by the path it builds rather than by the member's name, so a
+ * member named anything at all is judged.
+ */
 function pathShapes(): Record<string, string | undefined> {
   const dataDir = '<data>';
   const pathTo = createPathTo(dataDir);
   const shapes: Record<string, string | undefined> = {};
   for (const name of Object.keys(pathTo)) {
-    if (!name.endsWith('File')) continue;
-    shapes[name] = pathShapeOf(pathTo, dataDir, name);
+    const shape = pathShapeOf(pathTo, dataDir, name);
+    if (shape === undefined || !namesAJsonFile(shape)) continue;
+    shapes[name] = shape;
   }
   return shapes;
 }
@@ -254,12 +303,128 @@ function pathShapes(): Record<string, string | undefined> {
 function pathsOfTheList(): Record<string, string | undefined> {
   const paths: Record<string, string | undefined> = {};
   for (const [file, stored] of Object.entries(storedFiles)) {
-    if (stored.path === undefined) continue;
-    // Every parameter of a path member is an id, but the version of the
-    // Contract copy, which the list names for the reader
-    paths[stored.path] = file.replaceAll('<version>', '<id>');
+    for (const member of stored.paths) {
+      // Every parameter of a path member is an id, but the version of the
+      // Contract copy, which the list names for the reader
+      paths[member] = file.replaceAll('<version>', '<id>');
+    }
   }
   return paths;
+}
+
+const parsedSources = new Map<string, ts.SourceFile>();
+
+/** One of Core's sources as TypeScript's own parser reads it, parsed once */
+function parsedSource(file: string): ts.SourceFile {
+  const held = parsedSources.get(file);
+  if (held !== undefined) return held;
+  const parsed = ts.createSourceFile(
+    file,
+    readFile(file),
+    ts.ScriptTarget.Latest,
+    true
+  );
+  parsedSources.set(file, parsed);
+  return parsed;
+}
+
+/** Every `const` of Core's sources holding one string, by the name it has */
+function nameConstants(): Map<string, string> {
+  const constants = new Map<string, string>();
+  for (const file of productionSourceFiles()) {
+    for (const statement of parsedSource(file).statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declared of statement.declarationList.declarations) {
+        const value = declared.initializer;
+        if (value === undefined || !ts.isStringLiteralLike(value)) continue;
+        if (!ts.isIdentifier(declared.name)) continue;
+        constants.set(declared.name.text, value.text);
+      }
+    }
+  }
+  return constants;
+}
+
+/**
+ * What an expression spells out, with every part only a variable carries
+ * marked. Core's own code writes a file name as a literal, as a template or
+ * as the name constant one of those was given.
+ */
+function spelledOut(
+  node: ts.Expression,
+  constants: Map<string, string>
+): string | undefined {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isIdentifier(node)) return constants.get(node.text);
+  if (!ts.isTemplateExpression(node)) return undefined;
+  return node.templateSpans.reduce(
+    (text, span) => `${text}${unreadablePart}${span.literal.text}`,
+    node.head.text
+  );
+}
+
+/** The file Core stores that an expression names, and nothing for any other */
+function storedFileNamedBy(
+  node: ts.Expression,
+  constants: Map<string, string>
+): string | undefined {
+  const text = spelledOut(node, constants);
+  if (text === undefined || !namesAJsonFile(text)) return undefined;
+  const name = text.split(/[/\\]/).at(-1) ?? '';
+  return name.includes(unreadablePart) ? undefined : name;
+}
+
+/** Whether a call builds a path, on the `node:path` import the file holds */
+function buildsAPath(node: ts.CallExpression, pathImport: string): boolean {
+  const called = node.expression;
+  return (
+    ts.isPropertyAccessExpression(called) &&
+    ts.isIdentifier(called.expression) &&
+    called.expression.text === pathImport &&
+    pathCalls.has(called.name.text)
+  );
+}
+
+/** The name a file's `node:path` import carries, and nothing without one */
+function pathImportOf(source: ts.SourceFile): string | undefined {
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    if (!ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== 'node:path') continue;
+    const name = statement.importClause?.name;
+    if (name !== undefined) return name.text;
+  }
+  return undefined;
+}
+
+/**
+ * Every place outside `src/util/node.ts` where Core's own code builds a path
+ * naming a file it stores, by the file and the line it is on
+ */
+function storedPathsBuiltElsewhere(): string[] {
+  const constants = nameConstants();
+  const found: string[] = [];
+  for (const file of productionSourceFiles()) {
+    if (file === pathBuilder) continue;
+    const source = parsedSource(file);
+    const pathImport = pathImportOf(source);
+    if (pathImport === undefined) continue;
+    const walk = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && buildsAPath(node, pathImport)) {
+        for (const argument of node.arguments) {
+          const name = storedFileNamedBy(argument, constants);
+          if (name === undefined) continue;
+          const at = source.getLineAndCharacterOfPosition(
+            argument.getStart(source)
+          );
+          found.push(`${file}:${at.line + 1} builds a path to ${name}`);
+        }
+      }
+      ts.forEachChild(node, walk);
+    };
+    walk(source);
+  }
+  return found.toSorted();
 }
 
 /** What one changeset says about one package, which is all this file reads */
@@ -320,15 +485,28 @@ describe('the files Core stores', function () {
     ).toEqual([]);
   });
 
-  it('is on the list with the path Core builds it at', function () {
+  it('is on the list with the paths Core builds it at', function () {
+    const built = pathShapes();
+    const compared = Object.fromEntries(
+      Object.entries(built).filter(([name]) => notCompared[name] === undefined)
+    );
+
     expect(
-      pathShapes(),
-      'Every file path `createPathTo` builds is a file Core stores, so each one belongs on the list of this test under the path it builds. See contributing/testing.md.'
+      compared,
+      'Every `.json` path `createPathTo` builds names a file Core stores, so each one belongs on the list of this test under the path it builds. One that holds no stored file is named beside the list instead. See contributing/testing.md.'
     ).toEqual(pathsOfTheList());
 
-    // The one stored file Core builds no path to, because a theme's own
-    // repository holds it
-    expect(schemas.CONTRACT_FILE_NAME).toBe('elek.contract.json');
+    expect(
+      Object.keys(notCompared).filter((name) => built[name] === undefined),
+      'A name beside the list answers for a `.json` path `createPathTo` builds, so a renamed or dropped member is named there for nothing. See contributing/testing.md.'
+    ).toEqual([]);
+  });
+
+  it('is built in src/util/node.ts and in no other production file', function () {
+    expect(
+      storedPathsBuiltElsewhere(),
+      `Every path to a file Core stores is built in ${pathBuilder}, so a new stored file reaches the list of this test whatever its schema is named. Add a builder beside \`createPathTo\` and call that. See contributing/testing.md.`
+    ).toEqual([]);
   });
 });
 
