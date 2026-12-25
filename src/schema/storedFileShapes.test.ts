@@ -509,10 +509,36 @@ function storedPathsBuiltElsewhere(): string[] {
   return found.toSorted();
 }
 
+/** Whether a statement carries the `export` keyword */
+function isExported(statement: ts.Statement): boolean {
+  if (!ts.canHaveModifiers(statement)) return false;
+  return (ts.getModifiers(statement) ?? []).some(
+    (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword
+  );
+}
+
 /**
- * Every function `src/util/node.ts` exports that builds a path to a `.json`
- * file, with the file it names, by the name the function has. `createPathTo`
- * itself is left out, because this test reads the paths of its return.
+ * What one statement declares, by the name it declares it under. A function
+ * and a `const` holding one both build a path, so both are read.
+ */
+function exportedNamesOf(statement: ts.Statement): [string, ts.Node][] {
+  if (ts.isFunctionDeclaration(statement)) {
+    if (statement.name === undefined) return [];
+    return [[statement.name.text, statement]];
+  }
+  if (!ts.isVariableStatement(statement)) return [];
+  const declared: [string, ts.Node][] = [];
+  for (const declaration of statement.declarationList.declarations) {
+    if (!ts.isIdentifier(declaration.name)) continue;
+    declared.push([declaration.name.text, declaration]);
+  }
+  return declared;
+}
+
+/**
+ * Every name `src/util/node.ts` exports that builds a path to a `.json`
+ * file, with the file it names. `createPathTo` itself is left out, because
+ * this test reads the paths of its return.
  */
 function exportedPathBuilders(): Record<string, string> {
   const source = parsedSource(pathBuilder);
@@ -521,17 +547,14 @@ function exportedPathBuilders(): Record<string, string> {
   const constants = nameConstants();
   const builders: Record<string, string> = {};
   for (const statement of source.statements) {
-    if (!ts.isFunctionDeclaration(statement)) continue;
-    if (statement.name === undefined) continue;
-    if (statement.name.text === pathFactory) continue;
-    const isExported = (ts.getModifiers(statement) ?? []).some(
-      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword
-    );
-    if (!isExported) continue;
-    const built = storedFilesNamedIn(statement, source, pathImport, constants);
-    const names = [...new Set(built.map((one) => one.name))].toSorted();
-    if (names.length === 0) continue;
-    builders[statement.name.text] = names.join(', ');
+    if (!isExported(statement)) continue;
+    for (const [name, declared] of exportedNamesOf(statement)) {
+      if (name === pathFactory) continue;
+      const built = storedFilesNamedIn(declared, source, pathImport, constants);
+      const names = [...new Set(built.map((one) => one.name))].toSorted();
+      if (names.length === 0) continue;
+      builders[name] = names.join(', ');
+    }
   }
   return builders;
 }
