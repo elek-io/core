@@ -354,8 +354,8 @@ A patch of Core changes the shape of no file it stores, so an editor on another 
 | --- | --- |
 | A shape differs, and `.changeset/` holds no minor and no major for Core | Fails, naming each file whose shape changed |
 | A shape differs, and `.changeset/` holds a minor or a major for Core | Skips the comparison, because a minor may change any shape |
-| A schema named `*FileSchema`, or a `.json` path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the paths it has |
-| A path to a `.json` file built in a production file other than `src/util/node.ts` | Fails, naming the file and the line, so a new stored file reaches the row above |
+| A schema named `*FileSchema`, or a `.json` path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the paths it has, and a schema or a path no stored file needs is named beside the list |
+| A path built outside `src/util/node.ts` that names a `.json` file, where Core's own code writes the name | Fails, naming the file and the line, so a new stored file reaches the row above |
 | A part of a stored file that JSON Schema cannot show | Fails whatever waits in `.changeset/`, because the shapes are read outside the comparison |
 | The copy is missing | Fails, naming the copy, because no run but the version step of a release writes one |
 
