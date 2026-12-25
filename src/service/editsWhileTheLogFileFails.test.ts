@@ -13,8 +13,9 @@ import {
 import { uuid } from '../util/shared.js';
 
 /**
- * What a log file that failed costs the work itself: nothing. A host opens a
- * Project, edits it and saves it the way it does with a log file that works.
+ * What a log file that failed costs a Project's own calls: nothing. A host
+ * opens a Project, edits it and saves it the way it does with a log file
+ * that works.
  *
  * The hosts of LogService.test.ts prove that the process survives and says
  * what failed, through records alone. This runs the Project calls a person's
@@ -65,8 +66,8 @@ async function editsAProject(core: ElekIoCore): Promise<ProjectAnswer> {
 
 /**
  * A Core whose log file cannot be opened at all: a file sits where the
- * `logs` directory belongs, which is the one planting that leaves the data
- * directory itself writable, so every Project step still runs under it.
+ * `logs` directory belongs, a planting that leaves the data directory
+ * itself writable, so every Project step still runs under it.
  *
  * Built here rather than through `createTmpCore`, because the file has to be
  * there before the constructor opens the log file.
