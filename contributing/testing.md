@@ -356,6 +356,8 @@ A patch of Core changes the shape of no file it stores, so an editor on another 
 | A shape differs, and `.changeset/` holds a minor or a major for Core | Skips the comparison, because a minor may change any shape |
 | A schema named `*FileSchema`, or a `.json` path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the paths it has, and a schema or a path no stored file needs is named beside the list |
 | A path built outside `src/util/node.ts` that names a `.json` file, where Core's own code writes the name | Fails, naming the file and the line, so a new stored file reaches the row above |
+| A builder of a `.json` path that `src/util/node.ts` exports and `createPathTo` does not return | Fails, naming the builder, so the path it builds reaches the row above |
+| A `.json` path `createPathTo` builds that starts in none of the roots below | Fails, naming the member, because no root says what the path holds |
 | A part of a stored file that JSON Schema cannot show | Fails whatever waits in `.changeset/`, because the shapes are read outside the comparison |
 | The copy is missing | Fails, naming the copy, because no run but the version step of a release writes one |
 
@@ -363,11 +365,18 @@ It reads `.changeset/` from disk, through `@changesets/read` with no ref, becaus
 
 ### Where a stored path is built
 
-Every path to a file Core stores is built in [`../src/util/node.ts`](../src/util/node.ts), beside `createPathTo`, which returns each builder under its own name. So the list of this test reaches a new stored file through the path Core builds it at, whatever its schema is named.
+Every path to a file Core stores is built in [`../src/util/node.ts`](../src/util/node.ts), by a builder `createPathTo` returns under its own name. So the list of this test reaches a new stored file through the path Core builds it at, whatever its schema is named.
 
-`projectFileIn`, `themeContractFileIn` and `copiedAssetsFileIn` take a root of their own rather than the data directory, because a clone of a Project, a theme repository and an Astro site each sit outside it.
+A builder that file exports and `createPathTo` does not return fails the suite, because no list reaches the path it builds. Each path a member builds starts in one of two roots:
 
-The check reads Core's production sources with TypeScript's own parser and refuses a `Path.join` or a `Path.resolve` that names a `.json` file in any other file. It reads a name Core's own code writes, as a literal, as a template or as a name constant. Two names it cannot read:
+- The data directory, or the Project folder below it.
+- A root the member is given. `projectFileIn`, `themeContractFileIn` and `copiedAssetsFileIn` each take one, because a clone of a Project, a theme repository and an Astro site sit outside the data directory.
+
+A `.json` path that starts anywhere else fails the suite too, naming the member, because no root says what the path holds.
+
+The check reads Core's production sources with TypeScript's own parser and refuses a `Path.join` or a `Path.resolve` that names a `.json` file in any other file. It reads the module under the name a file imports it with, a default, a namespace or a named import alike, and under `posix` and `win32` too.
+
+It reads a name Core's own code writes, as a literal, as a template or as a name constant. Two names it cannot read:
 
 - One only a variable carries, such as the file an export of content writes in [`../src/cli/exportAction.ts`](../src/cli/exportAction.ts).
 - One a caller hands Core whole, because no line of Core builds it.
