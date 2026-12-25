@@ -348,17 +348,29 @@ The CI gains are in the runner performance table above. The timeout of the day h
 
 A patch of Core changes the shape of no file it stores, so an editor on another patch of the same minor never drops what a teammate's Core saved.
 
-[`../src/schema/storedFileShapes.test.ts`](../src/schema/storedFileShapes.test.ts) holds every stored file with the schema that reads it and the path Core builds it at. It compares each shape with `src/schema/storedFileShapes.json`, the committed copy of those shapes, which only a release writes.
+[`../src/schema/storedFileShapes.test.ts`](../src/schema/storedFileShapes.test.ts) holds every stored file with the schema that reads it and the paths Core builds it at. It compares each shape with `src/schema/storedFileShapes.json`, the committed copy of those shapes, which only a release writes.
 
 | What the suite finds | What it does |
 | --- | --- |
 | A shape differs, and `.changeset/` holds no minor and no major for Core | Fails, naming each file whose shape changed |
 | A shape differs, and `.changeset/` holds a minor or a major for Core | Skips the comparison, because a minor may change any shape |
-| A schema named `*FileSchema`, or a file path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the path it has |
+| A schema named `*FileSchema`, or a `.json` path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the paths it has |
+| A path to a `.json` file built in a production file other than `src/util/node.ts` | Fails, naming the file and the line, so a new stored file reaches the row above |
 | A part of a stored file that JSON Schema cannot show | Fails whatever waits in `.changeset/`, because the shapes are read outside the comparison |
 | The copy is missing | Fails, naming the copy, because no run but the version step of a release writes one |
 
 It reads `.changeset/` from disk, through `@changesets/read` with no ref, because every job checks the repository out one commit deep and `changeset status` diffs against `main` first.
+
+### Where a stored path is built
+
+Every path to a file Core stores is built in [`../src/util/node.ts`](../src/util/node.ts), beside `createPathTo`, which returns each builder under its own name. So the list of this test reaches a new stored file through the path Core builds it at, whatever its schema is named.
+
+`projectFileIn`, `themeContractFileIn` and `copiedAssetsFileIn` take a root of their own rather than the data directory, because a clone of a Project, a theme repository and an Astro site each sit outside it.
+
+The check reads Core's production sources with TypeScript's own parser and refuses a `Path.join` or a `Path.resolve` that names a `.json` file in any other file. It reads a name Core's own code writes, as a literal, as a template or as a name constant. Two names it cannot read:
+
+- One only a variable carries, such as the file an export of content writes in [`../src/cli/exportAction.ts`](../src/cli/exportAction.ts).
+- One a caller hands Core whole, because no line of Core builds it.
 
 ### Only a release writes the copy
 
@@ -373,6 +385,7 @@ Whoever changes the shape of a stored file writes a minor or a major changeset f
 - A refinement, such as the `superRefine` of `collectionFileSchema`, which `z.toJSONSchema` drops without a word.
 - The Value rules `getValueSchemaFromFieldDefinition` derives from a field definition.
 - The log files, which no Core of another patch reads for content. `LogService` reads a record back through `logRecordSchema` to tail it, and a tail leaves out a record it cannot read.
+- The record of the Assets one build copied into a site. A build that cannot read it refuses and names the record and the two folders to delete, so no content is lost, and the list names the record beside the stored files.
 - Whoever picks the bump still judges a change to any of them.
 
 ### A zod update that writes a shape another way

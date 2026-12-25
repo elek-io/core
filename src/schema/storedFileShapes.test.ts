@@ -85,7 +85,7 @@ const notStored: Record<string, string> = {
  */
 const notCompared: Record<string, string> = {
   copiedAssetsFileIn:
-    'the record one build of a site wrote, which the next build writes again from the Assets it copied',
+    'the record of the Assets one build copied, which a build that cannot read it refuses rather than acting on',
 };
 
 /** The names this file judges, which is every schema named after a file */
