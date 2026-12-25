@@ -11,10 +11,13 @@ import {
   vi,
 } from 'vitest';
 import {
+  copiedAssetsFileIn,
   createPathTo,
   isNotEmpty,
   files,
   folders,
+  projectFileIn,
+  themeContractFileIn,
   cloudGitUrlOf,
   resolveCloudGitUrl,
   resolveCloudToken,
@@ -541,6 +544,28 @@ describe('createPathTo', () => {
     expect(pathTo.tmpAsset('a1', 'abc123', 'png')).toBe(
       Path.join(root, 'tmp', 'a1.abc123.png')
     );
+  });
+
+  it('builds the paths outside the data directory in the root it is given', () => {
+    const outside = Path.join(Os.tmpdir(), `elek-io-core-outside-${uuid()}`);
+
+    expect(projectFileIn(outside)).toBe(Path.join(outside, 'project.json'));
+    expect(themeContractFileIn(outside)).toBe(
+      Path.join(outside, 'elek.contract.json')
+    );
+    expect(copiedAssetsFileIn(outside, 'shop')).toBe(
+      Path.join(outside, 'src', 'elek', 'shop', 'copied-assets.json')
+    );
+  });
+
+  it('returns those three builders under their own name', () => {
+    expect(pathTo.projectFileIn).toBe(projectFileIn);
+    expect(pathTo.themeContractFileIn).toBe(themeContractFileIn);
+    expect(pathTo.copiedAssetsFileIn).toBe(copiedAssetsFileIn);
+
+    // The data directory's own `project.json` is the same file, built from
+    // the Project folder this data directory holds
+    expect(pathTo.projectFile('p1')).toBe(projectFileIn(pathTo.project('p1')));
   });
 
   it('yields disjoint paths for two different data directories', () => {

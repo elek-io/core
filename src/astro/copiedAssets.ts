@@ -52,15 +52,6 @@ export type CopiedAssets = z.infer<typeof copiedAssetsSchema>;
 const kinds = ['images', 'files'] as const;
 
 /**
- * Where a build records what it wrote, resolved from the Astro project root
- * and never from `imageDir` or `publicDir`, so moving either neither moves
- * nor hides the record. One Assets loader per alias writes it.
- */
-export function copiedAssetsPath(root: string, alias: string): string {
-  return Path.join(root, 'src', 'elek', alias, 'copied-assets.json');
-}
-
-/**
  * What the last build of this Project recorded, and nothing for a build that
  * recorded nothing yet, which is the ordinary case on a fresh checkout.
  *
