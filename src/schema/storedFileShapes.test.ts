@@ -4,9 +4,9 @@ import Path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { productionSourceFiles, readFile } from '../test/documentation.js';
+import { parsedSource, productionSourceFiles } from '../test/documentation.js';
 import { schemaNamed } from '../test/schemaNamed.js';
-import { createPathTo } from '../util/node.js';
+import * as pathBuilders from '../util/node.js';
 import * as schemas from './index.js';
 
 /** One stored file: the schema that reads it, and the paths Core builds it at */
@@ -96,6 +96,12 @@ const pathBuilder = 'src/util/node.ts';
 
 /** The calls that build a path, read on the `node:path` import of a file */
 const pathCalls = new Set(['join', 'resolve']);
+
+/** The platforms `node:path` carries the same calls under */
+const pathPlatforms = new Set(['posix', 'win32']);
+
+/** The one builder of `src/util/node.ts` this test reads by its return */
+const pathFactory = 'createPathTo';
 
 /** What the last segment of a path to a stored file ends in */
 const jsonExtension = '.json';
@@ -256,16 +262,27 @@ function namesAJsonFile(path: string): boolean {
   return name.endsWith(jsonExtension) && name !== jsonExtension;
 }
 
+/** What one `createPathTo` member builds, and where this test can read it */
+interface BuiltPath {
+  /** The whole path, as the member built it */
+  path: string;
+  /**
+   * What the path holds below the root it starts in, and nothing where it
+   * starts in no root this test knows
+   */
+  shape: string | undefined;
+}
+
 /**
- * The path shape of one `createPathTo` member, which is what its path holds
- * below the root it starts in: the Project folder, the data directory or a
- * root the member was given, whichever of them is the longest it starts in
+ * The path of one `createPathTo` member, with what it holds below the root it
+ * starts in: the Project folder, the data directory or a root the member was
+ * given, whichever of them is the longest it starts in
  */
-function pathShapeOf(
-  pathTo: ReturnType<typeof createPathTo>,
+function builtPathOf(
+  pathTo: ReturnType<typeof pathBuilders.createPathTo>,
   dataDir: string,
   name: string
-) {
+): BuiltPath | undefined {
   const member: unknown = Reflect.get(pathTo, name);
   const args: string[] =
     typeof member === 'function'
@@ -278,30 +295,42 @@ function pathShapeOf(
     .filter((root) => built.startsWith(root))
     .toSorted((one, other) => other.length - one.length)
     .at(0);
-  if (base === undefined) return undefined;
-  return Path.relative(base, built).replaceAll('\\', '/');
+  if (base === undefined) return { path: built, shape: undefined };
+  return {
+    path: built,
+    shape: Path.relative(base, built).replaceAll('\\', '/'),
+  };
 }
 
 /**
  * Every path `createPathTo` builds that names a `.json` file, by the member
- * it is. Read by the path it builds rather than by the member's name, so a
- * member named anything at all is judged.
+ * it is, and every member naming one whose root this test cannot read. Read
+ * by the path it builds rather than by the member's name, so a member named
+ * anything at all is judged.
  */
-function pathShapes(): Record<string, string | undefined> {
+function pathShapes(): { shapes: Record<string, string>; unrooted: string[] } {
   const dataDir = '<data>';
-  const pathTo = createPathTo(dataDir);
-  const shapes: Record<string, string | undefined> = {};
+  const pathTo = pathBuilders.createPathTo(dataDir);
+  const shapes: Record<string, string> = {};
+  const unrooted: string[] = [];
   for (const name of Object.keys(pathTo)) {
-    const shape = pathShapeOf(pathTo, dataDir, name);
-    if (shape === undefined || !namesAJsonFile(shape)) continue;
-    shapes[name] = shape;
+    const built = builtPathOf(pathTo, dataDir, name);
+    if (built === undefined) continue;
+    if (built.shape === undefined) {
+      if (namesAJsonFile(built.path)) {
+        unrooted.push(`${name} builds ${built.path}`);
+      }
+      continue;
+    }
+    if (!namesAJsonFile(built.shape)) continue;
+    shapes[name] = built.shape;
   }
-  return shapes;
+  return { shapes, unrooted };
 }
 
 /** The path of every stored file that Core builds one for, by its member */
-function pathsOfTheList(): Record<string, string | undefined> {
-  const paths: Record<string, string | undefined> = {};
+function pathsOfTheList(): Record<string, string> {
+  const paths: Record<string, string> = {};
   for (const [file, stored] of Object.entries(storedFiles)) {
     for (const member of stored.paths) {
       // Every parameter of a path member is an id, but the version of the
@@ -310,22 +339,6 @@ function pathsOfTheList(): Record<string, string | undefined> {
     }
   }
   return paths;
-}
-
-const parsedSources = new Map<string, ts.SourceFile>();
-
-/** One of Core's sources as TypeScript's own parser reads it, parsed once */
-function parsedSource(file: string): ts.SourceFile {
-  const held = parsedSources.get(file);
-  if (held !== undefined) return held;
-  const parsed = ts.createSourceFile(
-    file,
-    readFile(file),
-    ts.ScriptTarget.Latest,
-    true
-  );
-  parsedSources.set(file, parsed);
-  return parsed;
 }
 
 /** Every `const` of Core's sources holding one string, by the name it has */
@@ -374,27 +387,105 @@ function storedFileNamedBy(
   return name.includes(unreadablePart) ? undefined : name;
 }
 
-/** Whether a call builds a path, on the `node:path` import the file holds */
-function buildsAPath(node: ts.CallExpression, pathImport: string): boolean {
-  const called = node.expression;
+/**
+ * How one file reaches `node:path`, which is the import style it is written
+ * in. Core's own convention is the default import, and a file may hold the
+ * namespace and the calls at once.
+ */
+interface PathImport {
+  /** Every name the file holds the module or one of its platforms under */
+  namespaces: Set<string>;
+  /** Every name the file calls `join` or `resolve` under, with no namespace */
+  calls: Set<string>;
+}
+
+/** Whether an expression is a file's `node:path`, or a platform of it */
+function namesThePathImport(
+  node: ts.Expression,
+  pathImport: PathImport
+): boolean {
+  if (ts.isIdentifier(node)) return pathImport.namespaces.has(node.text);
   return (
-    ts.isPropertyAccessExpression(called) &&
-    ts.isIdentifier(called.expression) &&
-    called.expression.text === pathImport &&
-    pathCalls.has(called.name.text)
+    ts.isPropertyAccessExpression(node) &&
+    pathPlatforms.has(node.name.text) &&
+    ts.isIdentifier(node.expression) &&
+    pathImport.namespaces.has(node.expression.text)
   );
 }
 
-/** The name a file's `node:path` import carries, and nothing without one */
-function pathImportOf(source: ts.SourceFile): string | undefined {
+/** Whether a call builds a path, on the `node:path` import the file holds */
+function buildsAPath(node: ts.CallExpression, pathImport: PathImport): boolean {
+  const called = node.expression;
+  if (ts.isIdentifier(called)) return pathImport.calls.has(called.text);
+  return (
+    ts.isPropertyAccessExpression(called) &&
+    pathCalls.has(called.name.text) &&
+    namesThePathImport(called.expression, pathImport)
+  );
+}
+
+/**
+ * How a file reaches `node:path`, and nothing where it does not import it.
+ * A default and a namespace import both carry the module under one name, and
+ * a named import carries a call or a platform under the name it is given.
+ */
+function pathImportOf(source: ts.SourceFile): PathImport | undefined {
+  const namespaces = new Set<string>();
+  const calls = new Set<string>();
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
     if (!ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
     if (statement.moduleSpecifier.text !== 'node:path') continue;
-    const name = statement.importClause?.name;
-    if (name !== undefined) return name.text;
+    const clause = statement.importClause;
+    if (clause === undefined) continue;
+    if (clause.name !== undefined) namespaces.add(clause.name.text);
+    const bindings = clause.namedBindings;
+    if (bindings === undefined) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+      continue;
+    }
+    for (const element of bindings.elements) {
+      const imported = (element.propertyName ?? element.name).text;
+      if (pathCalls.has(imported)) calls.add(element.name.text);
+      if (pathPlatforms.has(imported)) namespaces.add(element.name.text);
+    }
   }
-  return undefined;
+  if (namespaces.size === 0 && calls.size === 0) return undefined;
+  return { namespaces, calls };
+}
+
+/** One place Core's own code builds a path, by the file it names */
+interface BuiltFileName {
+  /** The file the path's last segment names */
+  name: string;
+  /** The line of the source the name sits on */
+  line: number;
+}
+
+/** Every file Core stores that the paths built below one node name */
+function storedFilesNamedIn(
+  node: ts.Node,
+  source: ts.SourceFile,
+  pathImport: PathImport,
+  constants: Map<string, string>
+): BuiltFileName[] {
+  const found: BuiltFileName[] = [];
+  const walk = (current: ts.Node): void => {
+    if (ts.isCallExpression(current) && buildsAPath(current, pathImport)) {
+      for (const argument of current.arguments) {
+        const name = storedFileNamedBy(argument, constants);
+        if (name === undefined) continue;
+        const at = source.getLineAndCharacterOfPosition(
+          argument.getStart(source)
+        );
+        found.push({ name, line: at.line + 1 });
+      }
+    }
+    ts.forEachChild(current, walk);
+  };
+  walk(node);
+  return found;
 }
 
 /**
@@ -409,22 +500,53 @@ function storedPathsBuiltElsewhere(): string[] {
     const source = parsedSource(file);
     const pathImport = pathImportOf(source);
     if (pathImport === undefined) continue;
-    const walk = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && buildsAPath(node, pathImport)) {
-        for (const argument of node.arguments) {
-          const name = storedFileNamedBy(argument, constants);
-          if (name === undefined) continue;
-          const at = source.getLineAndCharacterOfPosition(
-            argument.getStart(source)
-          );
-          found.push(`${file}:${at.line + 1} builds a path to ${name}`);
-        }
-      }
-      ts.forEachChild(node, walk);
-    };
-    walk(source);
+    found.push(
+      ...storedFilesNamedIn(source, source, pathImport, constants).map(
+        (built) => `${file}:${built.line} builds a path to ${built.name}`
+      )
+    );
   }
   return found.toSorted();
+}
+
+/**
+ * Every function `src/util/node.ts` exports that builds a path to a `.json`
+ * file, with the file it names, by the name the function has. `createPathTo`
+ * itself is left out, because this test reads the paths of its return.
+ */
+function exportedPathBuilders(): Record<string, string> {
+  const source = parsedSource(pathBuilder);
+  const pathImport = pathImportOf(source);
+  if (pathImport === undefined) return {};
+  const constants = nameConstants();
+  const builders: Record<string, string> = {};
+  for (const statement of source.statements) {
+    if (!ts.isFunctionDeclaration(statement)) continue;
+    if (statement.name === undefined) continue;
+    if (statement.name.text === pathFactory) continue;
+    const isExported = (ts.getModifiers(statement) ?? []).some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword
+    );
+    if (!isExported) continue;
+    const built = storedFilesNamedIn(statement, source, pathImport, constants);
+    const names = [...new Set(built.map((one) => one.name))].toSorted();
+    if (names.length === 0) continue;
+    builders[statement.name.text] = names.join(', ');
+  }
+  return builders;
+}
+
+/**
+ * Every builder of a `.json` path that `src/util/node.ts` exports and
+ * `createPathTo` does not return, so no member of `createPathTo` reads it
+ */
+function buildersCreatePathToDropped(): string[] {
+  const returned = new Set<unknown>(
+    Object.values(pathBuilders.createPathTo('<data>'))
+  );
+  return Object.entries(exportedPathBuilders())
+    .filter(([name]) => !returned.has(Reflect.get(pathBuilders, name)))
+    .map(([name, file]) => `${name} builds ${file}`);
 }
 
 /** What one changeset says about one package, which is all this file reads */
@@ -486,26 +608,45 @@ describe('the files Core stores', function () {
   });
 
   it('is on the list with the paths Core builds it at', function () {
-    const built = pathShapes();
+    const { shapes, unrooted } = pathShapes();
     const compared = Object.fromEntries(
-      Object.entries(built).filter(([name]) => notCompared[name] === undefined)
+      Object.entries(shapes).filter(([name]) => notCompared[name] === undefined)
     );
 
-    expect(
-      compared,
-      'Every `.json` path `createPathTo` builds names a file Core stores, so each one belongs on the list of this test under the path it builds. One that holds no stored file is named beside the list instead. See contributing/testing.md.'
-    ).toEqual(pathsOfTheList());
+    // Soft, so one run names every problem of the three rather than the first
+    expect
+      .soft(
+        compared,
+        'Every `.json` path `createPathTo` builds names a file Core stores, so each one belongs on the list of this test under the path it builds. One that holds no stored file is named beside the list instead. See contributing/testing.md.'
+      )
+      .toEqual(pathsOfTheList());
 
+    expect
+      .soft(
+        Object.keys(notCompared).filter((name) => shapes[name] === undefined),
+        'A name beside the list answers for a `.json` path `createPathTo` builds, so a renamed or dropped member is named there for nothing. See contributing/testing.md.'
+      )
+      .toEqual([]);
+
+    expect
+      .soft(
+        unrooted,
+        'A `.json` path `createPathTo` builds starts in the data directory, in the Project folder or in a root the member is given, so this test reads what it holds below that root and judges it. See contributing/testing.md.'
+      )
+      .toEqual([]);
+  });
+
+  it('is built by a function `createPathTo` returns', function () {
     expect(
-      Object.keys(notCompared).filter((name) => built[name] === undefined),
-      'A name beside the list answers for a `.json` path `createPathTo` builds, so a renamed or dropped member is named there for nothing. See contributing/testing.md.'
+      buildersCreatePathToDropped(),
+      `A builder of a \`.json\` path in ${pathBuilder} is returned by \`createPathTo\`, so the path it builds reaches the list of this test. Return it there, then put the file it names on the list or name the path beside the list. See contributing/testing.md.`
     ).toEqual([]);
   });
 
   it('is built in src/util/node.ts and in no other production file', function () {
     expect(
       storedPathsBuiltElsewhere(),
-      `Every path to a file Core stores is built in ${pathBuilder}, so a new stored file reaches the list of this test whatever its schema is named. Add a builder beside \`createPathTo\` and call that. See contributing/testing.md.`
+      `Every path to a file Core stores is built in ${pathBuilder}, so a new stored file reaches the list of this test whatever its schema is named. Add a builder there that \`createPathTo\` returns and call that. A path to a \`.json\` file Core does not store is built there too and named beside the list, as the record of the Assets a build copied is. See contributing/testing.md.`
     ).toEqual([]);
   });
 });

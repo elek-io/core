@@ -261,6 +261,27 @@ export function exists(file: string): boolean {
   return Fs.pathExistsSync(Path.join(repositoryRoot, file));
 }
 
+const parsedSources = new Map<string, ts.SourceFile>();
+
+/**
+ * One of Core's sources as TypeScript's own parser reads it, parsed once.
+ *
+ * Every check reads a file by the same repository relative path, so one cache
+ * serves every walk of one source.
+ */
+export function parsedSource(file: string): ts.SourceFile {
+  const held = parsedSources.get(file);
+  if (held !== undefined) return held;
+  const parsed = ts.createSourceFile(
+    file,
+    readFile(file),
+    ts.ScriptTarget.Latest,
+    true
+  );
+  parsedSources.set(file, parsed);
+  return parsed;
+}
+
 /** Lists every file below the given directories that matches, repository relative. */
 function filesIn(directories: string[], matches: (name: string) => boolean) {
   const found: string[] = [];
