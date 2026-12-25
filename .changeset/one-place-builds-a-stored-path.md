@@ -2,9 +2,8 @@
 '@elek-io/core': patch
 ---
 
-**Every path to a file Core stores is built in one place, and the suite refuses one built anywhere else**, naming the file and the line. So a stored file a contributor adds reaches the check that holds a patch to the shape of every stored file, whatever its schema is named, which is the case `elek.contract.json` is.
+**A patch of Core changes the shape of no file it stores, and Core's own suite now holds that rule.** `docs/schema-changes.md` states it, and no check held it before this release. Core carries a committed copy of the shape of every file it stores, and the suite compares each shape with that copy on every change. A difference passes only where a minor or a major release carries it. The `elek.contract.json` a theme holds is in the comparison too.
 
-- `createPathTo` returns `projectFileIn`, `themeContractFileIn` and `copiedAssetsFileIn`, three builders that take a root of their own, because a clone of a Project, a theme repository and an Astro site each sit outside the data directory.
-- The suite reads every `.json` path `createPathTo` builds, rather than the members whose name ends in `File`, so a member named any other way is judged too. A path that holds no stored file is named beside the list, which the record of the Assets a build copied is.
-
-No exported name and no behavior change, and every path Core builds is the path it built before. The bundled declarations carry the three builders, which no entry point exports.
+- `core.util.pathTo` carries three more members, each taking a root of its own in place of the data directory: `projectFileIn(folder)`, the `project.json` of a clone or a provisioned copy, `themeContractFileIn(folder)`, the `elek.contract.json` in a theme's repository, and `copiedAssetsFileIn(astroRoot, alias)`, the record of the Assets one build copied.
+- The three sit on `core.util.pathTo` alone, and no entry point exports them as names of their own.
+- Every path Core builds is the path it built before, and beside those three members no call, no type and no stored file changes.
