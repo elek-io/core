@@ -23,6 +23,12 @@ import { uuid } from '../util/shared.js';
 /** One of the transports a logger writes through, as LogService has it */
 type LogTransport = Logger['transports'][number];
 
+/**
+ * The record calls a host writes through, every one of which goes through
+ * the same `write()` and owns no log file.
+ */
+const recordLevels = ['debug', 'info', 'warn', 'error'] as const;
+
 const options: ElekIoCoreOptions = {
   log: { level: 'debug', hasProcessErrorHandlers: true },
   cache: true,
@@ -517,31 +523,40 @@ describe('what the log file raised', function () {
 });
 
 describe('a record call the log file raises out of', function () {
-  it('does not hand the caller what the log file raised, and names it instead', async function () {
-    // A removal past maxFiles that meets something other than the archive
-    // raises while winston is still inside the call that rotated, which
-    // used to leave the caller holding an `fs` error about a file it does
-    // not own
-    const { log, rotatingFile } = logServiceWithItsFile();
-    onTestFinished(async function () {
-      await log.close();
-    });
-    // On the stream the transport writes to rather than on its `log`, so
-    // the transport's own code still runs and answers its write callback
-    vi.spyOn(rotatingFile.logStream, 'write').mockImplementationOnce(() => {
-      throw Object.assign(new Error('write after end'), {
-        code: 'ERR_STREAM_WRITE_AFTER_END',
+  // Every level, because a host writes through all four and `write()` is
+  // what each of them goes through. A Project operation writes a `debug`
+  // record per git command, so the level this file writes least is the one
+  // a person's own work writes most
+  for (const level of recordLevels) {
+    it(`does not hand the caller what the log file raised, and names it instead, ${level}`, async function () {
+      // A removal past maxFiles that meets something other than the archive
+      // raises while winston is still inside the call that rotated, which
+      // used to leave the caller holding an `fs` error about a file it does
+      // not own
+      const { log, rotatingFile } = logServiceWithItsFile();
+      onTestFinished(async function () {
+        await log.close();
       });
-    });
+      // On the stream the transport writes to rather than on its `log`, so
+      // the transport's own code still runs and answers its write callback
+      vi.spyOn(rotatingFile.logStream, 'write').mockImplementationOnce(() => {
+        throw Object.assign(new Error('write after end'), {
+          code: 'ERR_STREAM_WRITE_AFTER_END',
+        });
+      });
 
-    expect(() =>
-      log.info({ source: 'core', message: 'A record the log file raised on' })
-    ).not.toThrow();
-    await vi.waitFor(
-      () => expect(log.fileErrors()).toEqual(['ERR_STREAM_WRITE_AFTER_END']),
-      { timeout: logDrainTimeoutMs }
-    );
-  });
+      expect(() =>
+        log[level]({
+          source: 'core',
+          message: 'A record the log file raised on',
+        })
+      ).not.toThrow();
+      await vi.waitFor(
+        () => expect(log.fileErrors()).toEqual(['ERR_STREAM_WRITE_AFTER_END']),
+        { timeout: logDrainTimeoutMs }
+      );
+    });
+  }
 
   it('still refuses a payload that is not valid, which the caller owns', function () {
     const { log, rotatingFile } = logServiceWithItsFile();
@@ -773,11 +788,22 @@ if (kase === 'uncaught') {
   }
 
   const startedAt = Date.now();
-  try {
-    log.info({ source: 'core', message: 'the record that meets the failure' });
-    console.log('[host] the call returned');
-  } catch (error) {
-    console.log('[host] the call threw ' + (error.code ?? error.name));
+  // Every level, because a host writes through all four and a Project
+  // operation writes a debug record for each git command it runs. The first
+  // call is the one the planted failure raises out of, and the three after
+  // it write to the stream that failure ended
+  for (const level of ${JSON.stringify(recordLevels)}) {
+    try {
+      log[level]({
+        source: 'core',
+        message: 'the ' + level + ' record that meets the failure',
+      });
+      console.log('[host] the ' + level + ' call returned');
+    } catch (error) {
+      console.log(
+        '[host] the ' + level + ' call threw ' + (error.code ?? error.name)
+      );
+    }
   }
 
   await waitFor(() => (log.fileErrors().length > 0 ? true : undefined));
@@ -866,6 +892,12 @@ describe('an application whose log file fails', function () {
             0
           );
           expect(run.output).toContain('[host] alive');
+          for (const level of recordLevels) {
+            expect(
+              run.output,
+              `A ${level} record never hands its caller what the log file raised, which is the only level a host owns.`
+            ).toContain(`[host] the ${level} call returned`);
+          }
           expect(
             labels,
             'Core writes the failure on its own console for every host, which is what a CLI and a build show.'
