@@ -563,15 +563,18 @@ describe('a record call the log file raises out of', function () {
  *
  * `start` is a log file Core cannot open, `blocked` a logs directory it
  * cannot even make, which is what the rotator throws out of its own
- * constructor. The other three are the steps of a date rotation: creating
- * the next day's file, archiving the one before it, and removing the
- * oldest past `maxFiles`. `stall` is that first step raising out of the
+ * constructor, and `mode` a logs directory that is there and refuses every
+ * write, where the directory the rotator makes is there already and the
+ * open behind it fails. The other three are the steps of a date rotation:
+ * creating the next day's file, archiving the one before it, and removing
+ * the oldest past `maxFiles`. `stall` is that first step raising out of the
  * transport's `log` while it is still piped, the one throw winston answers
  * no write callback for.
  */
 const hostCases = [
   'start',
   'blocked',
+  'mode',
   'rotation',
   'stall',
   'archive',
@@ -583,7 +586,18 @@ type HostCase = (typeof hostCases)[number];
  * A case whose failure is planted through a directory mode, which decides
  * nothing about writing a file on Windows.
  */
-const needsFileModes = new Set<HostCase>(['blocked', 'stall']);
+const needsFileModes = new Set<HostCase>(['blocked', 'mode', 'stall']);
+
+/**
+ * A case whose failure is planted in the logs directory once the host runs,
+ * rather than before its Core is built.
+ */
+const plantedWhileRunning = new Set<HostCase>([
+  'rotation',
+  'stall',
+  'archive',
+  'removal',
+]);
 
 /** What a host process left behind */
 interface HostRun {
@@ -700,6 +714,14 @@ if (kase === 'blocked') {
   Fs.chmodSync(dir, 0o500);
 }
 
+if (kase === 'mode') {
+  // A logs directory that is there and refuses every write, which is the
+  // one the rotator makes no directory for and opens its stream in: the
+  // failure then arrives on that stream, after the constructor returned
+  Fs.mkdirSync(logs, { recursive: true });
+  Fs.chmodSync(logs, 0o500);
+}
+
 const log = new LogService(
   {
     log: {
@@ -724,7 +746,9 @@ if (kase === 'uncaught') {
     console.log('[host] alive, fileErrors ' + JSON.stringify(log.fileErrors()));
   }, 600);
 } else {
-  const plantsInTheLogs = kase !== 'start' && kase !== 'blocked';
+  const plantsInTheLogs = ${JSON.stringify([
+    ...plantedWhileRunning,
+  ])}.includes(kase);
   const first = plantsInTheLogs
     ? await waitFor(() =>
         Fs.readdirSync(logs).filter((name) => name.endsWith('.log'))[0]
