@@ -577,14 +577,13 @@ describe('a record call the log file raises out of', function () {
  * What a host of Core fails at, as the failure a test plants.
  *
  * `start` is a log file Core cannot open, `blocked` a logs directory it
- * cannot even make, which is what the rotator throws out of its own
- * constructor, and `mode` a logs directory that is there and refuses every
- * write, where the directory the rotator makes is there already and the
- * open behind it fails. The other three are the steps of a date rotation:
- * creating the next day's file, archiving the one before it, and removing
- * the oldest past `maxFiles`. `stall` is that first step raising out of the
- * transport's `log` while it is still piped, the one throw winston answers
- * no write callback for.
+ * cannot even make, which the rotator throws out of its own constructor,
+ * and `mode` one that is there and refuses every write, which its stream
+ * raises after the constructor returned. The other three are the steps of
+ * a date rotation: creating the next day's file, archiving the one before
+ * it, and removing the oldest past `maxFiles`. `stall` is that first step
+ * raising out of the transport's `log` while it is still piped, the one
+ * throw winston answers no write callback for.
  */
 const hostCases = [
   'start',
