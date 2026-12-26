@@ -39,11 +39,11 @@ const contract = await core.contracts.export({
   - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`.
 - `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none.
   - A published Contract that states no type is refused with the edit that writes it, and with every other issue of its own schema, wherever Core reads one to take it: `readFromTheme()`, adding a website, `import()` and a site's own `defineElekConfig()`.
-  - A move names the version instead, because it reads every version of the new address to compare it, see [moving a theme to another address](#moving-a-theme-to-another-address).
+  - A move names the version instead, because it reads at the new address every version the Project keeps a copy of, to compare each one with its copy, see [moving a theme to another address](#moving-a-theme-to-another-address).
 - `author` is who made the theme, as the theme itself states it and with nothing verified: a `name`, and an `email`, a `url` or both. `null` stands for the contact it leaves out, and `author: null` says the theme states nobody.
   - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address. Neither is checked beyond its shape, because both are what the theme claims about itself.
   - Give the address of the company rather than of a person. Every client Project keeps the Contract in its Git history.
-- `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text of at most 512 characters, so `{}` and a longer text are both refused.
+- `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text of 1 to 512 characters, and `{}` is refused, because `null` already says the theme states none.
   - An import adds no language to a Project for it, see [changing a theme's Contract](#changing-a-themes-contract).
 - `author` and `description` left out of `export()` are written as `null`. Core takes neither from a `package.json`.
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.
@@ -154,7 +154,7 @@ theme.commit; // the commit the Contract was read from
 | What is wrong | What it throws |
 | --- | --- |
 | The address carries a credential, such as a password or a token | `BadRequest`, reason `address_carries_credential` |
-| git would run the address as a command, as it does an `ext::` one | `BadRequest` |
+| git would read the address as one of its own options, or run it as a command, as it does an `ext::` one | `BadRequest` |
 | The address is a path on this machine and not an absolute one | `BadRequest` |
 | The address needs authentication you do not have | `Unauthorized` |
 | The address cannot be read at all, because nothing is there or this machine cannot reach it | `Internal`, with the git command that failed on the `cause` |
@@ -216,7 +216,7 @@ const before = await core.destinations.read({
 - `core.destinations.isDestination(object)` says whether an object is one.
 - `core.destinations.migrate(fromVersion, file)` runs a `destination.json` through the migrations from the Core version its Project names, and `core.contracts.migrate(fromVersion, file)` does the same for a `contract.json`.
   - Neither chain holds a migration, so a file written in a shape a breaking change replaced is refused with `BadRequest`. The release that replaced it names the hand edit, see [schema evolution](./features.md#schema-evolution).
-- Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
+- Upgrading a Project reads both with every other object file, and writes one only where a migration changes it, see [schema evolution](./features.md#schema-evolution).
 - A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves nothing to Core.
 
 ## What a Mapping can do
@@ -440,13 +440,13 @@ A theme that moves, from a folder on your machine to a Git host or from one host
 const moved = await core.contracts.update({
   projectId: project.id,
   id: website.contract.id,
-  origin: { type: 'git', url: 'https://github.com/acme/dealer-site.git' },
+  origin: { type: 'git', url: 'https://git.pagelkau.example/dealer-site.git' },
 });
 moved.origin.url; // the address the Project reads the theme at from now on
 ```
 
 ```bash
-elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://github.com/acme/dealer-site.git
+elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://git.pagelkau.example/dealer-site.git
 ```
 
 - A Project keeps one Contract per address, so every website on that Contract moves together. Each keeps its Mapping, the version it uses and the version that waits, and the Project keeps every copy it held.
@@ -454,16 +454,17 @@ elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://g
 - Only the address changes, beside the `updated` stamp every write carries. The name stays the one the Contract carries, because a name follows the theme rather than its address.
 - Core reads the new address the way it reads every theme's address, with your own git access, and it checks there every version the Project keeps a copy of.
 - It compares the Contract rather than the commit, because a theme can tag a version it released again at a new commit.
-- A version whose `elek.contract.json` this Core does not read counts as one the address holds no Contract of, a Contract that states no Destination type included, so the refusal names the version rather than the key.
+- A version whose `elek.contract.json` is no Contract this Core reads, a Contract that states no Destination type included, counts as one the address holds no Contract of, so the refusal names the version rather than the key. One that a newer major or minor of Core exported is refused with `VersionSkew` instead.
 - The address the theme came from stays in the Project's history, in the commits written before the move. A move takes it out of what the Project reads, never out of what it has already committed.
 - The move is committed on `draft`, so a teammate reads the new address after a pull. Synchronize the Project to take it to its remote.
 
 | What is wrong | What it throws |
 | --- | --- |
 | The new address carries a credential | `BadRequest`, reason `address_carries_credential` |
-| The new address is a relative path, or git would run it as a command | `BadRequest` |
+| The new address is a relative path, or git would read it as one of its own options or run it as a command | `BadRequest` |
 | The new address cannot be read at all, or needs access you do not have | `Internal`, or `Unauthorized` |
 | The new address does not tag a version the Project keeps a copy of, carries another Contract at one of them, or tags one of them without a Contract of that version | `BadRequest`, naming every such version |
+| A version there carries a Contract a newer major or minor of Core exported | `VersionSkew` |
 | Another Contract the Project keeps already comes from the new address | `Conflict`, naming every Contract that does |
 | A Contract the Project keeps cannot be read | `PreconditionFailed`, reason `unreadable_objects` |
 | The Project keeps no Contract under that id | `NotFound` |

@@ -342,13 +342,13 @@ export class ContractService extends AbstractEntityService {
    * Changes the git address a Contract the Project keeps comes from, and
    * commits. Every Destination on it follows, with its Mapping and versions
    * as they are, and the address it came from stays in the Project's history.
-   *
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
    * and while a kept Contract is unreadable, `Conflict` naming every kept
    * Contract at the new address, `BadRequest` naming every version it lacks,
-   * carries another Contract at or holds no Contract of, and what
-   * `readFromTheme` throws about the address. The address it has is answered
-   * as it is.
+   * carries another Contract at or holds no Contract of, `VersionSkew` for a
+   * Contract a newer major or minor of Core exported there, `NotFound` while
+   * the Project keeps no Contract under that id, and what `readFromTheme`
+   * throws about the address. The address it has is answered as it is.
    */
   public async update(props: UpdateContractProps): Promise<KeptContract> {
     this.assertNotReadOnly('update');
@@ -573,8 +573,9 @@ export class ContractService extends AbstractEntityService {
    * them. A caller comparing several versions reads the address once and
    * hands the same ref names in for each of them.
    *
-   * Throws what `readFromTheme()` throws from the ref names on, because the
-   * address itself is not read again here.
+   * Throws what `readFromTheme()` throws from the ref names on, because it
+   * neither checks the address nor lists its tags again, and fetches only the
+   * one tag.
    */
   private async themeContractAt(
     url: string,
