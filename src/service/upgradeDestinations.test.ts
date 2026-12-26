@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import core, {
   contractVersionFileSchema,
   destinationFileSchema,
+  CoreError,
   type Collection,
   type Contract,
 } from '../test/setup.js';
@@ -216,24 +217,44 @@ describe('upgrading a Project written before the Destination type', function () 
       description: _description,
       ...stated
     } = copy.contract;
+    // A second copy of the same Contract, as a Project on two versions of a
+    // theme holds, so one id names two files
+    const secondPath = core.util.pathTo.contractVersionFile(
+      project.id,
+      contractId,
+      '1.1.0'
+    );
     await Fs.outputJson(copyPath, { ...copy, contract: stated });
-    await wroteUnderOlderCore([copyPath]);
+    await Fs.outputJson(secondPath, {
+      ...copy,
+      version: '1.1.0',
+      contract: { ...stated, version: '1.1.0' },
+    });
+    await wroteUnderOlderCore([copyPath, secondPath]);
     const projectPath = core.util.pathTo.project(project.id);
     const before = await execGit(projectPath, ['rev-parse', 'HEAD']);
 
-    // The id of the Contract, which with the folder layout says which file
-    // to edit, and the Project is left exactly as it was
-    await expectCoreError(
-      core.projects.upgrade({ id: project.id }),
-      'Conflict',
-      `the contract "${contractId}"`
+    const error = await core.projects.upgrade({ id: project.id }).then(
+      () => null,
+      (caught: unknown) => caught
     );
 
+    // The id of the Contract and the version of each copy, which together
+    // say which file to edit, and the Project is left exactly as it was
+    const message = error instanceof CoreError ? error.message : '';
+    expect(message).toContain(
+      `the contract "${contractId}" at version "1.0.0"`
+    );
+    expect(message).toContain(
+      `the contract "${contractId}" at version "1.1.0"`
+    );
     expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
+
     // Committed, so the next test resets onto a copy Core reads and its
     // refusal names the Destination alone
     await Fs.outputJson(copyPath, copy);
-    await core.git.add(projectPath, [copyPath]);
+    await Fs.remove(secondPath);
+    await core.git.add(projectPath, [copyPath, secondPath]);
     await core.git.commit(projectPath, {
       method: 'update',
       reference: { objectType: 'contract', id: contractId },
