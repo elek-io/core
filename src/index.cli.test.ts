@@ -664,11 +664,11 @@ describe('CLI', function () {
         '--destination-type',
         'website',
         '--author-name',
-        'Acme GmbH',
+        'Agentur Pagelkau',
         '--author-email',
-        'hello@acme.example',
+        'hallo@pagelkau.example',
         '--author-url',
-        'https://acme.example',
+        'https://pagelkau.example',
         '--description',
         'A dealer site',
         '--description-language',
@@ -701,9 +701,9 @@ describe('CLI', function () {
 
     expect(first.destinationType).toEqual('website');
     expect(first.author).toEqual({
-      name: 'Acme GmbH',
-      email: 'hello@acme.example',
-      url: 'https://acme.example',
+      name: 'Agentur Pagelkau',
+      email: 'hallo@pagelkau.example',
+      url: 'https://pagelkau.example',
     });
     expect(first.description).toEqual({ en: 'A dealer site' });
     expect(again.version).toEqual('1.1.0');
@@ -782,13 +782,13 @@ describe('CLI', function () {
     await expect(
       execCommand({
         command: 'node',
-        args: [...args, '--author-name', 'Acme GmbH'],
+        args: [...args, '--author-name', 'Agentur Pagelkau'],
       })
     ).rejects.toThrow('Pass --author-email, --author-url, or both');
     await expect(
       execCommand({
         command: 'node',
-        args: [...args, '--author-email', 'hello@acme.example'],
+        args: [...args, '--author-email', 'hallo@pagelkau.example'],
       })
     ).rejects.toThrow('Pass --author-name');
   });

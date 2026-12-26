@@ -145,15 +145,15 @@ program
   )
   .option(
     '--author-name <name>',
-    'The name of whoever made the theme, such as "Acme GmbH". Kept from the Contract already in the directory when left out.'
+    'The name of whoever made the theme, such as "Agentur Pagelkau". Kept from the Contract already in the directory when left out.'
   )
   .option(
     '--author-email <email>',
-    'An email address to reach them at, such as "hello@acme.example". An author gives this, a link, or both.'
+    'An email address to reach them at, such as "hallo@pagelkau.example". An author gives this, a link, or both.'
   )
   .option(
     '--author-url <url>',
-    'A link to reach them at, such as "https://acme.example". An author gives this, an email address, or both.'
+    'A link to reach them at, such as "https://pagelkau.example". An author gives this, an email address, or both.'
   )
   .option(
     '--description <text>',

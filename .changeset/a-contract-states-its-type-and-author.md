@@ -11,9 +11,9 @@ const contract = await core.contracts.export({
   version: '1.0.0',
   destinationType: 'website',
   author: {
-    name: 'Acme GmbH',
-    email: 'hello@acme.example',
-    url: 'https://acme.example',
+    name: 'Agentur Pagelkau',
+    email: 'hallo@pagelkau.example',
+    url: 'https://pagelkau.example',
   },
   description: { en: 'A site for car dealers', de: 'Eine Haendlerseite' },
 });

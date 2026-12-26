@@ -340,7 +340,11 @@ describe('a theme that moved to another address', function () {
     const moved = await themeWith([
       {
         ...at('1.0.0'),
-        author: { name: 'Acme GmbH', email: 'hello@acme.example', url: null },
+        author: {
+          name: 'Agentur Pagelkau',
+          email: 'hallo@pagelkau.example',
+          url: null,
+        },
       },
     ]);
 

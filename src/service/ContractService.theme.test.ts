@@ -208,9 +208,9 @@ describe('reading a Contract from a theme', function () {
     const stated: Contract = {
       ...at('1.0.0'),
       author: {
-        name: 'Acme GmbH',
-        email: 'hello@acme.example',
-        url: 'https://acme.example',
+        name: 'Agentur Pagelkau',
+        email: 'hallo@pagelkau.example',
+        url: 'https://pagelkau.example',
       },
       description: { en: 'A dealer site', de: 'Eine Handlerseite' },
     };
@@ -246,8 +246,8 @@ describe('reading a Contract from a theme', function () {
         ...at('1.0.0'),
         // What a theme whose author wrote the file by hand carries
         author: {
-          name: 'Acme GmbH',
-          email: 'hello(at)acme.example',
+          name: 'Agentur Pagelkau',
+          email: 'hallo(at)pagelkau.example',
           url: null,
         },
       }),

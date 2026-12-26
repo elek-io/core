@@ -186,9 +186,9 @@ describe('DestinationService', function () {
       const stated: Contract = {
         ...contract,
         author: {
-          name: 'Acme GmbH',
-          email: 'hello@acme.example',
-          url: 'https://acme.example',
+          name: 'Agentur Pagelkau',
+          email: 'hallo@pagelkau.example',
+          url: 'https://pagelkau.example',
         },
         description: { en: 'A dealer site', de: 'Eine Handlerseite' },
       };
@@ -222,8 +222,8 @@ describe('DestinationService', function () {
         ...contract,
         author: {
           name: 'Hannah Vogel',
-          email: 'hannah@acme.example',
-          url: 'https://acme.example/hannah',
+          email: 'hannah@pagelkau.example',
+          url: 'https://pagelkau.example/hannah',
         },
         description: { en: 'What the agency wrote about itself' },
       });
@@ -234,8 +234,8 @@ describe('DestinationService', function () {
         .join('\n');
       for (const written of [
         'Hannah Vogel',
-        'hannah@acme.example',
-        'https://acme.example/hannah',
+        'hannah@pagelkau.example',
+        'https://pagelkau.example/hannah',
         'What the agency wrote about itself',
       ]) {
         expect(logged).not.toContain(written);

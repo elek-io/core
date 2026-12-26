@@ -203,18 +203,18 @@ describe('ContractService', function () {
         version: '1.0.0',
         destinationType: 'website',
         author: {
-          name: 'Acme GmbH',
-          email: 'hello@acme.example',
-          url: 'https://acme.example',
+          name: 'Agentur Pagelkau',
+          email: 'hallo@pagelkau.example',
+          url: 'https://pagelkau.example',
         },
         description: { en: 'A dealer site', de: 'Eine Handlerseite' },
       });
 
       expect(contract.destinationType).toEqual('website');
       expect(contract.author).toEqual({
-        name: 'Acme GmbH',
-        email: 'hello@acme.example',
-        url: 'https://acme.example',
+        name: 'Agentur Pagelkau',
+        email: 'hallo@pagelkau.example',
+        url: 'https://pagelkau.example',
       });
       expect(contract.description).toEqual({
         en: 'A dealer site',
@@ -235,14 +235,22 @@ describe('ContractService', function () {
         name: '@acme/dealer-site',
         version: '1.0.0',
         destinationType: 'website',
-        author: { name: 'Acme GmbH', email: 'hello@acme.example', url: null },
+        author: {
+          name: 'Agentur Pagelkau',
+          email: 'hallo@pagelkau.example',
+          url: null,
+        },
       });
       const withLink = await core.contracts.export({
         projectId,
         name: '@acme/dealer-site',
         version: '1.0.0',
         destinationType: 'website',
-        author: { name: 'Acme GmbH', email: null, url: 'https://acme.example' },
+        author: {
+          name: 'Agentur Pagelkau',
+          email: null,
+          url: 'https://pagelkau.example',
+        },
       });
 
       expect(withEmail.author?.url).toBeNull();
@@ -253,7 +261,7 @@ describe('ContractService', function () {
           name: '@acme/dealer-site',
           version: '1.0.0',
           destinationType: 'website',
-          author: { name: 'Acme GmbH', email: null, url: null },
+          author: { name: 'Agentur Pagelkau', email: null, url: null },
         }),
         'BadRequest'
       );
@@ -267,8 +275,8 @@ describe('ContractService', function () {
           version: '1.0.0',
           destinationType: 'website',
           author: {
-            name: 'Acme GmbH',
-            email: 'hello(at)acme.example',
+            name: 'Agentur Pagelkau',
+            email: 'hallo(at)pagelkau.example',
             url: null,
           },
         }),
@@ -277,14 +285,14 @@ describe('ContractService', function () {
     });
 
     it('refuses a link that is no web address', async function () {
-      for (const url of ['acme.example', 'ftp://acme.example']) {
+      for (const url of ['pagelkau.example', 'ftp://pagelkau.example']) {
         await expectCoreError(
           core.contracts.export({
             projectId,
             name: '@acme/dealer-site',
             version: '1.0.0',
             destinationType: 'website',
-            author: { name: 'Acme GmbH', email: null, url },
+            author: { name: 'Agentur Pagelkau', email: null, url },
           }),
           'BadRequest'
         );
@@ -347,8 +355,8 @@ describe('ContractService', function () {
         destinationType: 'website',
         author: {
           name: 'Hannah Vogel',
-          email: 'hannah@acme.example',
-          url: 'https://acme.example/hannah',
+          email: 'hannah@pagelkau.example',
+          url: 'https://pagelkau.example/hannah',
         },
         description: { en: 'What the agency wrote about itself' },
       });
@@ -359,8 +367,8 @@ describe('ContractService', function () {
         .join('\n');
       for (const written of [
         'Hannah Vogel',
-        'hannah@acme.example',
-        'https://acme.example/hannah',
+        'hannah@pagelkau.example',
+        'https://pagelkau.example/hannah',
         'What the agency wrote about itself',
       ]) {
         expect(logged).not.toContain(written);

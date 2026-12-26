@@ -111,8 +111,8 @@ describe('exportContractAction', function () {
       project: projectId,
       outDir,
       version: '1.0.0',
-      authorName: 'Acme GmbH',
-      authorEmail: 'hello@acme.example',
+      authorName: 'Agentur Pagelkau',
+      authorEmail: 'hallo@pagelkau.example',
       description: 'A site for car dealers',
       descriptionLanguage: 'en',
     });
@@ -123,16 +123,16 @@ describe('exportContractAction', function () {
       project: projectId,
       outDir,
       version: '1.0.0',
-      authorUrl: 'https://acme.example',
+      authorUrl: 'https://pagelkau.example',
       description: 'Eine Haendlerseite',
       descriptionLanguage: 'de',
     });
 
     const contract = await written();
     expect(contract.author).toEqual({
-      name: 'Acme GmbH',
-      email: 'hello@acme.example',
-      url: 'https://acme.example',
+      name: 'Agentur Pagelkau',
+      email: 'hallo@pagelkau.example',
+      url: 'https://pagelkau.example',
     });
     expect(contract.description).toEqual({
       en: 'A site for car dealers',
@@ -313,8 +313,8 @@ describe('exportContractAction', function () {
         name: '@acme/dealer-site',
         version: '1.0.0',
         authorName: 'Hannah Vogel',
-        authorEmail: 'hannah@acme.example',
-        authorUrl: 'https://acme.example/hannah',
+        authorEmail: 'hannah@pagelkau.example',
+        authorUrl: 'https://pagelkau.example/hannah',
         description: 'What the agency wrote about itself',
         descriptionLanguage: 'en',
       });
@@ -332,8 +332,8 @@ describe('exportContractAction', function () {
     expect(logFile).not.toContain(outDir);
     for (const stated of [
       'Hannah Vogel',
-      'hannah@acme.example',
-      'https://acme.example/hannah',
+      'hannah@pagelkau.example',
+      'https://pagelkau.example/hannah',
       'What the agency wrote about itself',
     ]) {
       expect(logFile).not.toContain(stated);
