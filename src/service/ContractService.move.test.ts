@@ -332,6 +332,31 @@ describe('a theme that moved to another address', function () {
     expect(await headOf()).toEqual(head);
   });
 
+  it('refuses an address whose version states another author', async function () {
+    // A kept copy is the Contract of one version as a whole, so a new
+    // author comes in a new version rather than over an old one
+    const theme = await themeWith([at('1.0.0')]);
+    const website = await websiteOn(theme);
+    const moved = await themeWith([
+      {
+        ...at('1.0.0'),
+        author: { name: 'Acme GmbH', email: 'hello@acme.example', url: null },
+      },
+    ]);
+
+    await expectCoreError(
+      core.contracts.update({
+        projectId,
+        id: website.contract.id,
+        origin: { type: 'git', url: moved.url },
+      }),
+      'BadRequest',
+      'carries another Contract at "1.0.0"'
+    );
+
+    expect(await addressOf(website)).toEqual(theme.url);
+  });
+
   it('refuses an address whose version carries another Contract', async function () {
     const theme = await themeWith([at('1.0.0')]);
     const website = await websiteOn(theme);
