@@ -1262,6 +1262,8 @@ describe('a Mapping with an editor’s options', function () {
 
     it('fills a field every way the Mapping it was given fills one', async function () {
       await withTitleAlone();
+      const projectPath = core.util.pathTo.project(siteProjectId);
+      const [head] = await core.git.log(projectPath, { limit: 1 });
       const edited = mappingOf({
         fields: {
           [themeTitle.id]: {
@@ -1305,11 +1307,16 @@ describe('a Mapping with an editor’s options', function () {
         code: text(null),
         seats: count(null),
       });
-      // What the website keeps still fills the title alone
+      // What the website keeps still fills the title alone, and the read
+      // wrote nothing into the Project
       expect(await valuesOf(golf)).toMatchObject({
         title: text('Golf GTI'),
         teaser: text(null),
       });
+      expect((await core.git.log(projectPath, { limit: 1 }))[0]?.hash).toEqual(
+        head?.hash
+      );
+      expect((await core.git.status(projectPath)).files).toEqual([]);
     });
 
     it('reads which Entries the website takes from it', async function () {

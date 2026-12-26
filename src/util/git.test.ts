@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addressCredential } from './gitAddress.js';
 import { classifyUnsafeAddress, firstReleaseByCommit } from './git.js';
 
 /**
@@ -196,6 +197,24 @@ describe('classifyUnsafeAddress', function () {
       expect(error?.message).not.toContain('github.com');
       expect(error?.message).not.toContain('/tmp/pwned');
       expect(error?.message).not.toContain('dealer-site');
+    }
+  });
+
+  it('refuses by the rule a consumer asks, for every shape of address', function () {
+    for (const address of [
+      ...safe,
+      'https://nils:ghp_secret@github.com/acme/site.git',
+      'https://nils@github.com/acme/site.git',
+      'https://nils:ghp secret@github.com/acme/site.git',
+      'https://@github.com/acme/site.git',
+      'ssh://git:@github.com/acme/site.git',
+      'ssh://git:secret@github.com/acme/site.git',
+      'https://host/repo.git?from=a@b',
+    ]) {
+      expect([
+        address,
+        classifyUnsafeAddress(address)?.reason === 'address_carries_credential',
+      ]).toEqual([address, addressCredential(address) !== null]);
     }
   });
 
