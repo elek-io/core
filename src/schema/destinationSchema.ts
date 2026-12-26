@@ -264,6 +264,8 @@ export type CheckMappingProps = z.infer<typeof checkMappingSchema>;
 export const destinationValuesSchema = destinationScopeSchema.extend({
   contractCollectionId: uuidSchema,
   entryId: uuidSchema,
+  /** Reads this Mapping rather than the one the Project has saved */
+  mapping: mappingSchema.optional(),
   /** Reads the version that waits rather than the one in use */
   isWaitingVersion: z.boolean().optional(),
 });

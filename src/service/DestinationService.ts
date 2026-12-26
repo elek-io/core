@@ -940,9 +940,11 @@ export class DestinationService
    *
    * Every way of filling a field is applied, so a fixed Value, joined
    * fields and matched options read as they do in a build, whether or not
-   * the website takes the Entry. Throws `NotFound`
-   * for a Collection or Entry that is not there and `PreconditionFailed`
-   * for one nothing fills.
+   * the website takes the Entry. A `mapping` is read in place of the one
+   * the Project has saved, and nothing of it is saved, which is what an
+   * editor building a Mapping sees. Throws `NotFound` for a Collection or
+   * Entry that is not there, `PreconditionFailed` for one nothing fills,
+   * and `BadRequest` for a `mapping` the Contract does not hold.
    *
    * @see ../../docs/destinations.md
    */
@@ -955,11 +957,28 @@ export class DestinationService
       props,
       async (validatedProps) => {
         await this.assertProjectOpens('values', validatedProps.projectId);
-        const { contract, mapping } = await this.readWithContract(
+        const {
+          destination,
+          contract,
+          mapping: saved,
+        } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
           validatedProps.isWaitingVersion
         );
+        if (validatedProps.mapping !== undefined) {
+          await this.assertMappingsAreOfContract(
+            validatedProps.projectId,
+            destination,
+            [
+              {
+                mapping: validatedProps.mapping,
+                isWaitingVersion: validatedProps.isWaitingVersion === true,
+              },
+            ]
+          );
+        }
+        const mapping = validatedProps.mapping ?? saved;
         const contractCollection = contractCollectionOf(
           contract,
           validatedProps.contractCollectionId
