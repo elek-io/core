@@ -6,4 +6,4 @@
 
 - `core.util.pathTo` carries three more members, each taking a root of its own in place of the data directory: `projectFileIn(folder)`, the `project.json` of a clone or a provisioned copy, `themeContractFileIn(folder)`, the `elek.contract.json` in a theme's repository, and `copiedAssetsFileIn(astroRoot, alias)`, the record of the Assets one build copied.
 - The three sit on `core.util.pathTo` alone, and no entry point exports them as names of their own.
-- Every path Core builds is the path it built before, and beside those three members no call, no type and no stored file changes.
+- Every path Core builds is the path it built before, and beside those three members this change alters no call, no type and no stored file.

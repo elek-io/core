@@ -8,7 +8,7 @@ For the data model these files represent, see [`concepts.md`](./concepts.md).
 
 Core works under a single data directory, `~/elek.io` by default. The root is configurable with the `dataDir` constructor option or the `ELEK_IO_DATA_DIR` environment variable, see [`usage.md`](./usage.md#options).
 
-The `pathTo` helper (`src/util/node.ts`, exposed as `core.util.pathTo`) builds every path from the resolved root. Its `*In` members take a root of their own instead, for a Project outside the data directory, a theme's repository and an Astro project. With the default root:
+The `pathTo` helper (`src/util/node.ts`, exposed as `core.util.pathTo`) builds each path from the resolved root, apart from its `*In` members, which take a folder of their own: the `project.json` of a clone or a provisioned copy, the `elek.contract.json` of a theme's repository and the record of the Assets an Astro build copied. With the default root:
 
 | Path | Resolves to | Holds |
 | --- | --- | --- |

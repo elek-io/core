@@ -252,8 +252,8 @@ export const PROVISIONED_MARKER = '.elek-provisioned';
  * The `project.json` of the Project a folder holds.
  *
  * Takes the folder, because a clone being read and a provisioned copy being
- * verified both sit outside the data directory, while the Project the data
- * directory holds is the `projectFile` member below.
+ * verified can sit in a folder of their own below `tmp`, while the Project
+ * the data directory holds is the `projectFile` member below.
  */
 export function projectFileIn(projectFolder: string): string {
   return Path.join(projectFolder, 'project.json');
@@ -262,9 +262,8 @@ export function projectFileIn(projectFolder: string): string {
 /**
  * The `elek.contract.json` a theme's repository holds, in the folder given.
  *
- * A person names that folder on the CLI, and a read at a theme's tag checks
- * the file out into a scratch folder, so neither sits under the data
- * directory either.
+ * A person names that folder on the CLI, and a read at a theme's tag names
+ * the file in a scratch repository below `tmp`, which checks nothing out.
  */
 export function themeContractFileIn(folder: string): string {
   return Path.join(folder, CONTRACT_FILE_NAME);
