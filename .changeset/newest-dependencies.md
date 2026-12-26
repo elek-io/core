@@ -16,7 +16,7 @@ These moves add, remove or rename no export of any entry point and change no pub
 
 - **`hono` 5 is ESM only and asks for Node 22.12.0 or later.** Core is ESM and runs on Node 24. The local API serves every route as before, and its log records still name the Project, Collection, Entry or Asset a request addressed.
 - **An install resolves one copy of `hono`**, because `@scalar/hono-api-reference` 0.12.34 accepts `hono@^4.12.5 || ^5.0.0`.
-- **`@hono/node-server` 2.1.13 is a security release** of the server the local API runs on, with eight advisories fixed.
+- **`@hono/node-server` 2.1.13 is a security release** of the server the local API runs on, with eight advisories fixed. A request whose path holds a percent-encoded dot segment, such as `%2e%2e`, now gets `400` with an empty body, where the server used to resolve the segment before Core matched a route.
 - **The page `elek api:start` serves at `/` now declares its language**, `<html lang="en">`, and is otherwise the same HTML.
 
 **The reference page at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.89.0 instead of 1.87.1. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.

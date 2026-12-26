@@ -119,7 +119,7 @@ A path no route matches answers `404` with a message and nothing else, so branch
 }
 ```
 
-A request whose path holds a raw backslash or a percent-encoded dot segment, such as `%2e%2e`, never reaches routing. The server answers `400` with an empty body, so that one status carries no JSON at all. Two requests that look like it are not refused:
+A request whose path holds a raw backslash or a percent-encoded dot segment, such as `%2e%2e`, never reaches routing. The server answers `400` with an empty body, so that one status carries no JSON at all. These requests look like the backslash case and are not refused:
 
 - A percent-encoded `%5C` is decoded to a backslash before the path is matched, and that backslash belongs to a segment instead of separating two. `GET /content%5Cv1/projects/count` answers `404` with the message `Not Found - /content\v1/projects/count`.
   - `projectId`, `assetId` and `entryId` take a UUID, so one holding a `%5C` fails its schema with `422`.
@@ -175,6 +175,7 @@ What that costs and what it rules out:
 | Ask AI | The agent is off. Opening it reads Scalar's registry over `api.scalar.com`, and its chat runs on Scalar's own service rather than on the machine |
 | Test Request | Scalar's proxy is off, so a request goes straight to the address it names rather than through Scalar |
 | Open API Client | The sidebar's button is gone. It opened `client.scalar.com` with the address of the reader's API in the query string |
+| Open in | An operation's menu that hands it to ChatGPT, Claude, Perplexity, Grok or Cursor is off |
 
 The "Powered by Scalar" credit at the foot of the sidebar stays, and is the page's only link to scalar.com. A reader has to click it, so nothing reaches Scalar until they do.
 
