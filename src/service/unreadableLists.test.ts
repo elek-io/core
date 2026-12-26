@@ -88,13 +88,13 @@ describe('A list says what it could not read', function () {
     });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
+      destinationType: 'website',
       name: 'one.example',
       url: theme.url,
     });
     const secondWebsite = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
+      destinationType: 'website',
       name: 'two.example',
       url: secondTheme.url,
     });

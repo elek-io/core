@@ -8,8 +8,8 @@ Where a Project's content goes, and what the place it goes to needs. A Destinati
 | --- | --- | --- |
 | theme | The code a developer writes, which states a Contract | Its own git repository |
 | Contract | What a theme needs, as Collections and Components | `elek.contract.json` in the theme, copied into the Project |
-| website | The kind of Destination an editor adds, shown by its own name | The Project |
-| Destination | One place content goes: its name, kind, Contract, version in use, Mapping and the newer version waiting for it | The Project |
+| website | The type of Destination an editor adds, shown by its own name | The Project |
+| Destination | One place content goes: its name, type, Contract, version in use, Mapping and the newer version waiting for it | The Project |
 | Mapping | Which Project Collection fills which Collection of the Contract, which of its Entries the website takes, and how each field is filled | Inside the Destination |
 
 One theme runs many websites, and one Project keeps each Contract once however many Destinations follow it.
@@ -142,7 +142,7 @@ theme.commit; // the commit the Contract was read from
 ```typescript
 const website = await core.destinations.create({
   projectId: project.id,
-  kind: 'website',
+  destinationType: 'website',
   name: 'autohaus-ebersfelde.de',
   url: 'https://github.com/acme/dealer-site.git',
 });
@@ -185,7 +185,7 @@ const before = await core.destinations.read({
 });
 ```
 
-- `kind` says what a Destination is, and `website` is the one kind there is. A kind Core does not know throws `BadRequest` and writes nothing.
+- `destinationType` says what a Destination is, and `website` is the one type there is. A type Core does not know throws `BadRequest` and writes nothing.
 - `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
 - `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
 - Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
@@ -412,7 +412,7 @@ A theme that moves, from a folder on your machine to a Git host or from one host
 const moved = await core.contracts.update({
   projectId: project.id,
   id: website.contract.id,
-  origin: { kind: 'git', url: 'https://github.com/acme/dealer-site.git' },
+  origin: { type: 'git', url: 'https://github.com/acme/dealer-site.git' },
 });
 moved.origin.url; // the address the Project reads the theme at from now on
 ```
@@ -451,10 +451,10 @@ Each of these is refused before anything is written, so the Project keeps the ad
 |   |   |-- {version}.json            one copy per version a Destination uses
 |-- destinations/
 |   |-- {destinationId}/
-|   |   |-- destination.json          name, kind, Contract, version in use, Mapping, waiting version
+|   |   |-- destination.json          name, type, Contract, version in use, Mapping, waiting version
 ```
 
-- `contract.json` names where the Contract comes from, `{ "kind": "git", "url": "..." }` for a theme's address. `core.contracts.update()` changes it for a theme that moved, see [moving a theme to another address](#moving-a-theme-to-another-address).
+- `contract.json` names where the Contract comes from, `{ "type": "git", "url": "..." }` for a theme's address. `core.contracts.update()` changes it for a theme that moved, see [moving a theme to another address](#moving-a-theme-to-another-address).
 - A `{version}.json` copy carries the Contract as it was read and the commit of its origin it came from, so the Project stays self-contained and offline.
 - A copy is never rewritten. A version already kept is the one a Destination keeps using.
 - A Destination holds a copy's version under `contract.version` for the one it uses, and under `waiting.version` with a Mapping of its own for a newer one that waits.

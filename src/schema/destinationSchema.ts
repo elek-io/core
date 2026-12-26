@@ -128,11 +128,11 @@ export const mappingSchema = z.object({
 export type Mapping = z.infer<typeof mappingSchema>;
 
 /**
- * The kinds of Destination content goes to. A website is the first, and a
- * kind added later only adds a member here.
+ * The types of Destination content goes to. A website is the first, and a
+ * type added later only adds a member here.
  */
-export const destinationKindSchema = z.enum(['website']);
-export type DestinationKind = z.infer<typeof destinationKindSchema>;
+export const destinationTypeSchema = z.enum(['website']);
+export type DestinationType = z.infer<typeof destinationTypeSchema>;
 
 /**
  * A newer version of the Contract that waits beside the one in use, with a
@@ -153,7 +153,7 @@ export type WaitingVersion = z.infer<typeof waitingVersionSchema>;
 export const destinationFileSchema = baseFileSchema.extend({
   objectType: z.literal(objectTypeSchema.enum.destination).readonly(),
   name: z.string().trim().min(1).max(128),
-  kind: destinationKindSchema,
+  destinationType: destinationTypeSchema,
   contract: z.object({ id: uuidSchema, version: versionSchema }),
   mapping: mappingSchema,
   /** Null while no newer version waits, which is what a new website is */
@@ -176,14 +176,14 @@ export const destinationSchema = destinationFileSchema.openapi('Destination');
 export type Destination = z.infer<typeof destinationSchema>;
 
 /**
- * Adding one Destination, by the `kind` it is. A website is read from its
- * theme's git address, at the newest version tagged there or at the one
- * given. A kind added later only adds a member here.
+ * Adding one Destination, by the `destinationType` it is. A website is read
+ * from its theme's git address, at the newest version tagged there or at the
+ * one given. A type added later only adds a member here.
  */
-export const createDestinationSchema = z.discriminatedUnion('kind', [
+export const createDestinationSchema = z.discriminatedUnion('destinationType', [
   z.strictObject({
     projectId: uuidSchema.readonly(),
-    kind: z.literal(destinationKindSchema.enum.website),
+    destinationType: z.literal(destinationTypeSchema.enum.website),
     name: z.string().trim().min(1).max(128),
     url: z.string().trim().min(1),
     version: versionSchema.optional(),

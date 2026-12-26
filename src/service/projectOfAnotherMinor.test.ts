@@ -355,7 +355,7 @@ describe('A Project of another Core version', function () {
           core.contracts.update({
             projectId: project.id,
             id,
-            origin: { kind: 'git', url: '/srv/themes/never.git' },
+            origin: { type: 'git', url: '/srv/themes/never.git' },
           }),
       ],
       ['contracts.list', () => core.contracts.list({ projectId: project.id })],
@@ -369,7 +369,7 @@ describe('A Project of another Core version', function () {
         () =>
           core.destinations.create({
             projectId: project.id,
-            kind: 'website',
+            destinationType: 'website',
             name: 'never.example',
             url: 'https://example.com/never.git',
           }),

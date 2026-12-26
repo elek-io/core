@@ -184,7 +184,7 @@ describe('a site built on its Contract through astro sync', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
+      destinationType: 'website',
       name: 'autohaus-ebersfelde.de',
       url: theme.url,
     });

@@ -295,7 +295,7 @@ export function keptAtOrigin(props: {
   );
   return props.kept.list.filter((candidate) => {
     return (
-      candidate.origin.kind === props.origin.kind &&
+      candidate.origin.type === props.origin.type &&
       candidate.origin.url === props.origin.url
     );
   });

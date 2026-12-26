@@ -171,7 +171,7 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([demanding]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'demanding.example',
         url: theme.url,
       });
@@ -329,7 +329,7 @@ describe('Releasing a Project that has a website', function () {
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'specs.example',
         url: theme.url,
       });
@@ -428,7 +428,7 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([needs]);
       const needy = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'needy.example',
         url: theme.url,
       });
@@ -602,7 +602,7 @@ describe('Releasing a Project that has a website', function () {
       await core.releases.create({ projectId: project.id });
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'versioned.example',
         url: theme.url,
         version: '1.0.0',
@@ -743,7 +743,7 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([contract, next]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'changing.example',
         url: theme.url,
         version: '1.0.0',
@@ -865,7 +865,7 @@ describe('Releasing a Project that has a website', function () {
         added.push(
           await core.destinations.create({
             projectId: project.id,
-            kind: 'website',
+            destinationType: 'website',
             name,
             url: (await themeWith([needs])).url,
           })
@@ -1153,7 +1153,7 @@ describe('Releasing a Project that has a website', function () {
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'changed.example',
         url: theme.url,
       });
@@ -1406,7 +1406,7 @@ describe('Releasing a Project that has a website', function () {
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'other-core.example',
         url: theme.url,
       });
@@ -1540,7 +1540,7 @@ describe('Releasing a Project that has a website', function () {
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'unreadable.example',
         url: theme.url,
       });
@@ -1573,12 +1573,12 @@ describe('Releasing a Project that has a website', function () {
       await Fs.writeJson(destinationFilePath, {
         ...(await Fs.readJson(destinationFilePath)),
         coreVersion: '0.1.0',
-        kind: 'inbox',
+        destinationType: 'inbox',
       });
       await Fs.writeJson(contractFilePath, {
         ...(await Fs.readJson(contractFilePath)),
         coreVersion: '0.1.0',
-        origin: { kind: 'registry', package: '@acme/unreadable-site' },
+        origin: { type: 'registry', package: '@acme/unreadable-site' },
       });
       await core.git.add(projectPath, [destinationFilePath, contractFilePath]);
       await core.git.commit(projectPath, {

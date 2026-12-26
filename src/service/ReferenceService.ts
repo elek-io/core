@@ -210,12 +210,12 @@ export class ReferenceService extends AbstractEntityService {
     for (const [fieldSlug, value] of Object.entries(values)) {
       for (const ref of collectReferencesInValue(value, fieldSlug, [])) {
         if ('assetId' in target) {
-          if (ref.refKind === 'asset' && ref.id === target.assetId) {
+          if (ref.refType === 'asset' && ref.id === target.assetId) {
             return ref;
           }
         } else if ('entryId' in target) {
           if (
-            ref.refKind === 'entry' &&
+            ref.refType === 'entry' &&
             ref.id === target.entryId &&
             ref.collectionId === target.collectionId
           ) {
@@ -223,12 +223,12 @@ export class ReferenceService extends AbstractEntityService {
           }
         } else {
           if (
-            ref.refKind === 'entry' &&
+            ref.refType === 'entry' &&
             ref.collectionId === target.collectionId
           ) {
             return ref;
           }
-          if (ref.refKind === 'collection' && ref.id === target.collectionId) {
+          if (ref.refType === 'collection' && ref.id === target.collectionId) {
             return ref;
           }
         }
@@ -282,10 +282,10 @@ export class ReferenceService extends AbstractEntityService {
               fieldSlug: ref.fieldSlug,
               via: ref.via,
               componentPath: ref.componentPath,
-              targetKind: ref.refKind,
+              targetType: ref.refType,
               targetId: ref.id,
               targetCollectionId:
-                ref.refKind === 'entry' ? (ref.collectionId ?? null) : null,
+                ref.refType === 'entry' ? (ref.collectionId ?? null) : null,
             });
           }
         }
@@ -306,10 +306,10 @@ export class ReferenceService extends AbstractEntityService {
     projectId: string,
     ref: FoundReference
   ): Promise<boolean> {
-    if (ref.refKind === 'asset') {
+    if (ref.refType === 'asset') {
       return Fs.pathExists(this.pathTo.assetFile(projectId, ref.id));
     }
-    if (ref.refKind === 'collection') {
+    if (ref.refType === 'collection') {
       return Fs.pathExists(this.pathTo.collection(projectId, ref.id));
     }
     if (ref.collectionId === undefined) {
@@ -525,7 +525,7 @@ export class ReferenceService extends AbstractEntityService {
         !allowedMimeTypes.includes(assetFile.mimeType)
       ) {
         issues.push({
-          kind: 'asset_mime_mismatch',
+          issue: 'asset_mime_mismatch',
           ...location,
           assetId,
           expectedMimeTypes: allowedMimeTypes,
@@ -535,9 +535,9 @@ export class ReferenceService extends AbstractEntityService {
     } catch (error) {
       if (isNotFoundError(error)) {
         issues.push({
-          kind: 'reference_not_found',
+          issue: 'reference_not_found',
           ...location,
-          refKind: 'asset',
+          refType: 'asset',
           refId: assetId,
           collectionId: null,
         });
@@ -568,9 +568,9 @@ export class ReferenceService extends AbstractEntityService {
     } catch (error) {
       if (isNotFoundError(error)) {
         issues.push({
-          kind: 'reference_not_found',
+          issue: 'reference_not_found',
           ...location,
-          refKind: 'entry',
+          refType: 'entry',
           refId: entryId,
           collectionId,
         });

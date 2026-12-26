@@ -200,7 +200,7 @@ const otherFailures = (): Call[] => [
       core.contracts.update({
         projectId,
         id: missing,
-        origin: { kind: 'git', url: '/srv/themes/never.git' },
+        origin: { type: 'git', url: '/srv/themes/never.git' },
       }),
   ],
   [

@@ -61,7 +61,7 @@ describe('websiteAddAction', function () {
       (website) => website.name === 'newest.example'
     );
     expect(added?.contract.version).toEqual('1.4.0');
-    expect(added?.kind).toEqual('website');
+    expect(added?.destinationType).toEqual('website');
   });
 
   it('adds it at the version it is given instead', async function () {

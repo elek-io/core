@@ -58,7 +58,7 @@ describe('upgrading a Project that has a website', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
+      destinationType: 'website',
       name: 'upgraded.example',
       url: theme.url,
     });

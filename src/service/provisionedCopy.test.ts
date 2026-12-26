@@ -154,7 +154,7 @@ describe('Provisioned copy', function () {
       core.contracts.update({
         projectId: seed.projectId,
         id: uuid(),
-        origin: { kind: 'git', url: '/srv/themes/never.git' },
+        origin: { type: 'git', url: '/srv/themes/never.git' },
       })
     );
   });

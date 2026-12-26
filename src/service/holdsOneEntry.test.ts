@@ -310,7 +310,7 @@ describe('A Collection that holds one Entry', function () {
     await expectCoreError(
       core.destinations.create({
         projectId: project.id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'one-off.example',
         url: theme.url,
       }),

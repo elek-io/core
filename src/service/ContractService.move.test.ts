@@ -87,7 +87,7 @@ describe('a theme that moved to another address', function () {
   ) {
     return core.destinations.create({
       projectId,
-      kind: 'website',
+      destinationType: 'website',
       name: options.name ?? `website-${uuid()}.example`,
       url: theme.url,
       ...(options.version === undefined ? {} : { version: options.version }),
@@ -129,10 +129,10 @@ describe('a theme that moved to another address', function () {
     const kept = await core.contracts.update({
       projectId,
       id: one.contract.id,
-      origin: { kind: 'git', url: moved.url },
+      origin: { type: 'git', url: moved.url },
     });
 
-    expect(kept.origin).toEqual({ kind: 'git', url: moved.url });
+    expect(kept.origin).toEqual({ type: 'git', url: moved.url });
     expect(kept.versions).toEqual(['2.0.0', '1.0.0']);
     expect(kept.name).toEqual('@acme/dealer-site');
     // Both websites follow one record, so both read the new address
@@ -165,7 +165,7 @@ describe('a theme that moved to another address', function () {
     await core.contracts.update({
       projectId,
       id: website.contract.id,
-      origin: { kind: 'git', url: moved.url },
+      origin: { type: 'git', url: moved.url },
     });
     // Gone, so nothing can answer from the address the theme came from
     await Fs.remove(theme.url);
@@ -186,7 +186,7 @@ describe('a theme that moved to another address', function () {
       )
     );
     expect(committed).toMatchObject({
-      origin: { kind: 'git', url: moved.url },
+      origin: { type: 'git', url: moved.url },
     });
     expect(await isCommitted()).toBe(true);
   });
@@ -204,7 +204,7 @@ describe('a theme that moved to another address', function () {
     await core.contracts.update({
       projectId,
       id: website.contract.id,
-      origin: { kind: 'git', url: moved.url },
+      origin: { type: 'git', url: moved.url },
     });
 
     // A move takes the address out of what the Project reads, never out of
@@ -216,10 +216,10 @@ describe('a theme that moved to another address', function () {
         before
       )
     );
-    expect(atFirst).toMatchObject({ origin: { kind: 'git', url: theme.url } });
+    expect(atFirst).toMatchObject({ origin: { type: 'git', url: theme.url } });
     expect(
       await core.contracts.read({ projectId, id: website.contract.id })
-    ).toMatchObject({ origin: { kind: 'git', url: moved.url } });
+    ).toMatchObject({ origin: { type: 'git', url: moved.url } });
   });
 
   it('answers the address it already has as it is, and writes nothing', async function () {
@@ -230,7 +230,7 @@ describe('a theme that moved to another address', function () {
     const kept = await core.contracts.update({
       projectId,
       id: website.contract.id,
-      origin: { kind: 'git', url: theme.url },
+      origin: { type: 'git', url: theme.url },
     });
 
     expect(kept.origin.url).toEqual(theme.url);
@@ -249,7 +249,7 @@ describe('a theme that moved to another address', function () {
         projectId,
         id: website.contract.id,
         origin: {
-          kind: 'git',
+          type: 'git',
           url: Path.join(core.util.pathTo.tmp, 'no-theme-here.git'),
         },
       }),
@@ -270,7 +270,7 @@ describe('a theme that moved to another address', function () {
         projectId,
         id: website.contract.id,
         origin: {
-          kind: 'git',
+          type: 'git',
           url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
         },
       }),
@@ -284,7 +284,7 @@ describe('a theme that moved to another address', function () {
         projectId,
         id: website.contract.id,
         origin: {
-          kind: 'git',
+          type: 'git',
           url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
         },
       })
@@ -302,7 +302,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: './moved-theme.git' },
+        origin: { type: 'git', url: './moved-theme.git' },
       }),
       'BadRequest',
       'has to be absolute'
@@ -322,7 +322,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       }),
       'BadRequest',
       'does not tag "2.0.0"'
@@ -341,7 +341,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       }),
       'BadRequest',
       'carries another Contract at "1.0.0"'
@@ -361,7 +361,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       }),
       'BadRequest',
       'carries another Contract at "1.0.0"'
@@ -407,7 +407,7 @@ describe('a theme that moved to another address', function () {
       .update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       })
       .then(
         () => null,
@@ -435,7 +435,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       }),
       'BadRequest',
       'holds no Contract of "1.0.0"'
@@ -457,7 +457,7 @@ describe('a theme that moved to another address', function () {
       .update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       })
       .then(
         () => null,
@@ -485,7 +485,7 @@ describe('a theme that moved to another address', function () {
       .update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: moved.url },
+        origin: { type: 'git', url: moved.url },
       })
       .then(
         () => null,
@@ -510,7 +510,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: second.url },
+        origin: { type: 'git', url: second.url },
       }),
       'Conflict',
       `already keeps Contract "${beside.contract.id}" at that address`
@@ -543,7 +543,7 @@ describe('a theme that moved to another address', function () {
       .update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: second.url },
+        origin: { type: 'git', url: second.url },
       })
       .then(
         () => null,
@@ -565,7 +565,7 @@ describe('a theme that moved to another address', function () {
       core.contracts.update({
         projectId,
         id: uuid(),
-        origin: { kind: 'git', url: theme.url },
+        origin: { type: 'git', url: theme.url },
       }),
       'NotFound'
     );
@@ -580,7 +580,7 @@ describe('a theme that moved to another address', function () {
       readOnly.contracts.update({
         projectId,
         id: website.contract.id,
-        origin: { kind: 'git', url: theme.url },
+        origin: { type: 'git', url: theme.url },
       }),
       'PreconditionFailed',
       'read-only',
@@ -621,7 +621,7 @@ describe('a theme that moved to another address', function () {
           core.contracts.update({
             projectId,
             id: website.contract.id,
-            origin: { kind: 'git', url: moved.url },
+            origin: { type: 'git', url: moved.url },
           }),
           'PreconditionFailed',
           `"${unreadable.contract.id}" (Internal)`,

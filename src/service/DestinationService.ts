@@ -110,7 +110,7 @@ import type { LogService } from './LogService.js';
  * `destination.json`: one place a Project's content goes, the Contract it
  * follows, the version of it in use and the Mapping that fills it.
  *
- * A website is the one kind. `create()` reads a theme's Contract from its
+ * A website is the one type. `create()` reads a theme's Contract from its
  * git address, keeps it in the Project and writes the Destination,
  * `check()` and `checkAll()` say what the website cannot take, and
  * `keepVersion()` and `switchVersion()` follow a theme's newer version.
@@ -151,7 +151,7 @@ export class DestinationService
   }
 
   /**
-   * Adds a Destination to the Project and commits. A website, the one `kind`
+   * Adds a Destination to the Project and commits. A website, the one type
    * there is, comes from its theme's git address, at the newest version
    * tagged there or at the one given, and its Contract is kept once per
    * address.
@@ -192,7 +192,7 @@ export class DestinationService
         });
         const kept = await this.keepContract({
           projectId: validatedProps.projectId,
-          origin: { kind: 'git', url: validatedProps.url },
+          origin: { type: 'git', url: validatedProps.url },
           contract: theme.contract,
           commit: theme.commit,
         });
@@ -204,7 +204,7 @@ export class DestinationService
           created: datetime(),
           updated: null,
           name: validatedProps.name,
-          kind: validatedProps.kind,
+          destinationType: validatedProps.destinationType,
           contract: { id: kept.id, version: theme.version },
           mapping: mappingByMatchingIds({
             contract: theme.contract,

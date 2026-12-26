@@ -153,7 +153,7 @@ describe('upgrading a Project whose migrations change every kind of file', funct
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
+      destinationType: 'website',
       name: 'before.example',
       url: theme.url,
     });

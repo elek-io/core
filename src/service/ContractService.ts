@@ -368,7 +368,7 @@ export class ContractService extends AbstractEntityService {
           id: validatedProps.id,
         });
         if (
-          kept.origin.kind === origin.kind &&
+          kept.origin.type === origin.type &&
           kept.origin.url === origin.url
         ) {
           return kept;

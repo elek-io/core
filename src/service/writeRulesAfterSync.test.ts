@@ -205,7 +205,7 @@ describe('A sync keeps every rule one write keeps', function () {
     const add = (id: string) =>
       core.destinations.create({
         projectId: id,
-        kind: 'website',
+        destinationType: 'website',
         name: 'shared.example',
         url: theme.url,
       });
@@ -505,7 +505,7 @@ describe('A sync keeps every rule one write keeps', function () {
     });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
+      destinationType: 'website',
       name: 'rows.example',
       url: theme.url,
     });

@@ -48,10 +48,10 @@ export const CONTRACT_FILE_NAME = 'elek.contract.json';
 
 /**
  * Where a Contract comes from. A git address is the only origin Core reads,
- * and a kind added later only adds a member here.
+ * and a type added later only adds a member here.
  */
-export const contractOriginSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('git'), url: z.string().trim().min(1) }),
+export const contractOriginSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('git'), url: z.string().trim().min(1) }),
 ]);
 export type ContractOrigin = z.infer<typeof contractOriginSchema>;
 

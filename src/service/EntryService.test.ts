@@ -613,8 +613,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'asset',
+          issue: 'reference_not_found',
+          refType: 'asset',
           refId: ghostAssetId,
           fieldSlug: refSlugs.assetImagesOnly,
           language: 'en',
@@ -653,7 +653,7 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'asset_mime_mismatch',
+          issue: 'asset_mime_mismatch',
           assetId: imageAsset.id,
           expectedMimeTypes: ['image/jpeg'],
           actualMimeType: 'image/png',
@@ -700,8 +700,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'entry',
+          issue: 'reference_not_found',
+          refType: 'entry',
           refId: ghostEntryId,
           collectionId: collectionWithMarkdown.id,
           fieldSlug: refSlugs.entryRef,
@@ -783,8 +783,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'entry',
+          issue: 'reference_not_found',
+          refType: 'entry',
           refId: ghostEntryId,
           collectionId: collectionWithMarkdown.id,
           fieldSlug: mdSlugs.body,
@@ -834,7 +834,7 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'asset_mime_mismatch',
+          issue: 'asset_mime_mismatch',
           assetId: imageAsset.id,
           expectedMimeTypes: ['image/jpeg'],
           actualMimeType: 'image/png',
@@ -885,8 +885,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'asset',
+          issue: 'reference_not_found',
+          refType: 'asset',
           refId: ghostAssetId,
           fieldSlug: mdSlugs.body,
           language: 'en',
@@ -941,8 +941,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'entry',
+          issue: 'reference_not_found',
+          refType: 'entry',
           refId: ghostEntryId,
           // root.children[1] (second paragraph) -> children[2] (third child = entryReference)
           treePath: [1, 2],
@@ -1035,8 +1035,8 @@ describe('EntryService - reference validation', function () {
         expect(issues).not.toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues![0]).toMatchObject({
-          kind: 'reference_not_found',
-          refKind: 'asset',
+          issue: 'reference_not_found',
+          refType: 'asset',
           refId: ghostAssetId,
         });
       }
@@ -1249,8 +1249,8 @@ describe('EntryService - reference validation inside dynamic components', functi
       expect(issues).not.toBeNull();
       expect(issues).toHaveLength(1);
       expect(issues![0]).toMatchObject({
-        kind: 'reference_not_found',
-        refKind: 'asset',
+        issue: 'reference_not_found',
+        refType: 'asset',
         refId: ghostAssetId,
         fieldSlug: 'image',
       });

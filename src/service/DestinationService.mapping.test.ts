@@ -277,7 +277,7 @@ async function createWebsite(props: {
   });
   const website = await core.destinations.create({
     projectId: props.projectId,
-    kind: 'website',
+    destinationType: 'website',
     name: props.name,
     url: theme.url,
   });
@@ -1476,7 +1476,7 @@ describe('a Mapping with an editor’s options', function () {
         created: website.created,
         updated: null,
         name: 'without-separator.example',
-        kind: 'website',
+        destinationType: 'website',
         contract: website.contract,
         mapping: {
           collections: {
@@ -1521,7 +1521,7 @@ describe('a Mapping with an editor’s options', function () {
         created: website.created,
         updated: null,
         name: 'written-before.example',
-        kind: 'website',
+        destinationType: 'website',
         contract: website.contract,
         mapping: {
           collections: {

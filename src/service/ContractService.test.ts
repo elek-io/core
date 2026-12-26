@@ -570,7 +570,7 @@ describe('ContractService', function () {
           created: '2026-01-01T00:00:00.000Z',
           updated: null,
           name: '@acme/ordered-site',
-          origin: { kind: 'git', url: `/srv/themes/${id}.git` },
+          origin: { type: 'git', url: `/srv/themes/${id}.git` },
         });
       }
       const folderOrder = (

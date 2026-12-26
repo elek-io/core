@@ -28,7 +28,7 @@ const callsScopedByIds: [
   [
     'destinations.create',
     core.destinations.create.bind(core.destinations),
-    { kind: 'website' },
+    { destinationType: 'website' },
   ],
   ['destinations.update', core.destinations.update.bind(core.destinations), {}],
   ['destinations.delete', core.destinations.delete.bind(core.destinations), {}],

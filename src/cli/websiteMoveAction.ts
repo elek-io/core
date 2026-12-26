@@ -29,14 +29,14 @@ export const websiteMoveAction = async ({
   const moved = await core.contracts.update({
     projectId: project,
     id: website.contract.id,
-    origin: { kind: 'git', url: theme },
+    origin: { type: 'git', url: theme },
   });
 
   // Nothing was written, so nothing moved and nothing waits for a
   // synchronize. Ids rather than the website's name, which somebody typed, as
   // every record of a website is. See contributing/logging.md.
   if (
-    before.origin.kind === moved.origin.kind &&
+    before.origin.type === moved.origin.type &&
     before.origin.url === moved.origin.url
   ) {
     core.logger.info({
