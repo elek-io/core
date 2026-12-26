@@ -777,6 +777,27 @@ function exportedSymbolsOf(file: string, content: string): ExportedSymbol[] {
   return symbols;
 }
 
+/**
+ * The name a key declares, whichever way it is written: an identifier, a
+ * quoted string, a number, or a computed name whose expression is a literal
+ * string. `getText()` would answer the quotes with it, which no rule reading
+ * a key can compare.
+ *
+ * A computed name built from anything else, such as a variable, answers
+ * undefined, because no rule can read it without running the file.
+ */
+function keyNameOf(name: ts.PropertyName): string | undefined {
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression)
+      ? name.expression.text
+      : undefined;
+  }
+  if (ts.isPrivateIdentifier(name)) {
+    return undefined;
+  }
+  return name.text;
+}
+
 export const rules: Rule[] = [
   {
     id: 'structure/indexed',
@@ -1639,13 +1660,14 @@ export const rules: Rule[] = [
           ts.isShorthandPropertyAssignment(node) ||
           ts.isPropertySignature(node) ||
           ts.isPropertyDeclaration(node);
-        if (declares && /^kind$|Kind$/.test(node.name.getText(source))) {
+        const name = declares ? keyNameOf(node.name) : undefined;
+        if (name !== undefined && /^kind$|Kind$/.test(name)) {
           violations.push({
             file,
             line:
               source.getLineAndCharacterOfPosition(node.getStart(source)).line +
               1,
-            message: `the key ${node.name.getText(source)} names which member of a closed set its object is, which reads type or <noun>Type, see contributing/naming.md`,
+            message: `the key ${name} names which member of a closed set its object is, which reads type or <noun>Type, see contributing/naming.md`,
           });
         }
         ts.forEachChild(node, visit);

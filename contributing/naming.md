@@ -20,7 +20,7 @@ Examples: `objectType`, `fieldType`, `valueType`, `changeType`, `userType`, `des
 - A key saying what is wrong rather than what an object is reads `issue`, which `EntryIssue`, `DestinationIssue` and the reference issues of an Entry write all branch on.
 - Do not add `kind` back for one of these, however well it reads. Two words for one thing make every reader of every schema check which of them it takes.
 - mdast and TypeScript keep their own names, `SyntaxKind` among them, see the exception below.
-- `pnpm test` checks it. No key declared in `src/` is named `kind` or ends in `Kind`, which leaves reading `node.kind` off a TypeScript AST alone.
+- `pnpm test` checks it. No key declared in `src/` is named `kind` or ends in `Kind`, written plainly, in quotes or as a computed name of a literal string, which leaves reading `node.kind` off a TypeScript AST alone. A computed name built from anything else is yours to keep right, because no check reads it without running the file.
 
 ## Exception: names that mirror an external tool
 

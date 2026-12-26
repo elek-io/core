@@ -67,6 +67,27 @@ describe('documentation', () => {
     });
   }
 
+  it('naming/type-keys: reads a key however it is written', () => {
+    const rule = rules.find(({ id }) => id === 'naming/type-keys');
+    const source = [
+      'const plain = { kind: 1 };',
+      "const single = { 'kind': 2 };",
+      'const double = { "kind": 3 };',
+      "const computed = { ['kind']: 4 };",
+      "interface Signed { 'targetKind': string }",
+      'const fine = { destinationType: 5, type: 6 };',
+      // A computed name built from anything but a literal cannot be read
+      // without running the file, so no rule judges it
+      'const variable = { [key]: 7 };',
+      // TypeScript keeps its own names, and reading one declares no key
+      'const read = node.kind;',
+    ].join('\n');
+
+    const violations = rule?.check('fixture.ts', source) ?? [];
+
+    expect(violations.map(({ line }) => line)).toEqual([1, 2, 3, 4, 5]);
+  });
+
   it('diagrams/mermaid: every diagram parses', async () => {
     const broken: string[] = [];
     for (const block of mermaidBlocks()) {
