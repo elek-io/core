@@ -240,9 +240,9 @@ export class LogService {
   }
 
   /**
-   * Writes the same window as a plain text file at `filePath`, for an
-   * application whose User saves their diagnostics and reads what they
-   * send. A comment header says what is in the file and what is not.
+   * Writes the same window as a plain text file at `filePath`, so a User can
+   * save their diagnostics and read what they send. A comment header says what
+   * is in the file and what Core dropped or could not read.
    *
    * Core opens no Project, so the call works in read-only mode and on a
    * provisioned copy, and a `filePath` inside a Project is written like
@@ -265,10 +265,10 @@ export class LogService {
         'utf8'
       );
     } catch (error) {
-      // Reading Core's own log files is part of the call, so a failure
-      // there is the call's failure too. The reason and the path are what
-      // the filesystem's own error says, and `assets.save()` hands the
-      // same one over as `Internal`
+      // What `collectTail()` or the write raised is the call's failure, so it
+      // goes over as a CoreError. The reason and the path are what the
+      // filesystem's own error says, and `assets.save()` hands the same one
+      // over as `Internal`
       throw CoreError.fromUnknown(error);
     }
   }
@@ -1165,7 +1165,7 @@ type RedactionCounts = { masked: number; redacted: number };
  * which is what `LogTail.data` carries gzipped. `from`, `to` and
  * `isTruncated` are `LogTail`'s own, so both callers answer the same
  * window. The two counts are what the collector could not read of the
- * log files it opened, a day on either side of the window included, and
+ * log files it read for the window, a day on either side included, and
  * only the saved file states them.
  */
 type CollectedTail = {

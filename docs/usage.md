@@ -229,7 +229,9 @@ What the call does with the path:
 - Core opens no Project to write it, so the call works in read-only mode and on a provisioned copy.
 - A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
 
-It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path. A log file of Core's own that it cannot read throws nothing, and the header counts it.
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path.
+
+A log file of Core's own that it cannot read throws nothing, and the header counts it. A log directory it cannot read throws nothing either, and the file holds the header alone, with both counts at 0.
 
 #### Masking a text of your own
 
