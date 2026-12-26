@@ -275,7 +275,8 @@ describe('a theme that moved to another address', function () {
         },
       }),
       'BadRequest',
-      'carries a credential'
+      'carries a credential',
+      'address_carries_credential'
     );
 
     await core.contracts

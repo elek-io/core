@@ -300,7 +300,8 @@ describe('reading a Contract from a theme', function () {
         url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
       }),
       'BadRequest',
-      'carries a credential'
+      'carries a credential',
+      'address_carries_credential'
     );
     await core.contracts
       .readFromTheme({

@@ -146,7 +146,7 @@ Three shapes of address are refused before git runs, each with `BadRequest`:
 
 `ssh://git@host/org/repo.git` is accepted, because an SSH user is part of the address rather than a credential, as it is in the shorthand `git@host:org/repo.git`.
 
-Everything a Project's remote accepts is accepted otherwise, an absolute local path included, which only works on the machine holding it. An address Core could read but that states no version of itself is refused too. Two refusals carry a `reason`, so an app tells them from the rest without reading the message:
+Everything a Project's remote accepts is accepted otherwise, an absolute local path included, which only works on the machine holding it. An address Core could read but that states no version of itself is refused too. These refusals carry a `reason`, so an app tells each from the rest without reading the message:
 
 | What stopped it | `reason` | What gets past it |
 | --- | --- | --- |

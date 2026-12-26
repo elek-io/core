@@ -63,7 +63,7 @@ The owner chose this reading over the one Core refused by before, whose pattern 
 
 - It finds every part that is there, empty or not. Whether a part holds a secret is not readable from the address, and an address with an empty part is as unusable in a Project as one with a full part.
 - It cannot refuse every user part, because an SSH address names its login, such as `git`. So a lone user is a credential under `http` and `https` alone.
-- A host masking a Project's remote skips a part whose value is empty, since a mask over nothing says a secret is there.
+- A host masking a Project's remote has to skip a part whose value is empty, since a mask over nothing says a secret is there.
 - It lives in its own file because [`git.ts`](../src/util/git.ts) imports dugite and `node:path`, which no browser entry can take.
 
 ## The decisions
