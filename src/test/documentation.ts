@@ -1744,8 +1744,8 @@ export interface MermaidBlock {
 
 /**
  * Collects every mermaid diagram in the repository's markdown, so the test can
- * hand each to mermaid's own parser. Parsing is async and needs a DOM, which is
- * why this rule lives in the test rather than in the list above.
+ * hand each to mermaid's own parser. Parsing is async, which is why this rule
+ * lives in the test rather than in the list above.
  */
 export function mermaidBlocks(): MermaidBlock[] {
   const blocks: MermaidBlock[] = [];

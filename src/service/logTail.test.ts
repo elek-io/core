@@ -867,6 +867,33 @@ describe('what a saved tail says it could not read', function () {
       '# Core could not read 0 of the log files it read for that window to the end.'
     );
   });
+
+  // chmod does not take a read permission away on Windows, so the folder
+  // this needs cannot be set up there
+  it.skipIf(process.platform === 'win32')(
+    'writes the header alone for a log folder of its own it cannot read',
+    async function () {
+      const { core } = createTmpCore();
+      const logs = core.util.pathTo.logs;
+      await Fs.mkdirp(logs);
+      await Fs.chmod(logs, 0o000);
+      const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
+
+      await core.logger.saveTail({ filePath });
+      await Fs.chmod(logs, 0o700);
+
+      // The reader answers no log file for that folder, as it does for
+      // `tail()`, so the file holds no record and counts nothing it read
+      const file = await Fs.readFile(filePath, 'utf8');
+      expect(file).toBe(`${headerOf(file).join('\n')}\n`);
+      expect(headerOf(file)).toContain(
+        '# Core could not read 0 lines of the log files it read for that window.'
+      );
+      expect(headerOf(file)).toContain(
+        '# Core could not read 0 of the log files it read for that window to the end.'
+      );
+    }
+  );
 });
 
 describe('what a saved tail refuses', function () {
@@ -898,28 +925,6 @@ describe('what a saved tail refuses', function () {
       expect(error.type).toBe('Internal');
       expect(error.message).toContain('permission denied');
       expect(error.message).toContain(filePath);
-    }
-  );
-
-  // chmod does not take a read permission away on Windows, so the folder
-  // this needs cannot be set up there
-  it.skipIf(process.platform === 'win32')(
-    'refuses a log folder of its own it cannot read, naming the reason',
-    async function () {
-      const { core } = createTmpCore();
-      const logs = core.util.pathTo.logs;
-      await Fs.mkdirp(logs);
-      await Fs.chmod(logs, 0o000);
-      const filePath = Path.join(await saveDir(), 'elek-io-log.txt');
-
-      const error = await refusalOf(core.logger.saveTail({ filePath }));
-      await Fs.chmod(logs, 0o700);
-
-      // Reading Core's own logs is part of the call, so its failure is a
-      // CoreError like every other failure of a service call
-      expect(error.type).toBe('Internal');
-      expect(error.message).toContain('permission denied');
-      expect(error.message).toContain(logs);
     }
   );
 

@@ -150,6 +150,9 @@ export class LocalApi {
         // The sidebar's Open API Client button opens client.scalar.com with
         // the address of the reader's API in its query string
         hideClientButton: true,
+        // An operation's Open in menu hands it to ChatGPT, Claude, Perplexity,
+        // Grok or Cursor
+        hideOpenInAiLinks: true,
       })
     );
 

@@ -27,6 +27,27 @@ export const SEVERITY_NUMBERS = new Map<string, number>(
   Object.entries(logSeverityNumbers)
 );
 
+/**
+ * One part of closing the logger, as a stall names it.
+ *
+ * `file` and `console` are the two transports Core writes through, each
+ * ended before `logger`, winston itself, confirms the close. A part is in a
+ * report because its own end never came.
+ */
+export type LogClosePart = 'file' | 'console' | 'logger';
+
+/**
+ * What Core calls each part of closing the logger where a person reads it.
+ *
+ * A part is a value to branch on, so it is one lowercase word. A host that
+ * shows what a stalled close waited for has the same words to show.
+ */
+export const logClosePartNames: Record<LogClosePart, string> = {
+  file: 'log file',
+  console: 'console',
+  logger: 'logger',
+};
+
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How far back a tail reaches */
