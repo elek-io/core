@@ -4,6 +4,7 @@ import Os from 'node:os';
 import Path from 'node:path';
 import { logLevelSchema, type LogLevel } from '../schema/baseSchema.js';
 import { cloudTokenSchema } from '../schema/cloudSchema.js';
+import { CONTRACT_FILE_NAME } from '../schema/contractSchema.js';
 import { elekIoCoreOptionsSchema } from '../schema/coreSchema.js';
 import {
   contentChannelSchema,
@@ -248,8 +249,40 @@ export function resolveCloudToken(token?: string): string | null {
 export const PROVISIONED_MARKER = '.elek-provisioned';
 
 /**
- * Builds the often used paths, rooted at the given data directory. Every
- * returned function only assembles a string, none of them touch disk.
+ * The `project.json` of the Project a folder holds.
+ *
+ * Takes the folder, because a clone being read and a provisioned copy being
+ * verified both sit outside the data directory, while the Project the data
+ * directory holds is the `projectFile` member below.
+ */
+export function projectFileIn(projectFolder: string): string {
+  return Path.join(projectFolder, 'project.json');
+}
+
+/**
+ * The `elek.contract.json` a theme's repository holds, in the folder given.
+ *
+ * A person names that folder on the CLI, and a read at a theme's tag checks
+ * the file out into a scratch folder, so neither sits under the data
+ * directory either.
+ */
+export function themeContractFileIn(folder: string): string {
+  return Path.join(folder, CONTRACT_FILE_NAME);
+}
+
+/**
+ * Where a build records what it wrote, resolved from the Astro project root
+ * and never from `imageDir` or `publicDir`, so moving either neither moves
+ * nor hides the record. One Assets loader per alias writes it.
+ */
+export function copiedAssetsFileIn(astroRoot: string, alias: string): string {
+  return Path.join(astroRoot, 'src', 'elek', alias, 'copied-assets.json');
+}
+
+/**
+ * Builds the often used paths, rooted at the given data directory. The three
+ * `*In` members take a root of their own instead, and every returned function
+ * only assembles a string, none of them touch disk.
  *
  * Two layout facts a caller would otherwise get wrong: `entries()` is the
  * Collection folder itself, because Entries are files inside it, and an Asset
@@ -269,7 +302,7 @@ export function createPathTo(dataDir: string) {
       return Path.join(pathTo.projects, projectId);
     },
     projectFile: (projectId: string): string => {
-      return Path.join(pathTo.project(projectId), 'project.json');
+      return projectFileIn(pathTo.project(projectId));
     },
     projectProvisionedMarker: (projectId: string): string => {
       return Path.join(pathTo.project(projectId), PROVISIONED_MARKER);
@@ -356,6 +389,12 @@ export function createPathTo(dataDir: string) {
     tmpAsset: (id: string, commitHash: string, extension: string) => {
       return Path.join(pathTo.tmp, `${id}.${commitHash}.${extension}`);
     },
+
+    // The three builders that take a root of their own, returned here too so
+    // a caller holding a `PathTo` reaches every path Core builds
+    projectFileIn,
+    themeContractFileIn,
+    copiedAssetsFileIn,
   };
   return pathTo;
 }

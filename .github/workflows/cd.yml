@@ -45,11 +45,15 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
       # The action takes its token as an input, so it is passed rather than
-      # left in the environment, where this release no longer reads it
+      # left in the environment, where this release no longer reads it.
+      # The version script versions the packages and writes the copy of the
+      # shapes of the stored files, so the release pull request carries the
+      # shapes this release ships, see contributing/testing.md
       - name: Create pull request or publish to NPM
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           pr-title: 'WIP: Release x.x.x'
           commit-message: Release new version
+          version-script: pnpm run version
           publish-script: pnpm run release

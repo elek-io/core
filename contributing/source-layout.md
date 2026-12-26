@@ -16,6 +16,7 @@ Everything else lives elsewhere:
 - A constant or a helper class goes to `src/util/`, in a file named after its area like [`util/git.ts`](../src/util/git.ts). A constant only the class reads may be a `private static readonly` member instead.
 - A helper that is exported or tested on its own goes to `src/util/` too.
 - A service builds no zod schema, not even inside a method. It imports one from `src/schema/`.
+- Only [`util/node.ts`](../src/util/node.ts) names a path to a `.json` file Core stores, through a builder `createPathTo` returns, and it builds that path with `node:path` rather than by joining strings, which is how the suite reads it, see [the shape of a stored file](./testing.md#the-shape-of-a-stored-file).
 
 Constants are kept off the bottom of the file because a `const` or `class` declared there is in its temporal dead zone while the class body evaluates. A static member reading one throws at import.
 

@@ -344,6 +344,63 @@ Measured locally (Linux, 12 cores, 3 runs each): parallel 17.5s to 18.3s, serial
 
 The CI gains are in the runner performance table above. The timeout of the day held up on the slow runners: on Windows, the most contended platform, the summed per-test time rose 36% under parallelism and no test came near the 15s limit that was in force then.
 
+## The shape of a stored file
+
+A patch of Core changes the shape of no file it stores, so an editor on another patch of the same minor never drops what a teammate's Core saved.
+
+[`../src/schema/storedFileShapes.test.ts`](../src/schema/storedFileShapes.test.ts) holds every stored file with the schema that reads it and the paths Core builds it at. It compares each shape with `src/schema/storedFileShapes.json`, the committed copy of those shapes, which only a release writes.
+
+| What the suite finds | What it does |
+| --- | --- |
+| A shape differs, and `.changeset/` holds no minor and no major for Core | Fails, naming each file whose shape changed |
+| A shape differs, and `.changeset/` holds a minor or a major for Core | Skips the comparison, because a minor may change any shape |
+| A schema named `*FileSchema`, or a `.json` path `createPathTo` builds, that the list does not hold | Fails, so a new stored file joins the list with the paths it has, and a schema or a path no stored file needs is named beside the list |
+| A path built outside `src/util/node.ts` that names a `.json` file, where Core's own code writes the name | Fails, naming the file and the line, so a new stored file reaches the row above |
+| A builder of a `.json` path that `src/util/node.ts` exports and `createPathTo` does not return | Fails, naming the builder, so the path it builds reaches the row above |
+| A `.json` path `createPathTo` builds that starts in none of the roots below | Fails, naming the member, because no root says what the path holds |
+| A part of a stored file that JSON Schema cannot show | Fails whatever waits in `.changeset/`, because the shapes are read outside the comparison |
+| The copy is missing | Fails, naming the copy, because no run but the version step of a release writes one |
+
+It reads `.changeset/` from disk, through `@changesets/read` with no ref, because every job checks the repository out one commit deep and `changeset status` diffs against `main` first.
+
+### Where a stored path is built
+
+Every path to a file Core stores is built in [`../src/util/node.ts`](../src/util/node.ts), by a builder `createPathTo` returns under its own name. So the list of this test reaches a new stored file through the path Core builds it at, whatever its schema is named.
+
+A builder that file exports and `createPathTo` does not return fails the suite, because no list reaches the path it builds. Each path a member builds starts in one of two roots:
+
+- The data directory, or the Project folder below it.
+- A root the member is given. `projectFileIn`, `themeContractFileIn` and `copiedAssetsFileIn` each take one, because a clone of a Project, a theme repository and an Astro site sit outside the data directory.
+
+A `.json` path that starts anywhere else fails the suite too, naming the member, because no root says what the path holds.
+
+The check reads Core's production sources with TypeScript's own parser and refuses a `Path.join` or a `Path.resolve` that names a `.json` file in any other file. It reads the module under the name a file imports it with, a default, a namespace or a named import alike, and under `posix` and `win32` too.
+
+It reads a name Core's own code writes, as a literal, as a template or as a name constant. Two names it cannot read:
+
+- One only a variable carries, such as the file an export of content writes in [`../src/cli/exportAction.ts`](../src/cli/exportAction.ts).
+- One a caller hands Core whole, because no line of Core builds it.
+
+### Only a release writes the copy
+
+`pnpm run version` versions the packages and then runs that one test with `--update`, and the `version-script` input of [`../.github/workflows/cd.yml`](../.github/workflows/cd.yml) is what runs it. So the release pull request carries the shapes of its own release, and the first patch after it is compared with what shipped.
+
+No feature branch writes the copy. The test writes it only where `pnpm run version` is the script that runs it, which pnpm names in `npm_lifecycle_event`, so `vitest --update` compares and a missing copy fails.
+
+Whoever changes the shape of a stored file writes a minor or a major changeset for `@elek-io/core` instead, which is what lets the next release carry the change and write the copy again.
+
+### What the comparison leaves out
+
+- A refinement, such as the `superRefine` of `collectionFileSchema`, which `z.toJSONSchema` drops without a word.
+- The Value rules `getValueSchemaFromFieldDefinition` derives from a field definition.
+- The log files, which no Core of another patch reads for content. `LogService` reads a record back through `logRecordSchema` to tail it, and a tail leaves out a record it cannot read.
+- The record of the Assets one build copied into a site. A build that cannot read it refuses and names the record and the two folders to delete, so no content is lost, and the list names the record beside the stored files.
+- Whoever picks the bump still judges a change to any of them.
+
+### A zod update that writes a shape another way
+
+The check cannot tell a new rendering of one shape from a changed shape, so it counts every changed result of `z.toJSONSchema` as a changed shape. A `zod` or `@hono/zod-openapi` update that changes one waits for a Core minor, and the next release writes the copy with the new zod.
+
 ## See also
 
 - [`toolchain.md`](./toolchain.md) - why vitest, and what the suite runs next to

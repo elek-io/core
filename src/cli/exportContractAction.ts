@@ -5,6 +5,7 @@ import {
   CONTRACT_FILE_NAME,
   type ExportContractProps,
 } from '../schema/index.js';
+import { themeContractFileIn } from '../util/node.js';
 import { CoreError } from '../util/shared.js';
 import { getCore } from './util.js';
 
@@ -26,7 +27,7 @@ export const exportContractAction = async ({
 }: ExportContractProps) => {
   const core = getCore();
   const resolvedOutDir = Path.resolve(outDir);
-  const filePath = Path.join(resolvedOutDir, CONTRACT_FILE_NAME);
+  const filePath = themeContractFileIn(resolvedOutDir);
   const previous = await readPrevious(filePath);
 
   const resolvedName = name ?? previous?.name;

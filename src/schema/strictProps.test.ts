@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { schemaNamed } from '../test/schemaNamed.js';
 import * as schemas from './index.js';
 
 /**
@@ -146,15 +147,6 @@ const notPropsOfACall: Record<string, string> = {
 /** The names this file judges, which is every schema named after a call */
 const namedAfterACall =
   /^(check|count|create|delete|keep|list|migrate|prepare|provision|read|resolve|save|search|set|sign|switch|synchronize|update|upgrade)[A-Z][A-Za-z]*Schema$/;
-
-/** The schema this file reached by name, which the index may have renamed */
-function schemaNamed(name: string): schemas.z.ZodType {
-  const schema: unknown = Reflect.get(schemas, name);
-  if (!(schema instanceof schemas.z.ZodType)) {
-    throw new Error(`${name} is no schema of the index`);
-  }
-  return schema;
-}
 
 /**
  * Every shape a props schema holds, which is one per member where it is a
