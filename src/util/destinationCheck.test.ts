@@ -139,6 +139,9 @@ function contractOf(props: {
     coreVersion: '0.28.0',
     name: '@acme/dealer-site',
     version: '1.0.0',
+    destinationType: 'website',
+    author: null,
+    description: null,
     collections: props.collections,
     components: props.components ?? [],
   };

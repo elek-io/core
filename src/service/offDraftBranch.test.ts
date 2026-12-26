@@ -174,11 +174,19 @@ describe('A Project off its draft branch', function () {
           }),
       ],
       [
+        'contracts.update',
+        () =>
+          core.contracts.update({
+            projectId: project.id,
+            id: uuid(),
+            origin: { type: 'git', url: '/srv/themes/never.git' },
+          }),
+      ],
+      [
         'destinations.create',
         () =>
           core.destinations.create({
             projectId: project.id,
-            kind: 'website',
             name: 'never.example',
             url: '/srv/themes/never.git',
           }),

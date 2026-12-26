@@ -22,7 +22,6 @@ export const websiteAddAction = async ({
   const core = getCore();
   const website = await core.destinations.create({
     projectId: project,
-    kind: 'website',
     name,
     url: theme,
     ...(version === undefined ? {} : { version }),

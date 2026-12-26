@@ -68,6 +68,7 @@ import {
   type Value,
 } from '../schema/index.js';
 import { collectionUpdateProps } from '../util/collection.js';
+import { keptAtOrigin, withoutVersions } from '../util/contract.js';
 import {
   contractComponentsNeeded,
   fieldDefinitionsFromContract,
@@ -109,7 +110,7 @@ import type { LogService } from './LogService.js';
  * `destination.json`: one place a Project's content goes, the Contract it
  * follows, the version of it in use and the Mapping that fills it.
  *
- * A website is the one kind. `create()` reads a theme's Contract from its
+ * A website is the one type. `create()` reads a theme's Contract from its
  * git address, keeps it in the Project and writes the Destination,
  * `check()` and `checkAll()` say what the website cannot take, and
  * `keepVersion()` and `switchVersion()` follow a theme's newer version.
@@ -150,10 +151,10 @@ export class DestinationService
   }
 
   /**
-   * Adds a Destination to the Project and commits. A website, the one `kind`
-   * there is, comes from its theme's git address, at the newest version
-   * tagged there or at the one given, and its Contract is kept once per
-   * address.
+   * Adds a Destination to the Project and commits. It comes from its theme's
+   * git address, at the newest version tagged there or at the one given, its
+   * Contract is kept once per address, and the Destination takes the type
+   * that Contract states.
    *
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
    * or while a kept Contract is unreadable, `Conflict` on a name in use, and
@@ -191,7 +192,7 @@ export class DestinationService
         });
         const kept = await this.keepContract({
           projectId: validatedProps.projectId,
-          origin: { kind: 'git', url: validatedProps.url },
+          origin: { type: 'git', url: validatedProps.url },
           contract: theme.contract,
           commit: theme.commit,
         });
@@ -203,7 +204,7 @@ export class DestinationService
           created: datetime(),
           updated: null,
           name: validatedProps.name,
-          kind: validatedProps.kind,
+          destinationType: theme.contract.destinationType,
           contract: { id: kept.id, version: theme.version },
           mapping: mappingByMatchingIds({
             contract: theme.contract,
@@ -937,11 +938,11 @@ export class DestinationService
    * The Values one Entry of the Project gives one Collection of the
    * Contract, keyed by its own field slugs, which is what a site reads.
    *
-   * Every way of filling a field is applied, so a fixed Value, joined
-   * fields and matched options read as they do in a build, whether or not
-   * the website takes the Entry. Throws `NotFound`
-   * for a Collection or Entry that is not there and `PreconditionFailed`
-   * for one nothing fills.
+   * Every way of filling a field is applied, whether or not the website
+   * takes the Entry. A `mapping` is read in place of the saved one and
+   * nothing of it is saved. Throws `NotFound` for a Collection or Entry
+   * that is not there, `PreconditionFailed` for one nothing fills, and
+   * `BadRequest` for a `mapping` the Contract does not hold.
    *
    * @see ../../docs/destinations.md
    */
@@ -954,11 +955,28 @@ export class DestinationService
       props,
       async (validatedProps) => {
         await this.assertProjectOpens('values', validatedProps.projectId);
-        const { contract, mapping } = await this.readWithContract(
+        const {
+          destination,
+          contract,
+          mapping: saved,
+        } = await this.readWithContract(
           validatedProps.projectId,
           validatedProps.id,
           validatedProps.isWaitingVersion
         );
+        if (validatedProps.mapping !== undefined) {
+          await this.assertMappingsAreOfContract(
+            validatedProps.projectId,
+            destination,
+            [
+              {
+                mapping: validatedProps.mapping,
+                isWaitingVersion: validatedProps.isWaitingVersion === true,
+              },
+            ]
+          );
+        }
+        const mapping = validatedProps.mapping ?? saved;
         const contractCollection = contractCollectionOf(
           contract,
           validatedProps.contractCollectionId
@@ -1552,16 +1570,12 @@ export class DestinationService
    */
   private async keepContract(props: ContractToKeep): Promise<KeptContract> {
     const { projectId, origin, contract, commit } = props;
-    const { list, unreadable } = await this.contractService.list({
+    // The record of the origin, which is the first of them while a pull has
+    // landed a second one. Moving a Contract names every one instead
+    const [kept] = keptAtOrigin({
       projectId,
-      limit: 0,
-    });
-    refuseUnreadable(unreadable, `Contracts of Project "${projectId}"`);
-    const kept = list.find((candidate) => {
-      return (
-        candidate.origin.kind === origin.kind &&
-        candidate.origin.url === origin.url
-      );
+      kept: await this.contractService.list({ projectId, limit: 0 }),
+      origin,
     });
     const hasVersion = kept?.versions.includes(contract.version) === true;
     const isNameChanged = kept !== undefined && kept.name !== contract.name;
@@ -2123,12 +2137,6 @@ interface ContractToKeep {
   contract: Contract;
   /** The commit of the origin the Contract was read from */
   commit: string;
-}
-
-/** The stored file of a kept Contract, without what `read` added to it */
-function withoutVersions(kept: KeptContract): ContractFile {
-  const { versions: _, ...contractFile } = kept;
-  return contractFile;
 }
 
 /**

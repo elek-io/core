@@ -162,8 +162,8 @@ export function transformEntryValues(
   const updatedFieldIds = new Set(
     changes
       .filter(
-        (change): change is Extract<FieldChange, { kind: 'updated' }> =>
-          change.kind === 'updated'
+        (change): change is Extract<FieldChange, { changeType: 'updated' }> =>
+          change.changeType === 'updated'
       )
       .map((fieldChange) => fieldChange.newFieldDefinition.id)
   );
@@ -172,8 +172,8 @@ export function transformEntryValues(
   const addedFieldIds = new Set(
     changes
       .filter(
-        (change): change is Extract<FieldChange, { kind: 'added' }> =>
-          change.kind === 'added'
+        (change): change is Extract<FieldChange, { changeType: 'added' }> =>
+          change.changeType === 'added'
       )
       .map((change) => change.fieldDefinition.id)
   );

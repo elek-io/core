@@ -23,13 +23,7 @@ const callsScopedByIds: [
   ['components.update', core.components.update.bind(core.components), {}],
   ['entries.create', core.entries.create.bind(core.entries), {}],
   ['entries.update', core.entries.update.bind(core.entries), {}],
-  // The seed is only what the schema needs to pick a member of its union,
-  // never valid props, as `strictProps.test.ts` seeds one
-  [
-    'destinations.create',
-    core.destinations.create.bind(core.destinations),
-    { kind: 'website' },
-  ],
+  ['destinations.create', core.destinations.create.bind(core.destinations), {}],
   ['destinations.update', core.destinations.update.bind(core.destinations), {}],
   ['destinations.delete', core.destinations.delete.bind(core.destinations), {}],
   [

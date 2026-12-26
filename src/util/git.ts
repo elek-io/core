@@ -1,6 +1,7 @@
 import { GitError, parseError } from 'dugite';
 import Path from 'node:path';
 import { projectBranchSchema, type GitFileStatus } from '../schema/index.js';
+import { addressCredential } from './gitAddress.js';
 import { CoreError } from './shared.js';
 
 /**
@@ -156,28 +157,6 @@ function hasSchemeBefore(value: string, end: number): boolean {
 const REMOTE_HELPER_ADDRESS = /^[A-Za-z0-9][A-Za-z0-9+.-]*::/;
 
 /**
- * The scheme and the userinfo of an address, up to the last `@` of its
- * authority, which is the one every client reads as the delimiter.
- */
-const ADDRESS_USERINFO = /^([\w+.-]+):\/\/([^/?#\s]*)@/;
-
-/**
- * Whether the userinfo of an address is a credential rather than part of the
- * address: a password under any scheme, and a user alone under http or
- * https, where that is how a token is handed over. `ssh://git@host/repo`
- * carries its user the way the shorthand `git@host:repo` does.
- */
-function carriesCredential(address: string): boolean {
-  const match = ADDRESS_USERINFO.exec(address);
-  if (match === null) {
-    return false;
-  }
-  const scheme = (match[1] ?? '').toLowerCase();
-  const userinfo = match[2] ?? '';
-  return userinfo.includes(':') || scheme === 'http' || scheme === 'https';
-}
-
-/**
  * Whether git reads an address as a path on this machine: everything that
  * names no scheme and is not the SSH shorthand, whose colon comes before any
  * slash. A drive letter is a path rather than a host.
@@ -208,6 +187,10 @@ function isAbsolutePath(address: string): boolean {
  * keeps the address of a theme in the Project, where a credential would
  * become a committed secret, and reads it with the person's own git access.
  *
+ * No message repeats the address, which the caller just passed in and which
+ * can hold a credential free-text masking does not find. The credential
+ * refusal carries the reason `address_carries_credential`, the others none.
+ *
  * @see ../../contributing/git-credentials.md
  */
 export function classifyUnsafeAddress(address: string): CoreError | null {
@@ -221,23 +204,25 @@ export function classifyUnsafeAddress(address: string): CoreError | null {
   }
   if (address.startsWith('-')) {
     return CoreError.badRequest(
-      `Refusing the git address "${redactUrlCredentials(address)}", because git would read an address starting with "-" as one of its own options`
+      'Refusing the git address, because git would read an address starting with "-" as one of its own options'
     );
   }
   const helper = REMOTE_HELPER_ADDRESS.exec(address)?.[0];
   if (helper !== undefined) {
     return CoreError.badRequest(
-      `Refusing the git address "${redactUrlCredentials(address)}", because git runs a "${helper}" address through a remote helper, which can execute a command`
+      `Refusing the git address, because git runs a "${helper}" address through a remote helper, which can execute a command`
     );
   }
-  if (carriesCredential(address)) {
+  if (addressCredential(address) !== null) {
     return CoreError.badRequest(
-      `Refusing the git address "${redactUrlCredentials(address)}", because it carries a credential, which must not be kept in a Project. Use an address without one and let your own git access answer for it`
+      'Refusing the git address, because it carries a credential, which must not be kept in a Project. Use an address without one and let your own git access answer for it',
+      undefined,
+      'address_carries_credential'
     );
   }
   if (isLocalPath(address) && isAbsolutePath(address) === false) {
     return CoreError.badRequest(
-      `Refusing the git address "${redactUrlCredentials(address)}", because a path on this machine has to be absolute. A relative one leads somewhere else for every directory it is read from, and the Project keeps the address. Give its absolute path`
+      'Refusing the git address, because a path on this machine has to be absolute. A relative one leads somewhere else for every directory it is read from, and the Project keeps the address. Give its absolute path'
     );
   }
   return null;

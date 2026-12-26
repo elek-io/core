@@ -164,6 +164,7 @@ Run `pnpm test` and `pnpm lint`. Neither list below needs remembering, they are 
 | `brevity/*` | a paragraph passes 400 characters, four paragraphs run in a row, a section passes 45 content lines, or a JSDoc block passes 12 lines |
 | `jsdoc/*` | an exported function, class or public member carries no block, JSDoc uses a tag outside the agreed set, a `@todo` carries no issue URL, or a comment names a `Class.member` that does not exist |
 | `diagrams/mermaid` | a mermaid diagram does not parse, checked with mermaid's own parser |
+| `naming/type-keys` | a key is named `kind` or ends in `Kind`, see [`naming.md`](./naming.md) |
 | `layout/*` | a service file declares anything above its class, exports anything beside it, keeps a constant or helper class below it, or builds a zod schema, or a schema outside `src/schema/cliSchema.ts` calls `.default()`, see [`source-layout.md`](./source-layout.md) |
 | oxlint `jsdoc/*` | a tag is malformed, empty, or restates a type or default |
 

@@ -35,8 +35,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions([], [newField]);
 
     expect(changes).toHaveLength(1);
-    expect(changes[0]!.kind).toBe('added');
-    if (changes[0]!.kind === 'added') {
+    expect(changes[0]!.changeType).toBe('added');
+    if (changes[0]!.changeType === 'added') {
       expect(changes[0]!.fieldDefinition.id).toBe(id);
     }
   });
@@ -47,8 +47,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions([oldField], []);
 
     expect(changes).toHaveLength(1);
-    expect(changes[0]!.kind).toBe('removed');
-    if (changes[0]!.kind === 'removed') {
+    expect(changes[0]!.changeType).toBe('removed');
+    if (changes[0]!.changeType === 'removed') {
       expect(changes[0]!.oldFieldDefinition.id).toBe(id);
     }
   });
@@ -60,8 +60,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions([oldField], [newField]);
 
     expect(changes).toHaveLength(1);
-    expect(changes[0]!.kind).toBe('updated');
-    if (changes[0]!.kind === 'updated') {
+    expect(changes[0]!.changeType).toBe('updated');
+    if (changes[0]!.changeType === 'updated') {
       expect(changes[0]!.oldFieldDefinition.slug).toBe('title');
       expect(changes[0]!.newFieldDefinition.slug).toBe('name');
     }
@@ -74,7 +74,7 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions([oldField], [newField]);
 
     expect(changes).toHaveLength(1);
-    expect(changes[0]!.kind).toBe('updated');
+    expect(changes[0]!.changeType).toBe('updated');
   });
 
   it('handles simultaneous add and remove (field replacement)', () => {
@@ -85,8 +85,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions([oldField], [newField]);
 
     expect(changes).toHaveLength(2);
-    const removed = changes.find((c) => c.kind === 'removed');
-    const added = changes.find((c) => c.kind === 'added');
+    const removed = changes.find((c) => c.changeType === 'removed');
+    const added = changes.find((c) => c.changeType === 'added');
     expect(removed).toBeDefined();
     expect(added).toBeDefined();
   });
@@ -105,7 +105,7 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions(oldDefs, newDefs);
 
     expect(changes).toHaveLength(2);
-    expect(changes.every((c) => c.kind === 'updated')).toBe(true);
+    expect(changes.every((c) => c.changeType === 'updated')).toBe(true);
   });
 
   it('does not report unchanged fields', () => {
@@ -122,8 +122,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions(oldDefs, newDefs);
 
     expect(changes).toHaveLength(1);
-    expect(changes[0]!.kind).toBe('updated');
-    if (changes[0]!.kind === 'updated') {
+    expect(changes[0]!.changeType).toBe('updated');
+    if (changes[0]!.changeType === 'updated') {
       expect(changes[0]!.oldFieldDefinition.slug).toBe('name');
       expect(changes[0]!.newFieldDefinition.slug).toBe('description');
     }
@@ -148,8 +148,8 @@ describe('diffFieldDefinitions', () => {
     const changes = diffFieldDefinitions(oldDefs, newDefs);
 
     expect(changes).toHaveLength(3);
-    expect(changes.filter((c) => c.kind === 'removed')).toHaveLength(1);
-    expect(changes.filter((c) => c.kind === 'added')).toHaveLength(1);
-    expect(changes.filter((c) => c.kind === 'updated')).toHaveLength(1);
+    expect(changes.filter((c) => c.changeType === 'removed')).toHaveLength(1);
+    expect(changes.filter((c) => c.changeType === 'added')).toHaveLength(1);
+    expect(changes.filter((c) => c.changeType === 'updated')).toHaveLength(1);
   });
 });

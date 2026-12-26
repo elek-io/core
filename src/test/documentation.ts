@@ -4,6 +4,7 @@ import Fs from 'fs-extra';
 import ts from 'typescript';
 import { z } from 'zod';
 import { entryTitleFieldTypeSchema } from '../schema/fieldSchema.js';
+import { TAIL_FILE_HEADER } from '../util/log.js';
 import {
   releaseDiffSchema,
   semverBumpSchema,
@@ -500,6 +501,18 @@ function linesOf(content: string): MarkdownLine[] {
   });
 }
 
+/**
+ * True where a line of a saved log tail is the one the template writes,
+ * whatever value the file filled its `{from}`, `{to}` or `{count}` in.
+ */
+function matchesTailFileLine(template: string, text: string): boolean {
+  const pattern = template
+    .split(/\{(?:from|to|count)\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.+');
+  return new RegExp(`^${pattern}$`).test(text);
+}
+
 /** True for a paragraph of prose, false for headings, lists, tables and quotes. */
 function isProse(text: string): boolean {
   const trimmed = text.trim();
@@ -796,6 +809,27 @@ function exportedSymbolsOf(file: string, content: string): ExportedSymbol[] {
   }
 
   return symbols;
+}
+
+/**
+ * The name a key declares, whichever way it is written: an identifier, a
+ * quoted string, a number, or a computed name whose expression is a literal
+ * string. `getText()` would answer the quotes with it, which no rule reading
+ * a key can compare.
+ *
+ * A computed name built from anything else, such as a variable, answers
+ * undefined, because no rule can read it without running the file.
+ */
+function keyNameOf(name: ts.PropertyName): string | undefined {
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression)
+      ? name.expression.text
+      : undefined;
+  }
+  if (ts.isPrivateIdentifier(name)) {
+    return undefined;
+  }
+  return name.text;
 }
 
 export const rules: Rule[] = [
@@ -1518,6 +1552,67 @@ export const rules: Rule[] = [
     },
   },
   {
+    id: 'links/log-tail-header',
+    summary: 'the documented header of a saved log tail is the one Core writes',
+    files: () => ['docs/usage.md'].filter((file) => exists(file)),
+    check: (file, content) => {
+      // Every line the block shows, which is all of them but the drop a
+      // tail that hit the ceiling writes in place of `droppedNone`
+      const written = [
+        TAIL_FILE_HEADER.title,
+        TAIL_FILE_HEADER.window,
+        TAIL_FILE_HEADER.droppedNone,
+        TAIL_FILE_HEADER.unreadableLines,
+        TAIL_FILE_HEADER.unreadableFiles,
+      ];
+      const lines = linesOf(content);
+      const opening = lines.findIndex(
+        (line) => line.inFence && line.text === TAIL_FILE_HEADER.title
+      );
+      if (opening === -1) {
+        return [
+          {
+            file,
+            line: 1,
+            message: `no block shows the saved log tail Core writes, whose first line is "${TAIL_FILE_HEADER.title}"`,
+          },
+        ];
+      }
+
+      // The comment lines of that block, which end where its records start
+      const header: MarkdownLine[] = [];
+      for (const line of lines.slice(opening)) {
+        if (!line.inFence || !line.text.startsWith('#')) break;
+        header.push(line);
+      }
+      const violations: Violation[] = [];
+
+      for (const template of written) {
+        if (header.some((line) => matchesTailFileLine(template, line.text))) {
+          continue;
+        }
+        violations.push({
+          file,
+          line: header[0]?.number ?? 1,
+          message: `the block no longer shows the line Core writes ("${template}")`,
+        });
+      }
+      for (const line of header) {
+        if (
+          written.some((template) => matchesTailFileLine(template, line.text))
+        ) {
+          continue;
+        }
+        violations.push({
+          file,
+          line: line.number,
+          message: `Core writes no header line like this one ("${line.text}")`,
+        });
+      }
+      return violations;
+    },
+  },
+  {
     id: 'layout/service-file',
     summary:
       'a service file opens with its class, exports nothing else and keeps only hoisted declarations below it',
@@ -1640,6 +1735,43 @@ export const rules: Rule[] = [
     },
   },
   {
+    id: 'naming/type-keys',
+    summary:
+      'no key is named `kind` or ends in `Kind`, see contributing/naming.md',
+    files: sourceFiles,
+    check: (file, content) => {
+      const source = ts.createSourceFile(
+        file,
+        content,
+        ts.ScriptTarget.Latest,
+        true
+      );
+      const violations: Violation[] = [];
+      // A declaration only. Reading `node.kind` off a TypeScript AST names
+      // no key of Core's own, and TypeScript keeps its names
+      const visit = (node: ts.Node) => {
+        const declares =
+          ts.isPropertyAssignment(node) ||
+          ts.isShorthandPropertyAssignment(node) ||
+          ts.isPropertySignature(node) ||
+          ts.isPropertyDeclaration(node);
+        const name = declares ? keyNameOf(node.name) : undefined;
+        if (name !== undefined && /^kind$|Kind$/.test(name)) {
+          violations.push({
+            file,
+            line:
+              source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+              1,
+            message: `the key ${name} names which member of a closed set its object is, which reads type or <noun>Type, see contributing/naming.md`,
+          });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return violations;
+    },
+  },
+  {
     id: 'jsdoc/documented-export',
     summary: 'every exported function, class and public member carries a block',
     files: productionSourceFiles,
@@ -1691,8 +1823,8 @@ export interface MermaidBlock {
 
 /**
  * Collects every mermaid diagram in the repository's markdown, so the test can
- * hand each to mermaid's own parser. Parsing is async and needs a DOM, which is
- * why this rule lives in the test rather than in the list above.
+ * hand each to mermaid's own parser. Parsing is async, which is why this rule
+ * lives in the test rather than in the list above.
  */
 export function mermaidBlocks(): MermaidBlock[] {
   const blocks: MermaidBlock[] = [];

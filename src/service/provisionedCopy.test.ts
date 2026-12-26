@@ -148,6 +148,15 @@ describe('Provisioned copy', function () {
         extension: seed.assetExtension,
       })
     );
+    // Refused before the Contract is read and before the branch is checked,
+    // which a provisioned copy's detached HEAD refuses for its own reason
+    await expectProvisionedError(
+      core.contracts.update({
+        projectId: seed.projectId,
+        id: uuid(),
+        origin: { type: 'git', url: '/srv/themes/never.git' },
+      })
+    );
   });
 
   it('should reject Releases on a provisioned copy', async function () {

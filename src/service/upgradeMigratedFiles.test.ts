@@ -148,12 +148,12 @@ describe('upgrading a Project whose migrations change every kind of file', funct
       projectId: project.id,
       name: '@acme/migrated',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const theme = await createFakeTheme();
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
       name: 'before.example',
       url: theme.url,
     });

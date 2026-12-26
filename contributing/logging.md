@@ -72,17 +72,25 @@ Core hands git the User's identity through the environment of each command, see 
 
 [`redactGitArgs`](../src/util/git.ts) is the backstop. It takes the `--author` of a commit, the values of `config user.name` and `user.email`, and credentials embedded in a remote URL out of a git command before it reaches a log record or an error message. Ids, paths and flags pass through untouched. Anything that builds a string from git arguments has to go through it.
 
-### One helper decides what a credential in an address is
+### One helper decides what a log hides in an address
 
 A remote address can carry a user and a password, which git accepts and [`git-credentials.md`](./git-credentials.md) rejects as a way to authenticate. The elek.io Cloud address an option or `ELEK_IO_CLOUD_URL` configures can carry them too.
 
-[`redactUrlCredentials`](../src/util/git.ts) is the one place that decides what counts as one, for [`redactGitArgs`](#redacting-a-command-line), for the masker a tail runs and for every message naming either address, so none of them can disagree.
+[`redactUrlCredentials`](../src/util/git.ts) is the one place that decides what a log hides, for [`redactGitArgs`](#redacting-a-command-line), for the masker a tail runs and for every message naming either address, so none of them can disagree.
 
 - It takes the userinfo of a `scheme://` address up to the **last** `@` of its authority. Everything before that one is the credential or part of one whichever `@` the client reads as the delimiter, so a password holding an `@` goes whole rather than in half, and a host name holds none for this to swallow.
 - It stops at `?` and `#`, so an `@` in a query string is not mistaken for one.
 - The SSH shorthand `git@host:org/repo` has no scheme, so its user stays. There the user is part of the address.
 - It finds the `://` first and reads the scheme backwards from it. Matching the scheme first retries from every position of the text, which is quadratic on the long strings a masker is handed, a stack or a whole log line.
 - The host and the path stay, which is what makes the line worth reading. Where a message has nothing to add beyond the address the caller just passed, it leaves the address out instead, per the call site rule below.
+
+It is not [`addressCredential`](../src/util/gitAddress.ts), which decides which part of an address Core refuses it for and a host masks on a form. The two readings are kept apart on purpose:
+
+|  | `redactUrlCredentials` | `addressCredential` |
+| --- | --- | --- |
+| Hides | the whole user information of every `scheme://` address in a text | the secret part of one address |
+| So `ssh://anna@host` | loses `anna`, which a log has no use for | carries no credential, because there `anna` is the login name |
+| Reads | a text of any length, a stack or a whole log line | one address |
 
 ### An error message has two audiences
 
@@ -270,15 +278,44 @@ The parts are the two transports and winston itself, because those are the three
 
 Three rules hold:
 
-- **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/index.node.ts) is what turns a part into the words a person reads.
+- **The report carries a code, never a message.** A rotation error's message names the log file, a log directory sits under the home directory by default, and `dispose()` hands a stall to a host unscrubbed. [`logClosePartNames`](../src/util/log.ts) is what turns a part into the words a person reads, and the record of a failure reads a part by those same words.
+  - [`core.logger.fileErrors()`](../src/service/LogService.ts) carries those same codes for the log file alone, a name where an error has no code included, at any time rather than at a close.
 - **An error takes its transport out of the logger.** Node unpipes a transport that emits `error`, and `winston-transport` calls the transport's `close` on that unpipe, which is what makes the rotating file emit `finish`. So a close that reports an error is a close that finished, unless something else stalled it, and `errors` is reported either way rather than only on a stall.
-  - The same emit reaches the logger too, where Core registers no `error` listener, so winston's re-emit throws out of the callback the error was raised from, an `fs` one for the log file, and the host process exits 1 before any close. With `log.hasProcessErrorHandlers` true winston's own exception handler takes it silently, with it false Node prints the unhandled `error` event.
-  - So a report carries `errors` where something survived the raise, such as the suite raising it itself, and not where the raise took the process with it.
+  - winston 3.19.0 adds the transport back before it re-emits, and the `finish` that close causes unpipes it a second time. So the log file is out of the logger either way, and no record reaches it after an error of its transport.
+  - A record that meets the re-added transport raises `ERR_STREAM_WRITE_AFTER_END` on the stream the close ended, which is why the listener records a label rather than swallowing one.
+  - An error of the write stream takes no transport out, so the transport stays piped and the next rotation opens a new `fs` stream. Records reach the log file again from there, once the cause has cleared.
+  - A report carries `errors` for every error a transport raises, because Core survives each of them. It carries no error of the log file's own write stream, and `fileErrors()` carries those instead.
 - **A part that ended is never reported.** Each part's own `finish` is recorded as it arrives, the transports from the moment the logger is built and winston from the close itself, so a part whose end came while Core ran is no part a stall names. A close winston confirmed reports no part at all, so a named part reads as a cause rather than as a list of everything involved.
+
+## An error of the log file
+
+**Core survives every error of its own log file, and says what it was.** An unheard error of a log file ends the host about 10ms later, silently under the default `log.hasProcessErrorHandlers`, which costs whoever uses it whatever they have not saved. A log file is a diagnostic, so nothing about it may end the application it writes for.
+
+Core hears each of the four places one is raised, because no one event carries them all:
+
+| What raises it | Where Core hears it | What it is |
+| --- | --- | --- |
+| The transport, from its archive and removal branches | the `error` event of Core's own winston logger, which winston re-emits every transport's error on | a gzip that cannot read or write, and a removal past `maxFiles` that cannot unlink |
+| The rotating file's own write stream | the `error` event of `rotatingFile.logStream` | a log file that cannot be opened or written at all, and the ended stream a failed rotation leaves |
+| The rotating file's `log`, by throwing | the wrapper `createRotatingFile` puts around it, which answers the write callback with the error | a rotation whose `mkDirForFile` throws, which no event carries at all |
+| The stream the console transport writes to | the `error` event of `process.stdout`, which Node maps `console._stdout` onto | a pipe whose reader went away, which raises on neither the transport nor the logger |
+
+`winston-daily-rotate-file` never passes the second one on to its transport, and [`file-stream-rotator`](https://github.com/rogerc/file-stream-rotator) bubbles what the `fs` stream raised onto that stream and no further. So a `logs` directory Core cannot write in reaches no listener of the logger at all.
+
+Four rules hold:
+
+- **The label only, on the console, for every host.** Core writes each failure as an `error` record naming the part and the label, which the CLI's user and a build's output read with no subscription. The message of an `fs` error names the log file's own path, and this record reaches a console rather than only the file written for the machine it is on.
+  - The log file's own line says what follows it, `Error on the log file: ENOTDIR. elek.io Core goes on, and only its diagnostics are incomplete.`, because a person reading a build's output has no other way to tell whether what they ran is still good.
+- **One record per distinct label.** The record is written through the logger, so a log file that failed raises again on the record naming it. The second label is the last one, which bounds a real failure to two lines rather than to a cycle.
+- **The rotating file answers its write callback, whatever it raised.** winston answers none for a transport that throws out of `log`, which leaves that transport writing, every later record in its queue and the close giving up on it after its bound. The wrapper answers it with the error instead, which sends it the way every other error of a transport goes.
+  - The console transport carries no wrapper, so a throw out of its own `log` stalls it that way.
+- **Core does not repair the log file.** It neither reopens it, moves it nor writes it elsewhere, and a log file it cannot open leaves it logging through the console alone. The application decides what to tell a person: Core finds and names the failure, an application words it.
+  - An error of a transport takes that transport out of the logger, so later records reach the console alone. An error of the write stream leaves it in, so the next rotation writes the file again once the cause has cleared.
+  - **Core hands the process handlers back the moment the log file fails.** winston writes an uncaught exception to no transport that declares none, so keeping its handler leaves a broken application running with the error written nowhere. Node's own default ends it and prints the stack, which is what a host without Core gets.
 
 ## Handing a log file over
 
-[`core.logger.tail()`](../src/service/LogService.ts) reads the last 24 hours of log files back as one gzipped blob. It is what a report attaches when a User consented to it, and equally what a "save my diagnostics to a file" button writes out with no network involved, which is why it lives on the logger and is public rather than sitting inside the reporting service.
+[`core.logger.tail()`](../src/service/LogService.ts) reads the last 24 hours of log files back as one gzipped blob, which is what a report attaches when a User consented to it. `saveTail()` writes the same window as a plain text file, which is what a "save my diagnostics" button needs with no network. Both are public rather than inside the reporting service.
 
 The window comes back in order, oldest record first, because [replay is the point](#what-a-log-file-may-contain): a tail plus the repository says what the User did, in order, with the commit for every step. Ids, paths and timestamps stay exact for the same reason. Only the account name comes out of a path.
 
@@ -313,6 +350,27 @@ Three shapes the rules carry because of that reader, each a stack frame or a lin
 - **No Project and no User**, and it throws on no string. It is reached off `core.logger` rather than a service, so an application can mask before it has either.
 
 It masks a shape, never a meaning. A token on its own, a name a User typed and the content of an Entry pass through it untouched, which is why the call site rule above is still where a leak is decided.
+
+### The saved file says in words what the blob answers in fields
+
+`tail()` answers `from`, `to` and `isTruncated` beside the records. A file has no fields, and whoever opens it reads the window from nowhere else, so `saveTail()` writes a comment header above the records, which is [redact, do not remove](#the-sink-scrubs-what-the-call-site-could-not-decide) applied to the window.
+
+It states each gap either way, because an absent line would read as nothing lost:
+
+- The oldest records the ceiling dropped.
+- The lines no record came out of.
+- The log files whose read stopped before their end.
+
+Two shapes were measured against `jq` and against a reader gating on `logRecordSchema`, which is what Core's own does:
+
+| Shape | What it costs |
+| --- | --- |
+| A first JSON line holding the three | `jq` reads the whole file, and the person it is written for reads three key names rather than a sentence |
+| Comment lines | `jq` wants `grep -v '^#'` ahead of it, and a gating reader skips them as it skips any line that is not a record |
+
+The file is plain text because a person reads what they attach, so the sentence won over the key names. Nothing in Core or in an application on it reads the file back, and a header record of its own was rejected: no line of this file may claim to be something a log file held.
+
+**One collector, two callers.** `collectTail()` holds the marker, the window, the collapse and the ceiling. `tail()` gzips what it returns and `saveTail()` writes it, so a scrubber can never be missing from one of them.
 
 ### Collapsing what repeated is the algorithm
 
@@ -389,6 +447,12 @@ The other half is what a log file has to contain rather than what it must not:
 - [`logLevels.test.ts`](../src/service/logLevels.test.ts) runs a Core at `info`, the level a packaged elek.io Desktop runs at, and reads its log file back. Every file mutation and the commit are in it, no cache decision and no git command that only asked something is.
 - [`LogService.record.test.ts`](../src/service/LogService.record.test.ts) covers the record shape, including that a field winston left on the info object does not reach the file.
 - [`logTail.test.ts`](../src/service/logTail.test.ts) covers the third question, which is what may leave the machine once a log file is handed to someone else.
+- [`LogService.test.ts`](../src/service/LogService.test.ts) runs an application of Core in a process of its own for each step of a rotation that fails, for a log file Core cannot open, for a logs directory it cannot make and for one it cannot write in, for a rotation that throws out of `log` and for a console whose reader went away, with the process error handlers on and off.
+  - Only a process of its own answers it. What ends a host is `process.exit(1)` inside winston's exception handler, or an unhandled `error` event, and either ends a test worker just as silently.
+  - Each case plants a real `fs` failure rather than emitting an error, and the host imports Core's source through a resolve hook it writes out itself, so no build stands between the test and the code.
+  - A mode on a directory decides nothing about reading or writing a file on Windows, so the cases a mode plants are skipped there. The case that plants a file instead runs everywhere, and it is the one macOS answers with the rotator's own throw rather than on a stream.
+  - Each host whose log file fails writes a record at every level once its failure is planted, because an application writes through all four and a Project operation writes a `debug` record for each git command that only asks the repository something.
+- [`editsWhileTheLogFileFails.test.ts`](../src/service/editsWhileTheLogFileFails.test.ts) runs the Project calls that work goes through, creating, reading, renaming and reading again, on a Core whose log file cannot be opened and on a Core whose log file works, and reads the same answer off both.
 
 A sentinel test is a scanner, and a scanner cannot prove absence. As a test that is the right trade: a false negative costs a missed case rather than a User's data, and it catches call sites added later, which is the failure mode review does not.
 

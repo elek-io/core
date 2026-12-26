@@ -451,25 +451,25 @@ describe('buildMdAstSchemaForFeatures', () => {
   describe('per-feature node acceptance', () => {
     // One case per feature flag whose narrowing branch is otherwise only
     // exercised in the "off" state. `emphasis` and `rawHtml` already have
-    // dedicated tests above. `kind` decides where the node is placed: a
+    // dedicated tests above. `contentType` decides where the node is placed: a
     // phrasing node is nested in a paragraph, a block node sits beside one.
     const cases: Array<{
       name: string;
       features: Partial<MarkdownFeatures>;
       node: unknown;
-      kind: 'phrasing' | 'block';
+      contentType: 'phrasing' | 'block';
     }> = [
       {
         name: 'inlineCode',
         features: { inlineCode: true },
         node: { type: 'inlineCode', value: 'x' },
-        kind: 'phrasing',
+        contentType: 'phrasing',
       },
       {
         name: 'hardLineBreaks (break)',
         features: { hardLineBreaks: true },
         node: { type: 'break' },
-        kind: 'phrasing',
+        contentType: 'phrasing',
       },
       {
         name: 'externalImages (image)',
@@ -480,36 +480,36 @@ describe('buildMdAstSchemaForFeatures', () => {
           title: null,
           alt: 'a',
         },
-        kind: 'phrasing',
+        contentType: 'phrasing',
       },
       {
         name: 'strong',
         features: { strong: true },
         node: { type: 'strong', children: [{ type: 'text', value: 'x' }] },
-        kind: 'phrasing',
+        contentType: 'phrasing',
       },
       {
         name: 'strikethrough (delete)',
         features: { strikethrough: true },
         node: { type: 'delete', children: [{ type: 'text', value: 'x' }] },
-        kind: 'phrasing',
+        contentType: 'phrasing',
       },
       {
         name: 'codeBlocks (code)',
         features: { codeBlocks: true },
         node: { type: 'code', lang: null, meta: null, value: 'const x = 1;' },
-        kind: 'block',
+        contentType: 'block',
       },
       {
         name: 'thematicBreak',
         features: { thematicBreak: true },
         node: { type: 'thematicBreak' },
-        kind: 'block',
+        contentType: 'block',
       },
     ];
 
-    const treeWith = (node: unknown, kind: 'phrasing' | 'block') =>
-      kind === 'phrasing'
+    const treeWith = (node: unknown, contentType: 'phrasing' | 'block') =>
+      contentType === 'phrasing'
         ? {
             type: 'root',
             children: [
@@ -530,12 +530,14 @@ describe('buildMdAstSchemaForFeatures', () => {
     for (const c of cases) {
       it(`accepts ${c.name} when its feature is on`, () => {
         const schema = buildMdAstSchemaForFeatures(makeCtx(c.features));
-        expect(() => schema.parse(treeWith(c.node, c.kind))).not.toThrow();
+        expect(() =>
+          schema.parse(treeWith(c.node, c.contentType))
+        ).not.toThrow();
       });
 
       it(`rejects ${c.name} when its feature is off`, () => {
         const schema = buildMdAstSchemaForFeatures(makeCtx());
-        expect(() => schema.parse(treeWith(c.node, c.kind))).toThrow();
+        expect(() => schema.parse(treeWith(c.node, c.contentType))).toThrow();
       });
     }
   });

@@ -277,7 +277,6 @@ async function createWebsite(props: {
   });
   const website = await core.destinations.create({
     projectId: props.projectId,
-    kind: 'website',
     name: props.name,
     url: theme.url,
   });
@@ -340,6 +339,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme whose Collections the Project does not have, to create from
@@ -410,6 +410,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: creatingProject.id,
       name: '@acme/blocks-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme needing a field the Project has nothing for
@@ -424,6 +425,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: demandingProject.id,
       name: '@acme/vin-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme needing a required field whose Component comes with it
@@ -456,6 +458,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: blockingProject.id,
       name: '@acme/blocks-theme',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const siteProject = await createProject('Dealer on its own model');
@@ -587,6 +590,66 @@ describe('a Mapping with an editor’s options', function () {
       contractCollectionId: themePosts.id,
       entryId,
     });
+  }
+
+  /**
+   * The Contract's posts and an archive of the same shape, both of which the
+   * related field allows, so a reference to an article lands in whichever of
+   * the two takes it
+   */
+  function withArchive(): { archived: Contract; archiveId: string } {
+    const archived = structuredClone(contract);
+    archived.name = '@acme/archive-site';
+    const posts = archived.collections.find(({ id }) => id === themePosts.id);
+    if (posts === undefined) {
+      throw new Error('The Contract holds no posts');
+    }
+    const archive = structuredClone(posts);
+    archive.id = uuid();
+    archive.slug = { singular: 'archived', plural: 'archive' };
+    for (const collection of [posts, archive]) {
+      for (const field of collection.fieldDefinitions) {
+        if ('ofCollections' in field) {
+          field.ofCollections = [posts.id, archive.id];
+        }
+      }
+    }
+    archived.collections.push(archive);
+    return { archived, archiveId: archive.id };
+  }
+
+  /**
+   * The posts take what is for sale and the archive what is sold, or the two
+   * the other way round
+   */
+  function splitBy(archiveId: string, isReversed = false): Mapping {
+    const fields: Mapping['collections'][string]['fields'] = {
+      [themeTitle.id]: { fill: 'field', fieldDefinitionId: siteHeadline.id },
+      [themeRelated.id]: {
+        fill: 'field',
+        fieldDefinitionId: siteSeeAlso.id,
+      },
+    };
+    const forSale = [{ fieldDefinitionId: siteZustand.id, equals: ['frei'] }];
+    const sold = [{ fieldDefinitionId: siteZustand.id, equals: ['verkauft'] }];
+    return {
+      collections: {
+        [themePosts.id]: {
+          from: {
+            collectionId: articles.id,
+            where: isReversed ? sold : forSale,
+          },
+          fields,
+        },
+        [archiveId]: {
+          from: {
+            collectionId: articles.id,
+            where: isReversed ? forSale : sold,
+          },
+          fields,
+        },
+      },
+    };
   }
 
   describe('the ways one field is filled', function () {
@@ -905,63 +968,6 @@ describe('a Mapping with an editor’s options', function () {
   });
 
   describe('where a reference lands', function () {
-    /**
-     * The Contract's posts and an archive of the same shape, both of which
-     * the related field allows, so a reference to an article lands in
-     * whichever of the two takes it
-     */
-    function withArchive(): { archived: Contract; archiveId: string } {
-      const archived = structuredClone(contract);
-      archived.name = '@acme/archive-site';
-      const posts = archived.collections.find(({ id }) => id === themePosts.id);
-      if (posts === undefined) {
-        throw new Error('The Contract holds no posts');
-      }
-      const archive = structuredClone(posts);
-      archive.id = uuid();
-      archive.slug = { singular: 'archived', plural: 'archive' };
-      for (const collection of [posts, archive]) {
-        for (const field of collection.fieldDefinitions) {
-          if ('ofCollections' in field) {
-            field.ofCollections = [posts.id, archive.id];
-          }
-        }
-      }
-      archived.collections.push(archive);
-      return { archived, archiveId: archive.id };
-    }
-
-    /** The posts take what is for sale and the archive what is sold */
-    function splitBy(archiveId: string): Mapping {
-      const fields: Mapping['collections'][string]['fields'] = {
-        [themeTitle.id]: { fill: 'field', fieldDefinitionId: siteHeadline.id },
-        [themeRelated.id]: {
-          fill: 'field',
-          fieldDefinitionId: siteSeeAlso.id,
-        },
-      };
-      return {
-        collections: {
-          [themePosts.id]: {
-            from: {
-              collectionId: articles.id,
-              where: [{ fieldDefinitionId: siteZustand.id, equals: ['frei'] }],
-            },
-            fields,
-          },
-          [archiveId]: {
-            from: {
-              collectionId: articles.id,
-              where: [
-                { fieldDefinitionId: siteZustand.id, equals: ['verkauft'] },
-              ],
-            },
-            fields,
-          },
-        },
-      };
-    }
-
     it('lands in the Collection whose conditions take the Entry it points at', async function () {
       const { archived, archiveId } = withArchive();
       const { website } = await createWebsite({
@@ -1231,6 +1237,164 @@ describe('a Mapping with an editor’s options', function () {
     });
   });
 
+  describe('the Values of a Mapping that is not saved yet', function () {
+    /** The website keeps a Mapping that fills the title alone */
+    async function withTitleAlone() {
+      return withMapping(
+        mappingOf({
+          fields: {
+            [themeTitle.id]: {
+              fill: 'field',
+              fieldDefinitionId: siteHeadline.id,
+            },
+          },
+        })
+      );
+    }
+
+    /** One Entry's Values under the Mapping given, which nothing saves */
+    async function valuesUnder(mapping: Mapping, entryId: string) {
+      return core.destinations.values({
+        projectId: siteProjectId,
+        id: websiteId,
+        contractCollectionId: themePosts.id,
+        entryId,
+        mapping,
+      });
+    }
+
+    it('fills a field every way the Mapping it was given fills one', async function () {
+      await withTitleAlone();
+      const projectPath = core.util.pathTo.project(siteProjectId);
+      const [head] = await core.git.log(projectPath, { limit: 1 });
+      const edited = mappingOf({
+        fields: {
+          [themeTitle.id]: {
+            fill: 'field',
+            fieldDefinitionId: siteHeadline.id,
+          },
+          [themeTeaser.id]: {
+            fill: 'combined',
+            fieldDefinitionIds: [siteHeadline.id, siteSitze.id],
+            separator: ', ',
+          },
+          [themeHeadline.id]: {
+            fill: 'fixed',
+            value: {
+              objectType: 'value',
+              valueType: 'string',
+              content: { en: 'From Ebersfelde', de: 'Aus Ebersfelde' },
+            },
+          },
+          [themeStatus.id]: {
+            fill: 'options',
+            fieldDefinitionId: siteZustand.id,
+            options: [
+              { from: 'frei', to: 'available' },
+              { from: 'verkauft', to: 'sold' },
+            ],
+          },
+          [themeRelated.id]: {
+            fill: 'field',
+            fieldDefinitionId: siteSeeAlso.id,
+          },
+        },
+      });
+
+      expect(await valuesUnder(edited, golf)).toEqual({
+        title: text('Golf GTI'),
+        teaser: text('Golf GTI, 5'),
+        headline: textPer('From Ebersfelde', 'Aus Ebersfelde'),
+        status: text('available'),
+        related: references(themePosts.id, [polo]),
+        code: text(null),
+        seats: count(null),
+      });
+      // What the website keeps still fills the title alone, and the read
+      // wrote nothing into the Project
+      expect(await valuesOf(golf)).toMatchObject({
+        title: text('Golf GTI'),
+        teaser: text(null),
+      });
+      expect((await core.git.log(projectPath, { limit: 1 }))[0]?.hash).toEqual(
+        head?.hash
+      );
+      expect((await core.git.status(projectPath)).files).toEqual([]);
+    });
+
+    it('reads which Entries the website takes from it', async function () {
+      const { archived, archiveId } = withArchive();
+      const { website } = await createWebsite({
+        projectId: siteProjectId,
+        name: `unsaved-${uuid()}.example`,
+        contract: archived,
+      });
+      // The posts take Golf, which is for sale, and the archive Polo
+      await core.destinations.update({
+        projectId: siteProjectId,
+        id: website.id,
+        mapping: splitBy(archiveId),
+      });
+      const valuesOfGolf = async (mapping?: Mapping) =>
+        core.destinations.values({
+          projectId: siteProjectId,
+          id: website.id,
+          contractCollectionId: themePosts.id,
+          entryId: golf,
+          ...(mapping === undefined ? {} : { mapping }),
+        });
+
+      expect((await valuesOfGolf())['related']).toEqual(
+        references(archiveId, [polo])
+      );
+      // The same two Collections, each taking what the other one took
+      expect((await valuesOfGolf(splitBy(archiveId, true)))['related']).toEqual(
+        references(themePosts.id, [polo])
+      );
+      // Which is what the website keeps reading it still gives
+      expect((await valuesOfGolf())['related']).toEqual(
+        references(archiveId, [polo])
+      );
+    });
+
+    it('reads the saved Mapping when it is given none', async function () {
+      const saved = await withTitleAlone();
+
+      expect(await valuesOf(golf)).toEqual(
+        await valuesUnder(saved.mapping, golf)
+      );
+    });
+
+    it('refuses a row the Contract does not hold, and writes nothing', async function () {
+      await withTitleAlone();
+      const projectPath = core.util.pathTo.project(siteProjectId);
+      const [head] = await core.git.log(projectPath, { limit: 1 });
+
+      await expectCoreError(
+        valuesUnder(
+          mappingOf({
+            // The Project's own field definition id, where the Contract's
+            // belongs, which is what a Mapping keyed wrong looks like
+            fields: {
+              [siteHeadline.id]: {
+                fill: 'field',
+                fieldDefinitionId: siteHeadline.id,
+              },
+            },
+          }),
+          golf
+        ),
+        'BadRequest',
+        `the field "${siteHeadline.id}" of the Collection "${themePosts.id}"`
+      );
+
+      expect((await core.git.log(projectPath, { limit: 1 }))[0]?.hash).toEqual(
+        head?.hash
+      );
+      expect((await core.git.status(projectPath)).files).toEqual([]);
+    });
+  });
+
   describe('a Mapping keyed by what its Contract does not hold', function () {
     it('names every such row in one refusal, with the rows on the cause', async function () {
       const saved = await core.destinations.read({
@@ -1315,7 +1479,7 @@ describe('a Mapping with an editor’s options', function () {
         created: website.created,
         updated: null,
         name: 'without-separator.example',
-        kind: 'website',
+        destinationType: 'website',
         contract: website.contract,
         mapping: {
           collections: {
@@ -1360,7 +1524,7 @@ describe('a Mapping with an editor’s options', function () {
         created: website.created,
         updated: null,
         name: 'written-before.example',
-        kind: 'website',
+        destinationType: 'website',
         contract: website.contract,
         mapping: {
           collections: {
@@ -1943,6 +2107,7 @@ describe('a Mapping with an editor’s options', function () {
         projectId: themeProject.id,
         name: '@acme/halfway-theme',
         version: '1.0.0',
+        destinationType: 'website',
       });
       halfwayId = (
         await createWebsite({
@@ -2291,6 +2456,34 @@ describe('a Mapping with an editor’s options', function () {
           isWaitingVersion: true,
         })
       ).toMatchObject({ title: text('Golf GTI') });
+      // And the Values a Mapping of it that is not saved yet would fill
+      expect(
+        await core.destinations.values({
+          projectId: siteProjectId,
+          id: websiteId,
+          contractCollectionId: themePosts.id,
+          entryId: golf,
+          mapping: {
+            collections: {
+              ...waiting.mapping.collections,
+              [themePosts.id]: {
+                from: { collectionId: articles.id, where: [] },
+                fields: {
+                  [themeTeaser.id]: {
+                    fill: 'fixed',
+                    value: {
+                      objectType: 'value',
+                      valueType: 'string',
+                      content: { en: 'Still a draft', de: 'Still a draft' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          isWaitingVersion: true,
+        })
+      ).toMatchObject({ teaser: text('Still a draft'), title: text(null) });
 
       const website = await core.destinations.createCollection({
         projectId: siteProjectId,
@@ -2338,6 +2531,7 @@ describe('a Mapping with an editor’s options', function () {
         projectId: oneLanguage.id,
         name: '@acme/english-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       const { website } = await createWebsite({
         projectId: siteProjectId,
@@ -2780,6 +2974,7 @@ describe('a create from the theme beside an object that does not read', function
       projectId: themeProject.id,
       name: '@acme/beside-a-broken-object',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const siteProject = await createProject('A Project with a broken object');

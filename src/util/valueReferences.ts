@@ -17,7 +17,7 @@ import { entriesOf } from './typedObject.js';
  * by `via`.
  */
 export type FoundReference = {
-  refKind: 'asset' | 'entry' | 'collection';
+  refType: 'asset' | 'entry' | 'collection';
   id: Uuid;
   /** Present for entry references (carried for path resolution). */
   collectionId?: Uuid;
@@ -112,7 +112,7 @@ export function collectReferencesInValue(
         if (!ref) continue;
         if (ref.objectType === 'asset') {
           result.push({
-            refKind: 'asset',
+            refType: 'asset',
             id: ref.id,
             fieldSlug,
             via: 'reference',
@@ -123,7 +123,7 @@ export function collectReferencesInValue(
           });
         } else if (ref.objectType === 'entry') {
           result.push({
-            refKind: 'entry',
+            refType: 'entry',
             id: ref.id,
             collectionId: ref.collectionId,
             fieldSlug,
@@ -138,7 +138,7 @@ export function collectReferencesInValue(
           // today, so this is a defensive branch that keeps Collection delete
           // from stranding such a reference. Its `id` is the Collection's id.
           result.push({
-            refKind: 'collection',
+            refType: 'collection',
             id: ref.id,
             fieldSlug,
             via: 'reference',
@@ -156,7 +156,7 @@ export function collectReferencesInValue(
       for (const { node, treePath } of collectMdAstRefs(root)) {
         if (node.type === 'assetReference') {
           result.push({
-            refKind: 'asset',
+            refType: 'asset',
             id: node.assetId,
             fieldSlug,
             via: 'mdast',
@@ -167,7 +167,7 @@ export function collectReferencesInValue(
           });
         } else {
           result.push({
-            refKind: 'entry',
+            refType: 'entry',
             id: node.entryId,
             collectionId: node.collectionId,
             fieldSlug,

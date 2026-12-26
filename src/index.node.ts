@@ -26,6 +26,7 @@ import {
   UserService,
 } from './service/index.js';
 import { LogService } from './service/LogService.js';
+import type { LogClosePart } from './util/log.js';
 import { CloudClient } from './util/cloud.js';
 import { GitCredentialRelay } from './util/gitCredentialRelay.js';
 import {
@@ -57,6 +58,9 @@ export type * from './util/releasePreparation.js';
 // Which of a theme's versions is a pre-release, so a consumer offering one
 // reads it the way Core does rather than deriving the rule again
 export { isPreReleaseVersion } from './util/theme.js';
+// Which part of a git address is a credential, so a consumer masking one
+// reads it the way Core's own refusal does
+export * from './util/gitAddress.js';
 
 /**
  * One step of `dispose()`, as a stall names it.
@@ -79,26 +83,8 @@ export const disposeStepNames: Record<DisposeStep, string> = {
   logger: 'logger',
 };
 
-/**
- * One part of closing the logger, as a stall names it.
- *
- * `file` and `console` are the two transports Core writes through, each
- * ended before `logger`, winston itself, confirms the close. A part is in a
- * report because its own end never came.
- */
-export type LogClosePart = 'file' | 'console' | 'logger';
-
-/**
- * What Core calls each part of closing the logger where a person reads it.
- *
- * A part is a value to branch on, so it is one lowercase word. A host that
- * shows what a stalled close waited for has the same words to show.
- */
-export const logClosePartNames: Record<LogClosePart, string> = {
-  file: 'log file',
-  console: 'console',
-  logger: 'logger',
-};
+export { logClosePartNames } from './util/log.js';
+export type { LogClosePart } from './util/log.js';
 
 /**
  * What `core.logger.close()` reached, for a host that closes the logger on
