@@ -13065,7 +13065,7 @@
           {
             "type": "object",
             "properties": {
-              "kind": {
+              "type": {
                 "type": "string",
                 "const": "git"
               },
@@ -13075,7 +13075,7 @@
               }
             },
             "required": [
-              "kind",
+              "type",
               "url"
             ],
             "additionalProperties": false
@@ -13114,6 +13114,104 @@
           },
           "version": {
             "type": "string"
+          },
+          "destinationType": {
+            "type": "string",
+            "enum": [
+              "website"
+            ]
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "format": "uri"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "email",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "bg",
+                    "cs",
+                    "da",
+                    "de",
+                    "el",
+                    "en",
+                    "es",
+                    "et",
+                    "fi",
+                    "fr",
+                    "hu",
+                    "it",
+                    "ja",
+                    "lt",
+                    "lv",
+                    "nl",
+                    "pl",
+                    "pt",
+                    "ro",
+                    "ru",
+                    "sk",
+                    "sl",
+                    "sv",
+                    "zh"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "collections": {
             "type": "array",
@@ -23561,6 +23659,9 @@
         "required": [
           "name",
           "version",
+          "destinationType",
+          "author",
+          "description",
           "collections",
           "components"
         ],
@@ -24234,7 +24335,7 @@
         "minLength": 1,
         "maxLength": 128
       },
-      "kind": {
+      "destinationType": {
         "type": "string",
         "enum": [
           "website"
@@ -25215,7 +25316,7 @@
       "created",
       "updated",
       "name",
-      "kind",
+      "destinationType",
       "contract",
       "mapping",
       "waiting",
@@ -26033,6 +26134,104 @@
       },
       "version": {
         "type": "string"
+      },
+      "destinationType": {
+        "type": "string",
+        "enum": [
+          "website"
+        ]
+      },
+      "author": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "email": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "email",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "bg",
+                "cs",
+                "da",
+                "de",
+                "el",
+                "en",
+                "es",
+                "et",
+                "fi",
+                "fr",
+                "hu",
+                "it",
+                "ja",
+                "lt",
+                "lv",
+                "nl",
+                "pl",
+                "pt",
+                "ro",
+                "ru",
+                "sk",
+                "sl",
+                "sv",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "collections": {
         "type": "array",
@@ -36481,6 +36680,9 @@
       "coreVersion",
       "name",
       "version",
+      "destinationType",
+      "author",
+      "description",
       "collections",
       "components"
     ],
