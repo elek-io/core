@@ -50,9 +50,10 @@ export const TAIL_FILE_HEADER = {
   dropped:
     '# Core dropped the oldest records of that window to stay under the size limit.',
   droppedNone: '# Core dropped no record of that window.',
-  unreadableLines: "# Core could not read {count} of that window's lines.",
+  unreadableLines:
+    '# Core could not read {count} lines of the log files it read for that window.',
   unreadableFiles:
-    "# Core could not read {count} of that window's log files to the end.",
+    '# Core could not read {count} of the log files it read for that window to the end.',
 } as const;
 
 /**

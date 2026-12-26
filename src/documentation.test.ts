@@ -283,8 +283,8 @@ describe('documentation', () => {
         page
           .replace(covers, '# Covers one moment to another.')
           .replace(
-            "# Core could not read 0 of that window's lines.",
-            "# Core could not read 12 of that window's lines."
+            '# Core could not read 0 lines of the log files it read for that window.',
+            '# Core could not read 12 lines of the log files it read for that window.'
           )
       );
 

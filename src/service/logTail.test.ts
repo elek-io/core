@@ -801,7 +801,7 @@ describe('the tail a person saves as a file', function () {
 });
 
 describe('what a saved tail says it could not read', function () {
-  it('counts the lines of the window no record came out of', async function () {
+  it('counts the lines no record came out of', async function () {
     const { core } = createTmpCore();
     await seedLogFile(core.util.pathTo.logs, logFileName(1), [
       record({ message: 'before the damage' }),
@@ -820,7 +820,7 @@ describe('what a saved tail says it could not read', function () {
     // The blank line is no record either and carries nothing, so the three
     // that were meant to be records are what the file counts
     expect(headerOf(file)).toContain(
-      "# Core could not read 3 of that window's lines."
+      '# Core could not read 3 lines of the log files it read for that window.'
     );
     expect(messagesOfFile(file)).toContain('before the damage');
     expect(messagesOfFile(file)).toContain('after the damage');
@@ -844,7 +844,7 @@ describe('what a saved tail says it could not read', function () {
 
     const file = await Fs.readFile(filePath, 'utf8');
     expect(headerOf(file)).toContain(
-      "# Core could not read 1 of that window's log files to the end."
+      '# Core could not read 1 of the log files it read for that window to the end.'
     );
     expect(messagesOfFile(file)).toContain('the file that still reads');
   });
@@ -860,9 +860,11 @@ describe('what a saved tail says it could not read', function () {
 
     // Both sides are stated, so no missing line reads as nothing lost
     const header = headerOf(await Fs.readFile(filePath, 'utf8'));
-    expect(header).toContain("# Core could not read 0 of that window's lines.");
     expect(header).toContain(
-      "# Core could not read 0 of that window's log files to the end."
+      '# Core could not read 0 lines of the log files it read for that window.'
+    );
+    expect(header).toContain(
+      '# Core could not read 0 of the log files it read for that window to the end.'
     );
   });
 });

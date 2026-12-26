@@ -196,8 +196,8 @@ The file opens with a comment header and carries the records below it, one JSON 
 # elek.io Core log tail
 # Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.
 # Core dropped no record of that window.
-# Core could not read 0 of that window's lines.
-# Core could not read 0 of that window's log files to the end.
+# Core could not read 0 lines of the log files it read for that window.
+# Core could not read 0 of the log files it read for that window to the end.
 {"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
 ```
 

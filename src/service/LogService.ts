@@ -292,8 +292,9 @@ export class LogService {
   /**
    * The saved file: a comment header, then the records as they are.
    *
-   * The header says what the file holds and what of the window is not in
-   * it, because a reader of the file has nothing else to read it from.
+   * The header says what the file holds, and what Core dropped or could
+   * not read, because a reader of the file has nothing else to read it
+   * from.
    * Every gap is stated either way, so no line that is absent reads as
    * nothing lost. A comment rather than a record of its own, so no line
    * of the file claims to be one a log file held.
