@@ -568,6 +568,18 @@ describe('DestinationService', function () {
       expect(() =>
         core.destinations.migrate('0.1.0', { ...file, destinationType: 'ftp' })
       ).toThrow('cannot be migrated');
+
+      // The shape a Core before the rename wrote, which no migration covers,
+      // so the release that renamed the key names the hand edit instead. The
+      // old key is a string here, because no key of Core says it
+      const renamed = 'kind';
+      const { destinationType: _destinationType, ...older } = file;
+      expect(() =>
+        core.destinations.migrate('0.1.0', {
+          ...older,
+          [renamed]: 'website',
+        })
+      ).toThrow('cannot be migrated');
     });
   });
 

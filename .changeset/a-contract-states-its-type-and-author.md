@@ -19,7 +19,7 @@ const contract = await core.contracts.export({
 });
 ```
 
-- Every one of the three keys is required, and `null` says the theme states none. An `author` or a `description` left out of `export()` is written as `null`, and Core takes neither from a `package.json`.
+- Every one of the three keys is required. `destinationType` names a type and takes no `null`, while `author` and `description` take one, which says the theme states none. An `author` or a `description` left out of `export()` is written as `null`, and Core takes neither from a `package.json`.
 - Core refuses an `email` that is no email address, a `url` that is no `http` or `https` address, and an author with neither of the two. Both are the theme's own claim and nothing about them is verified.
 - `description` carries any set of languages, one included, as a Collection's and a Component's description do, with at most 512 characters per language. `{}` is refused, because `null` already says the theme states none. An import adds no language to a Project for it, because it is what the theme says about itself rather than content.
 - The copy a Project keeps carries all three, so an app shows the type, the author and the description of a website without reading its theme again.

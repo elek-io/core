@@ -37,7 +37,9 @@ const contract = await core.contracts.export({
   - Wherever Core reads a published Contract, a theme's `elek.contract.json` and the one you pass to `import()` included, one a newer major or minor exported is refused with `VersionSkew`.
   - One that names no version at all is refused with the step that writes one.
   - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`.
-- `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none, so a published Contract that states no type is refused with the edit that writes it, wherever Core reads one to use it.
+- `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none.
+  - A published Contract that states no type is refused with the edit that writes it, and with every other issue of its own schema, wherever Core reads one to take it: `readFromTheme()`, adding a website, `import()` and a site's own `defineElekConfig()`.
+  - A move names the version instead, because it reads every version of the new address to compare it, see [moving a theme to another address](#moving-a-theme-to-another-address).
 - `author` is who made the theme, as the theme itself states it and with nothing verified: a `name`, and an `email`, a `url` or both. `null` stands for the contact it leaves out, and `author: null` says the theme states nobody.
   - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address. Neither is checked beyond its shape, because both are what the theme claims about itself.
   - Give the address of the company rather than of a person. Every client Project keeps the Contract in its Git history.
@@ -211,7 +213,9 @@ const before = await core.destinations.read({
 - `create()` names no type of Destination. The Destination takes the `destinationType` its theme's Contract states, and `website` is the one type there is. A Contract stating no type, or one Core does not know, throws `BadRequest` and writes nothing.
 - The copy the Project keeps carries the Contract's `destinationType`, `author` and `description`, so an app shows who made the theme and what it is for without reading the theme again.
 - `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
-- `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
+- `core.destinations.isDestination(object)` says whether an object is one.
+- `core.destinations.migrate(fromVersion, file)` runs a `destination.json` through the migrations from the Core version its Project names, and `core.contracts.migrate(fromVersion, file)` does the same for a `contract.json`.
+  - Neither chain holds a migration, so a file written in a shape a breaking change replaced is refused with `BadRequest`. The release that replaced it names the hand edit, see [schema evolution](./features.md#schema-evolution).
 - Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
 - A `destination.json` says everything Core writes into it, so one that leaves a field out is refused when it is read rather than read with a default. A Mapping says how each field is filled and which Entries it takes, and leaves nothing to Core.
 
@@ -450,6 +454,7 @@ elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://g
 - Only the address changes, beside the `updated` stamp every write carries. The name stays the one the Contract carries, because a name follows the theme rather than its address.
 - Core reads the new address the way it reads every theme's address, with your own git access, and it checks there every version the Project keeps a copy of.
 - It compares the Contract rather than the commit, because a theme can tag a version it released again at a new commit.
+- A version whose `elek.contract.json` this Core does not read counts as one the address holds no Contract of, a Contract that states no Destination type included, so the refusal names the version rather than the key.
 - The address the theme came from stays in the Project's history, in the commits written before the move. A move takes it out of what the Project reads, never out of what it has already committed.
 - The move is committed on `draft`, so a teammate reads the new address after a pull. Synchronize the Project to take it to its remote.
 
