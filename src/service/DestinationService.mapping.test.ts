@@ -277,7 +277,6 @@ async function createWebsite(props: {
   });
   const website = await core.destinations.create({
     projectId: props.projectId,
-    destinationType: 'website',
     name: props.name,
     url: theme.url,
   });
@@ -340,6 +339,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme whose Collections the Project does not have, to create from
@@ -410,6 +410,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: creatingProject.id,
       name: '@acme/blocks-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme needing a field the Project has nothing for
@@ -424,6 +425,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: demandingProject.id,
       name: '@acme/vin-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     // A theme needing a required field whose Component comes with it
@@ -456,6 +458,7 @@ describe('a Mapping with an editor’s options', function () {
       projectId: blockingProject.id,
       name: '@acme/blocks-theme',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const siteProject = await createProject('Dealer on its own model');
@@ -2104,6 +2107,7 @@ describe('a Mapping with an editor’s options', function () {
         projectId: themeProject.id,
         name: '@acme/halfway-theme',
         version: '1.0.0',
+        destinationType: 'website',
       });
       halfwayId = (
         await createWebsite({
@@ -2527,6 +2531,7 @@ describe('a Mapping with an editor’s options', function () {
         projectId: oneLanguage.id,
         name: '@acme/english-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       const { website } = await createWebsite({
         projectId: siteProjectId,
@@ -2969,6 +2974,7 @@ describe('a create from the theme beside an object that does not read', function
       projectId: themeProject.id,
       name: '@acme/beside-a-broken-object',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const siteProject = await createProject('A Project with a broken object');

@@ -35,6 +35,7 @@ describe('a theme that moved to another address', function () {
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 
@@ -87,7 +88,6 @@ describe('a theme that moved to another address', function () {
   ) {
     return core.destinations.create({
       projectId,
-      destinationType: 'website',
       name: options.name ?? `website-${uuid()}.example`,
       url: theme.url,
       ...(options.version === undefined ? {} : { version: options.version }),

@@ -31,6 +31,7 @@ describe('importContractAction', function () {
       projectId: project.id,
       name: '@acme/dealer-site',
       version: '1.2.0',
+      destinationType: 'website',
     });
     themeDir = Path.join(core.options.dataDir, 'imported-theme');
     await Fs.outputJson(Path.join(themeDir, CONTRACT_FILE_NAME), contract);

@@ -117,8 +117,12 @@ export function missingContractReferences(props: {
 type Translated = Partial<Record<SupportedLanguage, string>> | null;
 
 /**
- * Every language a Contract's names, descriptions and labels carry, in the
- * order they first appear, which is what a Project made from it supports.
+ * Every language the names, descriptions and labels of a Contract's
+ * Collections and Components carry, in the order they first appear, which is
+ * what a Project made from it supports.
+ *
+ * The Contract's own description is left out, so an import never adds a
+ * language to a Project only for what the theme says about itself.
  */
 export function contractLanguages(contract: Contract): SupportedLanguage[] {
   const texts: Translated[] = [];
@@ -214,9 +218,11 @@ export function classifyContractDuplicates(
 
 /**
  * Throws while this Core does not read the Contract: `BadRequest` naming the
- * step that writes a Core version for one that names none, which every
- * Contract exported before this Core does, and `VersionSkew` for one a
- * newer major or minor exported.
+ * step that writes a Core version for one that names none, `VersionSkew` for
+ * one a newer major or minor exported, and `BadRequest` naming the hand edit
+ * that writes a Destination type for one that states none, which every
+ * Contract exported before that key does. A type Core does not know is left
+ * to the full parse, which names the types it takes.
  *
  * `source` opens the message, such as `The file at "<path>"`. Anything that
  * is no object at all is left to the full parse to refuse.
@@ -232,14 +238,20 @@ export function assertContractOpens(contract: unknown, source: string): void {
     );
   }
   const comparison = compareCoreVersion(parsed.data.coreVersion);
-  if (comparison !== 'newer') {
-    return;
+  if (comparison === 'newer') {
+    throw versionSkewError({
+      what: source,
+      version: parsed.data.coreVersion,
+      comparison,
+    });
   }
-  throw versionSkewError({
-    what: source,
-    version: parsed.data.coreVersion,
-    comparison,
-  });
+  // Presence alone, so a type Core does not know is refused by the Contract's
+  // own schema, which names what it takes
+  if ('destinationType' in contract === false) {
+    throw CoreError.badRequest(
+      `${source} states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.`
+    );
+  }
 }
 
 /**

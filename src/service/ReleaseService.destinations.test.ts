@@ -160,6 +160,7 @@ describe('Releasing a Project that has a website', function () {
         projectId: project.id,
         name: '@acme/demanding-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       for (const written of demanding.collections) {
         for (const field of flattenFieldDefinitions(written.fieldDefinitions)) {
@@ -171,7 +172,6 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([demanding]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'demanding.example',
         url: theme.url,
       });
@@ -325,11 +325,11 @@ describe('Releasing a Project that has a website', function () {
           projectId: project.id,
           name: '@acme/spec-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'specs.example',
         url: theme.url,
       });
@@ -417,6 +417,7 @@ describe('Releasing a Project that has a website', function () {
         projectId: project.id,
         name: '@acme/needy-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       const extra = structuredClone(needs.collections[0]);
       if (extra === undefined) {
@@ -428,7 +429,6 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([needs]);
       const needy = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'needy.example',
         url: theme.url,
       });
@@ -497,6 +497,7 @@ describe('Releasing a Project that has a website', function () {
             projectId: project.id,
             name: '@acme/kept-site',
             version: '1.0.0',
+            destinationType: 'website',
           }),
         ],
       });
@@ -572,6 +573,7 @@ describe('Releasing a Project that has a website', function () {
         projectId: project.id,
         name: '@acme/versioned-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       // 2.0.0 needs a field no field definition of the Project carries, so
       // its Mapping stays incomplete while it waits
@@ -602,7 +604,6 @@ describe('Releasing a Project that has a website', function () {
       await core.releases.create({ projectId: project.id });
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'versioned.example',
         url: theme.url,
         version: '1.0.0',
@@ -733,6 +734,7 @@ describe('Releasing a Project that has a website', function () {
         projectId: project.id,
         name: '@acme/changing-site',
         version: '1.0.0',
+        destinationType: 'website',
       });
       // 1.1.0 names a Collection nothing of the Project fills, which is
       // what the editor creates from the theme
@@ -743,7 +745,6 @@ describe('Releasing a Project that has a website', function () {
       const theme = await themeWith([contract, next]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'changing.example',
         url: theme.url,
         version: '1.0.0',
@@ -860,12 +861,12 @@ describe('Releasing a Project that has a website', function () {
           projectId: project.id,
           name: `@acme/${name.split('.')[0] ?? 'needy'}-site`,
           version: '1.0.0',
+          destinationType: 'website',
         });
         needs.collections.push(spareCollection(needs, 'wanted'));
         added.push(
           await core.destinations.create({
             projectId: project.id,
-            destinationType: 'website',
             name,
             url: (await themeWith([needs])).url,
           })
@@ -909,7 +910,7 @@ describe('Releasing a Project that has a website', function () {
       vin: uuid(),
       colour: uuid(),
       related: uuid(),
-      kind: uuid(),
+      category: uuid(),
       caption: uuid(),
     };
 
@@ -973,12 +974,12 @@ describe('Releasing a Project that has a website', function () {
     }
 
     /** The field the theme reads as text, as the Project first held it */
-    const textKind: TextFieldDefinition = {
-      id: field.kind,
-      slug: 'kind',
+    const textCategory: TextFieldDefinition = {
+      id: field.category,
+      slug: 'category',
       valueType: 'string',
       fieldType: 'text',
-      label: { en: 'Kind', de: 'Art' },
+      label: { en: 'Category', de: 'Kategorie' },
       description: null,
       defaultValue: null,
       isRequired: true,
@@ -990,12 +991,12 @@ describe('Releasing a Project that has a website', function () {
     };
 
     /** The same field after the editor made it hold a number instead */
-    const numberKind: NumberFieldDefinition = {
-      id: field.kind,
-      slug: 'kind',
+    const numberCategory: NumberFieldDefinition = {
+      id: field.category,
+      slug: 'category',
       valueType: 'number',
       fieldType: 'number',
-      label: { en: 'Kind', de: 'Art' },
+      label: { en: 'Category', de: 'Kategorie' },
       description: null,
       defaultValue: null,
       isRequired: true,
@@ -1006,9 +1007,9 @@ describe('Releasing a Project that has a website', function () {
       max: null,
     };
 
-    /** The fields of the Labels, around the kind field it is given */
+    /** The fields of the Labels, around the category field it is given */
     function labelFields(
-      kind: TextFieldDefinition | NumberFieldDefinition
+      category: TextFieldDefinition | NumberFieldDefinition
     ): FieldDefinition[] {
       const caption: TextFieldDefinition = {
         id: field.caption,
@@ -1025,7 +1026,7 @@ describe('Releasing a Project that has a website', function () {
         min: null,
         max: null,
       };
-      return [kind, caption];
+      return [category, caption];
     }
 
     /** One string in both languages */
@@ -1112,7 +1113,7 @@ describe('Releasing a Project that has a website', function () {
         slug: { singular: 'label', plural: 'labels' },
         description: { en: 'The labels', de: 'Die Labels' },
         entryTitleFieldDefinitionId: field.caption,
-        fieldDefinitions: labelFields(textKind),
+        fieldDefinitions: labelFields(textCategory),
       });
 
       await core.entries.create({
@@ -1149,11 +1150,11 @@ describe('Releasing a Project that has a website', function () {
           projectId: project.id,
           name: '@acme/changed-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'changed.example',
         url: theme.url,
       });
@@ -1287,7 +1288,7 @@ describe('Releasing a Project that has a website', function () {
           project.id,
           await core.collections.read({ projectId: project.id, id: labels.id })
         ),
-        fieldDefinitions: labelFields(numberKind),
+        fieldDefinitions: labelFields(numberCategory),
       });
       // An option the theme's field does not offer, beside the width the
       // Specs' field keeps from the test above
@@ -1334,7 +1335,7 @@ describe('Releasing a Project that has a website', function () {
           expect.objectContaining({
             issue: 'does_not_fit',
             contractCollectionId: labels.id,
-            contractFieldDefinitionId: field.kind,
+            contractFieldDefinitionId: field.category,
           }),
           expect.objectContaining({
             issue: 'option_not_matched',
@@ -1402,11 +1403,11 @@ describe('Releasing a Project that has a website', function () {
           projectId: project.id,
           name: '@acme/other-core-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'other-core.example',
         url: theme.url,
       });
@@ -1536,11 +1537,11 @@ describe('Releasing a Project that has a website', function () {
           projectId: project.id,
           name: '@acme/unreadable-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
       ]);
       website = await core.destinations.create({
         projectId: project.id,
-        destinationType: 'website',
         name: 'unreadable.example',
         url: theme.url,
       });
@@ -1557,7 +1558,7 @@ describe('Releasing a Project that has a website', function () {
 
     /**
      * Commits both files as a Core that wrote another shape left them: a
-     * kind of Destination and an origin of a Contract this Core does not
+     * type of Destination and an origin of a Contract this Core does not
      * know. The reset drops what Core cached of either.
      */
     async function breakBoth(): Promise<void> {

@@ -1619,6 +1619,42 @@ export const rules: Rule[] = [
     },
   },
   {
+    id: 'naming/type-keys',
+    summary:
+      'no key is named `kind` or ends in `Kind`, see contributing/naming.md',
+    files: sourceFiles,
+    check: (file, content) => {
+      const source = ts.createSourceFile(
+        file,
+        content,
+        ts.ScriptTarget.Latest,
+        true
+      );
+      const violations: Violation[] = [];
+      // A declaration only. Reading `node.kind` off a TypeScript AST names
+      // no key of Core's own, and TypeScript keeps its names
+      const visit = (node: ts.Node) => {
+        const declares =
+          ts.isPropertyAssignment(node) ||
+          ts.isShorthandPropertyAssignment(node) ||
+          ts.isPropertySignature(node) ||
+          ts.isPropertyDeclaration(node);
+        if (declares && /^kind$|Kind$/.test(node.name.getText(source))) {
+          violations.push({
+            file,
+            line:
+              source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+              1,
+            message: `the key ${node.name.getText(source)} names which member of a closed set its object is, which reads type or <noun>Type, see contributing/naming.md`,
+          });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return violations;
+    },
+  },
+  {
     id: 'jsdoc/documented-export',
     summary: 'every exported function, class and public member carries a block',
     files: productionSourceFiles,

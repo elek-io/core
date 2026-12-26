@@ -2,6 +2,7 @@ import Fs from 'fs-extra';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import core, {
   contractVersionFileSchema,
+  destinationFileSchema,
   type Collection,
   type Contract,
 } from '../test/setup.js';
@@ -31,6 +32,7 @@ describe('upgrading a Project that has a website', function () {
       projectId: project.id,
       name: '@acme/upgrade-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 
@@ -58,7 +60,6 @@ describe('upgrading a Project that has a website', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: project.id,
-      destinationType: 'website',
       name: 'upgraded.example',
       url: theme.url,
     });
@@ -143,5 +144,122 @@ describe('upgrading a Project that has a website', function () {
 
     expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
     await Fs.outputJson(copyPath, copy);
+  });
+});
+
+/**
+ * What a developer whose Project was written before the three keys of a
+ * Contract meets: the upgrade names the object whose file states none of
+ * them and changes nothing, so the hand edit happens once and the upgrade
+ * runs again. Its own Project, because each test here leaves a file Core
+ * cannot read behind.
+ */
+describe('upgrading a Project written before the Destination type', function () {
+  let project: Awaited<ReturnType<typeof createProject>>;
+  let website = '';
+  let contractId = '';
+
+  beforeAll(async function () {
+    project = await createProject('Written before the type');
+    await createCollection(project.id);
+    const contract = await core.contracts.export({
+      projectId: project.id,
+      name: '@acme/before-site',
+      version: '1.0.0',
+      destinationType: 'website',
+    });
+    const theme = await createFakeTheme();
+    await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
+    const added = await core.destinations.create({
+      projectId: project.id,
+      name: 'before.example',
+      url: theme.url,
+    });
+    website = added.id;
+    contractId = added.contract.id;
+  });
+
+  afterAll(async function () {
+    await project.destroy();
+  });
+
+  /**
+   * Commits the files given and the Project under an older Core version, as
+   * a Core that wrote another shape left them. The reset drops what Core
+   * cached of either, so the upgrade reads what is on disk.
+   */
+  async function wroteUnderOlderCore(filePaths: string[]): Promise<void> {
+    const projectPath = core.util.pathTo.project(project.id);
+    const projectFilePath = core.util.pathTo.projectFile(project.id);
+    await Fs.outputJson(projectFilePath, {
+      ...(await Fs.readJson(projectFilePath)),
+      coreVersion: '0.0.1',
+    });
+    await core.git.add(projectPath, [...filePaths, projectFilePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'project', id: project.id },
+    });
+    await core.git.reset(projectPath, 'hard', 'HEAD');
+  }
+
+  it('names the Contract whose copy states none of the three keys', async function () {
+    const copyPath = core.util.pathTo.contractVersionFile(
+      project.id,
+      contractId,
+      '1.0.0'
+    );
+    const copy = contractVersionFileSchema.parse(await Fs.readJson(copyPath));
+    const {
+      destinationType: _destinationType,
+      author: _author,
+      description: _description,
+      ...stated
+    } = copy.contract;
+    await Fs.outputJson(copyPath, { ...copy, contract: stated });
+    await wroteUnderOlderCore([copyPath]);
+    const projectPath = core.util.pathTo.project(project.id);
+    const before = await execGit(projectPath, ['rev-parse', 'HEAD']);
+
+    // The id of the Contract, which with the folder layout says which file
+    // to edit, and the Project is left exactly as it was
+    await expectCoreError(
+      core.projects.upgrade({ id: project.id }),
+      'Conflict',
+      `the contract "${contractId}"`
+    );
+
+    expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
+    // Committed, so the next test resets onto a copy Core reads and its
+    // refusal names the Destination alone
+    await Fs.outputJson(copyPath, copy);
+    await core.git.add(projectPath, [copyPath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'contract', id: contractId },
+    });
+  });
+
+  it('names the Destination whose file states no type', async function () {
+    const filePath = core.util.pathTo.destinationFile(project.id, website);
+    const file = destinationFileSchema.parse(await Fs.readJson(filePath));
+    // The key an older Core wrote is no key of this one, so its file reads
+    // as one that states no type at all
+    const { destinationType: _destinationType, ...stated } = file;
+    await Fs.outputJson(filePath, stated);
+    await wroteUnderOlderCore([filePath]);
+    const projectPath = core.util.pathTo.project(project.id);
+    const before = await execGit(projectPath, ['rev-parse', 'HEAD']);
+
+    const error = await core.projects.upgrade({ id: project.id }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+
+    expect(error).toMatchObject({
+      type: 'Conflict',
+      cause: [{ objectType: 'destination', id: website, type: 'BadRequest' }],
+    });
+    expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
   });
 });

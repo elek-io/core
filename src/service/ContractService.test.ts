@@ -5,6 +5,7 @@ import core, {
   uuid,
   type Collection,
   type Contract,
+  type ContractFromProjectProps,
   type EntryFieldDefinition,
   type FieldDefinition,
   type SupportedLanguage,
@@ -46,7 +47,12 @@ describe('ContractService', function () {
 
   /** A Contract as a theme would carry it, exported from the Project */
   async function exported(name = '@acme/dealer-site', version = '1.0.0') {
-    return core.contracts.export({ projectId, name, version });
+    return core.contracts.export({
+      projectId,
+      name,
+      version,
+      destinationType: 'website',
+    });
   }
 
   describe('export', function () {
@@ -75,6 +81,7 @@ describe('ContractService', function () {
           projectId: project.id,
           name: '@acme/broken-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
         'Internal'
       );
@@ -134,6 +141,7 @@ describe('ContractService', function () {
           projectId,
           name: 'Dealer Site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
         'BadRequest'
       );
@@ -145,6 +153,7 @@ describe('ContractService', function () {
           projectId,
           name: '@acme/dealer-site',
           version: '1.0',
+          destinationType: 'website',
         }),
         'BadRequest'
       );
@@ -156,6 +165,7 @@ describe('ContractService', function () {
           projectId: uuid(),
           name: '@acme/dealer-site',
           version: '1.0.0',
+          destinationType: 'website',
         }),
         'NotFound'
       );
@@ -184,6 +194,178 @@ describe('ContractService', function () {
         fieldDefinitions: collection.fieldDefinitions,
       });
       await expect(exported()).resolves.toBeDefined();
+    });
+
+    it('writes the Destination type, the author and the description it is given', async function () {
+      const contract = await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        author: {
+          name: 'Acme GmbH',
+          email: 'hello@acme.example',
+          url: 'https://acme.example',
+        },
+        description: { en: 'A dealer site', de: 'Eine Handlerseite' },
+      });
+
+      expect(contract.destinationType).toEqual('website');
+      expect(contract.author).toEqual({
+        name: 'Acme GmbH',
+        email: 'hello@acme.example',
+        url: 'https://acme.example',
+      });
+      expect(contract.description).toEqual({
+        en: 'A dealer site',
+        de: 'Eine Handlerseite',
+      });
+    });
+
+    it('writes null for an author and a description it is not given', async function () {
+      const contract = await exported();
+
+      expect(contract.author).toBeNull();
+      expect(contract.description).toBeNull();
+    });
+
+    it('takes an author with one contact of the two, and refuses one with neither', async function () {
+      const withEmail = await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        author: { name: 'Acme GmbH', email: 'hello@acme.example', url: null },
+      });
+      const withLink = await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        author: { name: 'Acme GmbH', email: null, url: 'https://acme.example' },
+      });
+
+      expect(withEmail.author?.url).toBeNull();
+      expect(withLink.author?.email).toBeNull();
+      await expectCoreError(
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+          destinationType: 'website',
+          author: { name: 'Acme GmbH', email: null, url: null },
+        }),
+        'BadRequest'
+      );
+    });
+
+    it('refuses an email that is no email address', async function () {
+      await expectCoreError(
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+          destinationType: 'website',
+          author: {
+            name: 'Acme GmbH',
+            email: 'hello(at)acme.example',
+            url: null,
+          },
+        }),
+        'BadRequest'
+      );
+    });
+
+    it('refuses a link that is no web address', async function () {
+      for (const url of ['acme.example', 'ftp://acme.example']) {
+        await expectCoreError(
+          core.contracts.export({
+            projectId,
+            name: '@acme/dealer-site',
+            version: '1.0.0',
+            destinationType: 'website',
+            author: { name: 'Acme GmbH', email: null, url },
+          }),
+          'BadRequest'
+        );
+      }
+    });
+
+    it('takes a description in one language, and refuses one naming no language', async function () {
+      const one = await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        description: { de: 'Eine Handlerseite' },
+      });
+
+      expect(one.description).toEqual({ de: 'Eine Handlerseite' });
+      await expectCoreError(
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+          destinationType: 'website',
+          description: {},
+        }),
+        'BadRequest'
+      );
+    });
+
+    it('refuses a Destination type Core does not know, and one left out', async function () {
+      await expectCoreError(
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what an app on another elek.io sends
+          destinationType: 'ftp' as 'website',
+        }),
+        'BadRequest'
+      );
+      await expectCoreError(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a caller leaving the type out sends
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+        } as ContractFromProjectProps),
+        'BadRequest'
+      );
+    });
+
+    it('keeps the author, the description and the link out of the log', async function () {
+      const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(core.logger, level)
+      );
+
+      await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        author: {
+          name: 'Hannah Vogel',
+          email: 'hannah@acme.example',
+          url: 'https://acme.example/hannah',
+        },
+        description: { en: 'What the agency wrote about itself' },
+      });
+
+      const logged = spies
+        .flatMap((spy) => spy.mock.calls)
+        .map(([props]) => JSON.stringify(props))
+        .join('\n');
+      for (const written of [
+        'Hannah Vogel',
+        'hannah@acme.example',
+        'https://acme.example/hannah',
+        'What the agency wrote about itself',
+      ]) {
+        expect(logged).not.toContain(written);
+      }
+      spies.forEach((spy) => spy.mockRestore());
     });
   });
 
@@ -242,6 +424,16 @@ describe('ContractService', function () {
       );
     });
 
+    it('refuses a Contract that states no Destination type, with the edit that writes one', async function () {
+      const { destinationType: _, ...withoutTheType } = await exported();
+
+      await expectRefused(
+        withoutTheType as Contract,
+        'BadRequest',
+        'The Contract states no Destination type. Write "destinationType": "website" into it'
+      );
+    });
+
     it("creates a Project holding the Contract's Collections and Components under its own ids", async function () {
       const contract = await exported();
 
@@ -278,6 +470,7 @@ describe('ContractService', function () {
         projectId: project.id,
         name: contract.name,
         version: contract.version,
+        destinationType: 'website',
       });
 
       expect(again).toMatchObject({
@@ -611,6 +804,7 @@ describe('ContractService', function () {
               projectId: project.id,
               name,
               version: '1.0.0',
+              destinationType: 'website',
             }),
           ],
         });

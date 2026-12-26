@@ -5,6 +5,7 @@ import {
   versionSchema,
 } from './baseSchema.js';
 import { contractNameSchema } from './contractSchema.js';
+import { destinationTypeSchema } from './destinationSchema.js';
 import { contentRefSchema } from './projectSchema.js';
 
 const outDirSchema = z.string().default('./.elek.io');
@@ -135,6 +136,24 @@ export const exportContractSchema = z.object({
    * version it keeps, so a changed Contract is a new version
    */
   version: versionSchema,
+  /**
+   * Kept from the Contract already at the path when left out, which the
+   * first run has none of
+   */
+  destinationType: destinationTypeSchema.optional(),
+  /**
+   * Each part of the author kept from the Contract already at the path when
+   * left out, so a run changes one of them and keeps the rest
+   */
+  authorName: z.string().trim().min(1).optional(),
+  authorEmail: z.string().trim().min(1).optional(),
+  authorUrl: z.string().trim().min(1).optional(),
+  /**
+   * Set in `descriptionLanguage`, which is required with it, while every
+   * other language stays as the Contract already at the path states it
+   */
+  description: z.string().trim().min(1).optional(),
+  descriptionLanguage: supportedLanguageSchema.optional(),
 });
 export type ExportContractProps = z.infer<typeof exportContractSchema>;
 

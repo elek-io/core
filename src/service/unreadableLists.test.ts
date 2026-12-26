@@ -73,11 +73,13 @@ describe('A list says what it could not read', function () {
       projectId: project.id,
       name: '@acme/unreadable-lists',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const secondContract = await core.contracts.export({
       projectId: project.id,
       name: '@acme/unreadable-lists-two',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const theme = await createFakeTheme();
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
@@ -88,13 +90,11 @@ describe('A list says what it could not read', function () {
     });
     const website = await core.destinations.create({
       projectId: project.id,
-      destinationType: 'website',
       name: 'one.example',
       url: theme.url,
     });
     const secondWebsite = await core.destinations.create({
       projectId: project.id,
-      destinationType: 'website',
       name: 'two.example',
       url: secondTheme.url,
     });

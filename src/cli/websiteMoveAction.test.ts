@@ -37,6 +37,7 @@ describe('websiteMoveAction', function () {
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 

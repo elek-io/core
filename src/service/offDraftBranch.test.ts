@@ -187,7 +187,6 @@ describe('A Project off its draft branch', function () {
         () =>
           core.destinations.create({
             projectId: project.id,
-            destinationType: 'website',
             name: 'never.example',
             url: '/srv/themes/never.git',
           }),

@@ -28,6 +28,9 @@ function contract() {
     coreVersion: installedCoreVersion,
     name: '@acme/dealer-site',
     version: '1.0.0',
+    destinationType: 'website',
+    author: null,
+    description: null,
     languages: ['en'],
     collections: [],
     components: [],
@@ -202,6 +205,19 @@ describe('defineElekConfig', function () {
     );
   });
 
+  it('should reject a Contract that states no Destination type', function () {
+    const { destinationType: _, ...withoutTheType } = contract();
+
+    expectBadRequest(
+      () =>
+        defineElekConfig({
+          projects: { website: { id: projectId, destination: 'website' } },
+          contract: withoutTheType,
+        }),
+      'states no Destination type. Write "destinationType": "website" into it'
+    );
+  });
+
   it('should reject a Contract a newer Core exported', function () {
     let error: unknown = null;
     try {
@@ -221,7 +237,7 @@ describe('defineElekConfig', function () {
     expect(error instanceof CoreError && error.message).toContain('999.0.0');
   });
 
-  it('should take a Contract an older Core exported', function () {
+  it('should take a Contract an older Core exported that states every key', function () {
     expect(() =>
       defineElekConfig({
         projects: { website: { id: projectId, destination: 'website' } },

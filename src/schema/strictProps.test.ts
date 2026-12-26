@@ -83,7 +83,7 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   countDestinationsSchema: {},
   createContractFieldSchema: {},
   createdCollectionsSchema: {},
-  createDestinationSchema: { destinationType: 'website' },
+  createDestinationSchema: {},
   createFromContractSchema: {},
   deleteDestinationSchema: {},
   destinationHistorySchema: {},

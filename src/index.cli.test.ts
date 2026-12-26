@@ -6,7 +6,14 @@
 import { beforeAll, afterAll, expect } from 'vitest';
 import { it } from 'vitest';
 import { describe } from 'vitest';
-import type { Asset, Collection, Entry, Project } from './index.node.js';
+import {
+  contractSchema,
+  type Asset,
+  type Collection,
+  type Contract,
+  type Entry,
+  type Project,
+} from './index.node.js';
 import fs from 'fs-extra';
 import Path from 'node:path';
 import Url from 'node:url';
@@ -570,6 +577,8 @@ describe('CLI', function () {
         '@acme/dealer-site',
         '--contract-version',
         '1.0.0',
+        '--destination-type',
+        'website',
       ],
     });
 
@@ -607,6 +616,8 @@ describe('CLI', function () {
         '@acme/dealer-site',
         '--contract-version',
         '2.3.4',
+        '--destination-type',
+        'website',
       ],
     });
     await expect(execCommand({ command: 'node', args })).rejects.toThrow(
@@ -624,6 +635,164 @@ describe('CLI', function () {
     expect(contract.version).toEqual('2.3.5');
   });
 
+  it('should write the Destination type, the author and the description, and keep them on a rerun', async function () {
+    const themeDir = out('contract-theme-author');
+    const args = [
+      cliBinary,
+      'export:contract',
+      themeDir,
+      '--project',
+      project1.id,
+    ];
+    // Parsed with Core's own schema, so a rerun writing a shape Core
+    // refuses fails here rather than in the assertions below
+    const written = async (): Promise<Contract> =>
+      contractSchema.parse(
+        JSON.parse(
+          await fs.readFile(Path.join(themeDir, 'elek.contract.json'), 'utf-8')
+        )
+      );
+
+    await execCommand({
+      command: 'node',
+      args: [
+        ...args,
+        '--name',
+        '@acme/dealer-site',
+        '--contract-version',
+        '1.0.0',
+        '--destination-type',
+        'website',
+        '--author-name',
+        'Acme GmbH',
+        '--author-email',
+        'hello@acme.example',
+        '--author-url',
+        'https://acme.example',
+        '--description',
+        'A dealer site',
+        '--description-language',
+        'en',
+      ],
+    });
+    const first = await written();
+
+    // A rerun names the version alone and keeps every value the file states
+    await execCommand({
+      command: 'node',
+      args: [...args, '--contract-version', '1.1.0'],
+    });
+    const again = await written();
+
+    // A second language joins the one the file states
+    await execCommand({
+      command: 'node',
+      args: [
+        ...args,
+        '--contract-version',
+        '1.2.0',
+        '--description',
+        'Eine Haendlerseite',
+        '--description-language',
+        'de',
+      ],
+    });
+    const both = await written();
+
+    expect(first.destinationType).toEqual('website');
+    expect(first.author).toEqual({
+      name: 'Acme GmbH',
+      email: 'hello@acme.example',
+      url: 'https://acme.example',
+    });
+    expect(first.description).toEqual({ en: 'A dealer site' });
+    expect(again.version).toEqual('1.1.0');
+    expect(again.destinationType).toEqual('website');
+    expect(again.author).toEqual(first.author);
+    expect(again.description).toEqual(first.description);
+    expect(both.description).toEqual({
+      en: 'A dealer site',
+      de: 'Eine Haendlerseite',
+    });
+  });
+
+  it('should refuse a first export:contract run without a Destination type', async function () {
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [
+          cliBinary,
+          'export:contract',
+          out('contract-theme-no-type'),
+          '--project',
+          project1.id,
+          '--name',
+          '@acme/dealer-site',
+          '--contract-version',
+          '1.0.0',
+        ],
+      })
+    ).rejects.toThrow('Pass --destination-type');
+  });
+
+  it('should refuse a description without its language, and a language without its text', async function () {
+    const args = [
+      cliBinary,
+      'export:contract',
+      out('contract-theme-half-description'),
+      '--project',
+      project1.id,
+      '--name',
+      '@acme/dealer-site',
+      '--contract-version',
+      '1.0.0',
+      '--destination-type',
+      'website',
+    ];
+
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [...args, '--description', 'A dealer site'],
+      })
+    ).rejects.toThrow('Pass --description-language');
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [...args, '--description-language', 'en'],
+      })
+    ).rejects.toThrow('Pass --description');
+  });
+
+  it('should refuse an author Core cannot reach, and one with no name', async function () {
+    const args = [
+      cliBinary,
+      'export:contract',
+      out('contract-theme-bad-author'),
+      '--project',
+      project1.id,
+      '--name',
+      '@acme/dealer-site',
+      '--contract-version',
+      '1.0.0',
+      '--destination-type',
+      'website',
+    ];
+
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [...args, '--author-name', 'Acme GmbH'],
+      })
+    ).rejects.toThrow('Pass --author-email, --author-url, or both');
+    await expect(
+      execCommand({
+        command: 'node',
+        args: [...args, '--author-email', 'hello@acme.example'],
+      })
+    ).rejects.toThrow('Pass --author-name');
+  });
+
   it('should add a website via the website:add command', async function () {
     const themeDir = out('website-theme');
     await execCommand({
@@ -638,6 +807,8 @@ describe('CLI', function () {
         '@acme/website-site',
         '--contract-version',
         '1.0.0',
+        '--destination-type',
+        'website',
       ],
     });
     const themeUrl = await bareThemeOf(themeDir);
@@ -682,6 +853,8 @@ describe('CLI', function () {
         '@acme/update-site',
         '--contract-version',
         '1.0.0',
+        '--destination-type',
+        'website',
       ],
     });
     const themeUrl = await bareThemeOf(themeDir);
@@ -765,6 +938,8 @@ describe('CLI', function () {
       '@acme/move-site',
       '--contract-version',
       '1.0.0',
+      '--destination-type',
+      'website',
     ];
     await execCommand({ command: 'node', args: contractArgs(themeDir) });
     const themeUrl = await bareThemeOf(themeDir);
@@ -850,6 +1025,8 @@ describe('CLI', function () {
       '@acme/dealer-site',
       '--contract-version',
       '1.0.0',
+      '--destination-type',
+      'website',
     ];
     await execCommand({
       command: 'node',

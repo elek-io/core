@@ -38,6 +38,7 @@ describe('websiteAddAction', function () {
         projectId,
         name: '@acme/dealer-site',
         version,
+        destinationType: 'website',
       });
       await theme.release({
         tag: `v${version}`,
@@ -104,6 +105,7 @@ describe('websiteAddAction', function () {
       projectId,
       name: '@acme/demanding-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
     // A Collection the Contract names that the Project does not hold, so the
     // Mapping can never fill it
@@ -137,6 +139,7 @@ describe('websiteAddAction', function () {
       projectId,
       name: '@acme/printed-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const unfillable = structuredClone(demanding.collections[0]);
     if (unfillable !== undefined) {

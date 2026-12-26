@@ -109,9 +109,11 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
-   * The Project's Collections and Components as a Contract, under the given
-   * name and version and with the version of this Core at its top. Nothing
-   * is written, the caller decides where it goes.
+   * The Project's Collections and Components as a Contract, under the name,
+   * version and Destination type given and with the version of this Core at
+   * its top. An author or a description the props leave out is written as
+   * `null`, and Core takes neither from a `package.json`. Nothing is
+   * written, the caller decides where it goes.
    *
    * Throws `BadRequest` naming every Collection and Component a field
    * definition points at that the Project does not hold, because a Contract
@@ -143,6 +145,9 @@ export class ContractService extends AbstractEntityService {
           coreVersion: this.coreVersion,
           name: validatedProps.name,
           version: validatedProps.version,
+          destinationType: validatedProps.destinationType,
+          author: validatedProps.author ?? null,
+          description: validatedProps.description ?? null,
           collections,
           components,
         });

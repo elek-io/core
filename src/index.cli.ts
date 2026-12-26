@@ -139,6 +139,30 @@ program
     '--contract-version <version>',
     'The version of the Contract, such as "1.2.0", on every run, because a Project never rewrites a version it keeps.'
   )
+  .option(
+    '--destination-type <type>',
+    'The type of Destination a theme on this Contract is, which is "website". Kept from the Contract already in the directory when left out, which the first run has none of.'
+  )
+  .option(
+    '--author-name <name>',
+    'The name of whoever made the theme, such as "Acme GmbH". Kept from the Contract already in the directory when left out.'
+  )
+  .option(
+    '--author-email <email>',
+    'An email address to reach them at, such as "hello@acme.example". An author gives this, a link, or both.'
+  )
+  .option(
+    '--author-url <url>',
+    'A link to reach them at, such as "https://acme.example". An author gives this, an email address, or both.'
+  )
+  .option(
+    '--description <text>',
+    'What the theme is for, in one language. Needs --description-language, and a run keeps every other language the Contract already carries.'
+  )
+  .option(
+    '--description-language <code>',
+    'The language --description is written in, such as "en". Required with it and defaulting to none.'
+  )
   .action(async (outDir, options) => {
     const { contractVersion, ...rest } = options;
     const props = exportContractSchema.parse({

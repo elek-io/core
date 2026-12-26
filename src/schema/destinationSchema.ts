@@ -176,19 +176,16 @@ export const destinationSchema = destinationFileSchema.openapi('Destination');
 export type Destination = z.infer<typeof destinationSchema>;
 
 /**
- * Adding one Destination, by the `destinationType` it is. A website is read
- * from its theme's git address, at the newest version tagged there or at the
- * one given. A type added later only adds a member here.
+ * Adding one Destination, which states no type of its own: the Contract at
+ * the theme's git address states it. The theme is read at the newest version
+ * tagged there or at the one given.
  */
-export const createDestinationSchema = z.discriminatedUnion('destinationType', [
-  z.strictObject({
-    projectId: uuidSchema.readonly(),
-    destinationType: z.literal(destinationTypeSchema.enum.website),
-    name: z.string().trim().min(1).max(128),
-    url: z.string().trim().min(1),
-    version: versionSchema.optional(),
-  }),
-]);
+export const createDestinationSchema = z.strictObject({
+  projectId: uuidSchema.readonly(),
+  name: z.string().trim().min(1).max(128),
+  url: z.string().trim().min(1),
+  version: versionSchema.optional(),
+});
 export type CreateDestinationProps = z.infer<typeof createDestinationSchema>;
 
 export const readDestinationSchema = z.strictObject({

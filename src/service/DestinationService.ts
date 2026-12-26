@@ -151,10 +151,10 @@ export class DestinationService
   }
 
   /**
-   * Adds a Destination to the Project and commits. A website, the one type
-   * there is, comes from its theme's git address, at the newest version
-   * tagged there or at the one given, and its Contract is kept once per
-   * address.
+   * Adds a Destination to the Project and commits. It comes from its theme's
+   * git address, at the newest version tagged there or at the one given, its
+   * Contract is kept once per address, and the Destination takes the type
+   * that Contract states.
    *
    * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
    * or while a kept Contract is unreadable, `Conflict` on a name in use, and
@@ -204,7 +204,7 @@ export class DestinationService
           created: datetime(),
           updated: null,
           name: validatedProps.name,
-          destinationType: validatedProps.destinationType,
+          destinationType: theme.contract.destinationType,
           contract: { id: kept.id, version: theme.version },
           mapping: mappingByMatchingIds({
             contract: theme.contract,
