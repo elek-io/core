@@ -159,6 +159,11 @@ describe('classifyUnsafeAddress', function () {
       'carries a credential',
     ],
     [
+      'a credential behind leading whitespace, as a field passes the address',
+      '  https://nils:ghp_secret@github.com/acme/site.git',
+      'carries a credential',
+    ],
+    [
       'a path relative to wherever it is read from',
       './dealer-site.git',
       'has to be absolute',
@@ -200,7 +205,7 @@ describe('classifyUnsafeAddress', function () {
     }
   });
 
-  it('refuses by the rule a consumer asks, for every shape of address', function () {
+  it('refuses by the rule a consumer asks, for every address that reaches the credential check', function () {
     for (const address of [
       ...safe,
       'https://nils:ghp_secret@github.com/acme/site.git',
@@ -238,9 +243,11 @@ describe('classifyUnsafeAddress', function () {
   });
 
   it('refuses an address starting with a dash as an option first', function () {
-    const error = classifyUnsafeAddress(
-      '-u https://nils:ghp_secret@github.com/acme/site.git'
-    );
+    const address = '-https://nils:ghp_secret@github.com/acme/site.git';
+
+    // The dash refusal comes first, so the credential one must be reachable
+    expect(addressCredential(address)).not.toBeNull();
+    const error = classifyUnsafeAddress(address);
 
     expect(error?.message).toContain('one of its own options');
     expect(error?.reason).toBeUndefined();
