@@ -250,6 +250,9 @@ function contractOf(props: {
     coreVersion: installedCoreVersion,
     name: '@acme/dealer-site',
     version: '1.0.0',
+    destinationType: 'website',
+    author: null,
+    description: null,
     collections: props.collections ?? [],
     components: props.components ?? [],
   };
@@ -267,6 +270,16 @@ describe('contractLanguages', function () {
     expect(
       contractLanguages(contractOf({ collections: [cars], components: [hero] }))
     ).toEqual(['en', 'de', 'it', 'fr']);
+  });
+
+  it("leaves the Contract's own description out", function () {
+    const cars = collection(ids.cars, [textField(ids.titleField)]);
+    const stated = contractOf({ collections: [cars] });
+    stated.description = { fr: 'Un site de concessionnaire' };
+
+    // An import never adds a language to a Project only for what the theme
+    // says about itself
+    expect(contractLanguages(stated)).toEqual(['en']);
   });
 
   it("reads a group's own label and the labels inside it", function () {
@@ -404,7 +417,7 @@ describe('parseContract', function () {
   it('refuses JSON that is no Contract, naming the file', function () {
     expect(() =>
       parseContract(
-        `{ "coreVersion": "${installedCoreVersion}", "name": "@acme/site" }`,
+        `{ "coreVersion": "${installedCoreVersion}", "name": "@acme/site", "destinationType": "website" }`,
         where
       )
     ).toThrow(`${where} is no Contract:`);
@@ -413,6 +426,51 @@ describe('parseContract', function () {
   it('refuses a Contract that names no Core version, with the step that writes one', function () {
     expect(() => parseContract('{ "name": "@acme/site" }', where)).toThrow(
       `${where} names no Core version of its own. Export the Contract again with "elek export:contract", commit it and tag that version again.`
+    );
+  });
+
+  it('refuses a Contract that states no Destination type, with the edit that writes one', function () {
+    const { destinationType: _, ...stated } = contractOf({});
+
+    expect(() => parseContract(JSON.stringify(stated), where)).toThrow(
+      `${where} states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.`
+    );
+  });
+
+  it('names every other issue of a Contract that states no Destination type', function () {
+    const { destinationType: _, ...stated } = contractOf({});
+    const broken = {
+      ...stated,
+      author: {
+        name: 'Agentur Pagelkau',
+        email: 'hallo(at)pagelkau.example',
+        url: null,
+      },
+    };
+
+    // One refusal, so the theme edits, commits and tags that version again
+    // once rather than once per problem
+    let thrown: unknown = null;
+    try {
+      parseContract(JSON.stringify(broken), where);
+    } catch (caught) {
+      thrown = caught;
+    }
+    const message = thrown instanceof CoreError ? thrown.message : '';
+    expect(message).toContain('states no Destination type');
+    expect(message).toContain('"author"');
+    expect(message).toContain('Invalid email address');
+    // The key the first sentence names is not repeated among the issues
+    expect(message).not.toContain('"destinationType"\n      ]');
+  });
+
+  it('refuses a Destination type Core does not know with the Contract as a whole', function () {
+    const stated = { ...contractOf({}), destinationType: 'ftp' };
+
+    // A type it does know is missing, a type it does not know is wrong, so
+    // the second is for the schema rather than for the hand edit
+    expect(() => parseContract(JSON.stringify(stated), where)).toThrow(
+      `${where} is no Contract:`
     );
   });
 

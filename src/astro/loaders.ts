@@ -282,7 +282,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       for (const { entry, values } of taken) {
         for (const [fieldSlug, value] of Object.entries(values)) {
           for (const found of collectReferencesInValue(value, fieldSlug, [])) {
-            if (found.refKind !== 'asset') {
+            if (found.refType !== 'asset') {
               continue;
             }
             addReference(references, found.id, {
@@ -372,7 +372,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       `The content this site reads references ${copied.length} of them, and those are the ones copied into the site`
     );
 
-    const names: Record<CopiedKind, string[]> = { images: [], files: [] };
+    const names: Record<CopiedType, string[]> = { images: [], files: [] };
     const addresses: string[] = [];
     for (const asset of copied) {
       const isImage = hasImageExtension(asset.extension);
@@ -454,7 +454,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
     const wrote = {
       ...recordOfFolder({
         root,
-        kind: 'images',
+        type: 'images',
         folder: imageDir,
         names: names.images,
         onOutside: (message) => context.logger.warn(message),
@@ -462,7 +462,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       }),
       ...recordOfFolder({
         root,
-        kind: 'files',
+        type: 'files',
         folder: publicDir,
         names: names.files,
         onOutside: (message) => context.logger.warn(message),
@@ -897,8 +897,8 @@ interface AssetReference {
   fieldSlug: string;
 }
 
-/** The two kinds of binary a build writes, each into its own folder */
-type CopiedKind = 'images' | 'files';
+/** The two types of binary a build writes, each into its own folder */
+type CopiedType = 'images' | 'files';
 
 /**
  * Notes one Entry and field referencing an Asset, which two languages of one
@@ -1003,7 +1003,7 @@ async function holdsAnything(folder: string): Promise<boolean> {
  */
 function recordOfFolder(props: {
   root: string;
-  kind: CopiedKind;
+  type: CopiedType;
   folder: string;
   names: string[];
   alias: string;
@@ -1011,14 +1011,14 @@ function recordOfFolder(props: {
 }): CopiedAssets {
   const folder = toRelativePosix(props.root, props.folder);
   if (folder === null) {
-    const setting = props.kind === 'images' ? 'imageDir' : 'publicDir';
+    const setting = props.type === 'images' ? 'imageDir' : 'publicDir';
     props.onOutside(
       `The ${setting} of the Assets of Project "${props.alias}" is "${props.folder}", outside the Astro project "${props.root}", which only Astro's own publicDir lying outside the project leads to. So this build keeps publishing what an earlier build copied there and removes nothing. Point Astro's publicDir inside the project to have them removed again.`
     );
     return {};
   }
   const copied = { folder, names: props.names.toSorted() };
-  return props.kind === 'images' ? { images: copied } : { files: copied };
+  return props.type === 'images' ? { images: copied } : { files: copied };
 }
 
 /** The Collection and Destination folders a reload in dev follows */

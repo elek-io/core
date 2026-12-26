@@ -69,6 +69,7 @@ async function publishTheme(
     projectId,
     name: '@acme/dealer-site',
     version: '1.0.0',
+    destinationType: 'website',
   });
   const workPath = Path.join(core.options.dataDir, 'theme-work');
   await execGit(core.options.dataDir, [

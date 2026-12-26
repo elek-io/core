@@ -1,6 +1,7 @@
 import type {
   CoreErrorReason,
   UnreadableObject,
+  UnreadableProjectObject,
 } from '../schema/serviceSchema.js';
 import { CoreError } from './shared.js';
 
@@ -82,4 +83,16 @@ export function unreadableOf(id: string, error: unknown): UnreadableObject {
     ...(read.reason === undefined ? {} : { reason: read.reason }),
     message: read.message,
   };
+}
+
+/**
+ * How a refusal of a Project names one object it cannot read: the type of
+ * object, its id and the type of the error. The copy of a Contract version
+ * carries that version too, because a Project keeping two copies holds both
+ * under one Contract id and a person has to know which file to repair.
+ */
+export function namedUnreadable(object: UnreadableProjectObject): string {
+  const at =
+    object.version === undefined ? '' : ` at version "${object.version}"`;
+  return `the ${object.objectType} "${object.id}"${at} (${object.type})`;
 }

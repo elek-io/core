@@ -12,6 +12,7 @@ import {
   provisionAction,
   startApiAction,
   websiteAddAction,
+  websiteMoveAction,
   websiteUpdateAction,
 } from './cli/index.js';
 import {
@@ -23,6 +24,7 @@ import {
   importContractSchema,
   provisionSchema,
   websiteAddSchema,
+  websiteMoveSchema,
   websiteUpdateSchema,
 } from './schema/index.js';
 import { CoreError } from './util/shared.js';
@@ -136,6 +138,30 @@ program
   .requiredOption(
     '--contract-version <version>',
     'The version of the Contract, such as "1.2.0", on every run, because a Project never rewrites a version it keeps.'
+  )
+  .option(
+    '--destination-type <type>',
+    'The type of Destination a theme on this Contract is, which is "website". Kept from the Contract already in the directory when left out, which the first run has none of.'
+  )
+  .option(
+    '--author-name <name>',
+    'The name of whoever made the theme, such as "Agentur Pagelkau". Kept from the Contract already in the directory when left out.'
+  )
+  .option(
+    '--author-email <email>',
+    'An email address to reach them at, such as "hallo@pagelkau.example". An author gives this, a link, or both.'
+  )
+  .option(
+    '--author-url <url>',
+    'A link to reach them at, such as "https://pagelkau.example". An author gives this, an email address, or both.'
+  )
+  .option(
+    '--description <text>',
+    'What the theme is for, in one language. Needs --description-language, and a run keeps every other language the Contract already carries.'
+  )
+  .option(
+    '--description-language <code>',
+    'The language --description is written in, such as "en". Required with it and defaulting to none.'
   )
   .action(async (outDir, options) => {
     const { contractVersion, ...rest } = options;
@@ -301,6 +327,29 @@ program
     });
 
     await websiteUpdateAction(props);
+  });
+
+program
+  .command('website:move')
+  .description(
+    "Moves the theme of a website of a Project to another git address, which every website of the Project on that theme follows. The address it came from stays in the Project's history"
+  )
+  .requiredOption(
+    '-p, --project <id>',
+    'The ID of the Project the website belongs to'
+  )
+  .requiredOption(
+    '-n, --name <website>',
+    'The name of the website, such as "autohaus-ebersfelde.de", or its ID'
+  )
+  .requiredOption(
+    '-t, --theme <address>',
+    'The git address the theme moved to. Core reads it with your own git access and refuses one carrying a credential.'
+  )
+  .action(async (options) => {
+    const props = websiteMoveSchema.parse(options);
+
+    await websiteMoveAction(props);
   });
 
 // Error presentation for every command in one place: actions throw,

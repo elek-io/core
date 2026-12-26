@@ -134,8 +134,8 @@ export interface EntryReferenceIssueLocation {
  * A reference points to an entity that doesn't exist on disk.
  */
 export interface EntryReferenceNotFoundIssue extends EntryReferenceIssueLocation {
-  kind: 'reference_not_found';
-  refKind: 'asset' | 'entry';
+  issue: 'reference_not_found';
+  refType: 'asset' | 'entry';
   /**
    * The referenced entity's id (assetId or entryId).
    */
@@ -152,7 +152,7 @@ export interface EntryReferenceNotFoundIssue extends EntryReferenceIssueLocation
  * field's `ofAssetMimeTypes` allowlist.
  */
 export interface AssetMimeMismatchIssue extends EntryReferenceIssueLocation {
-  kind: 'asset_mime_mismatch';
+  issue: 'asset_mime_mismatch';
   assetId: Uuid;
   expectedMimeTypes: string[];
   actualMimeType: string;
@@ -248,7 +248,7 @@ export interface DanglingReference {
   /**
    * What the missing target is: an Asset, an Entry, or a whole Collection.
    */
-  targetKind: 'asset' | 'entry' | 'collection';
+  targetType: 'asset' | 'entry' | 'collection';
   /**
    * Id of the missing target (the Asset, Entry or Collection id).
    */

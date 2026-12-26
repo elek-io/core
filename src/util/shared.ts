@@ -204,10 +204,15 @@ export class CoreError extends Error {
   /**
    * Input Core cannot accept: a failed boundary parse, whose `ZodError`
    * arrives as `cause`, an unsupported Asset MIME type, a malformed
-   * `ELEK_IO_` value.
+   * `ELEK_IO_` value. `reason` names what it refused for, wherever
+   * `CoreErrorReason` holds a value for it.
    */
-  static badRequest(message: string, cause?: unknown) {
-    return new CoreError('BadRequest', message, cause);
+  static badRequest(
+    message: string,
+    cause?: unknown,
+    reason?: CoreErrorReason
+  ) {
+    return new CoreError('BadRequest', message, cause, reason);
   }
   /**
    * No User is configured for a commit, or the remote or elek.io Cloud

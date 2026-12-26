@@ -72,17 +72,25 @@ Core hands git the User's identity through the environment of each command, see 
 
 [`redactGitArgs`](../src/util/git.ts) is the backstop. It takes the `--author` of a commit, the values of `config user.name` and `user.email`, and credentials embedded in a remote URL out of a git command before it reaches a log record or an error message. Ids, paths and flags pass through untouched. Anything that builds a string from git arguments has to go through it.
 
-### One helper decides what a credential in an address is
+### One helper decides what a log hides in an address
 
 A remote address can carry a user and a password, which git accepts and [`git-credentials.md`](./git-credentials.md) rejects as a way to authenticate. The elek.io Cloud address an option or `ELEK_IO_CLOUD_URL` configures can carry them too.
 
-[`redactUrlCredentials`](../src/util/git.ts) is the one place that decides what counts as one, for [`redactGitArgs`](#redacting-a-command-line), for the masker a tail runs and for every message naming either address, so none of them can disagree.
+[`redactUrlCredentials`](../src/util/git.ts) is the one place that decides what a log hides, for [`redactGitArgs`](#redacting-a-command-line), for the masker a tail runs and for every message naming either address, so none of them can disagree.
 
 - It takes the userinfo of a `scheme://` address up to the **last** `@` of its authority. Everything before that one is the credential or part of one whichever `@` the client reads as the delimiter, so a password holding an `@` goes whole rather than in half, and a host name holds none for this to swallow.
 - It stops at `?` and `#`, so an `@` in a query string is not mistaken for one.
 - The SSH shorthand `git@host:org/repo` has no scheme, so its user stays. There the user is part of the address.
 - It finds the `://` first and reads the scheme backwards from it. Matching the scheme first retries from every position of the text, which is quadratic on the long strings a masker is handed, a stack or a whole log line.
 - The host and the path stay, which is what makes the line worth reading. Where a message has nothing to add beyond the address the caller just passed, it leaves the address out instead, per the call site rule below.
+
+It is not [`addressCredential`](../src/util/gitAddress.ts), which decides which part of an address Core refuses it for and a host masks on a form. The two readings are kept apart on purpose:
+
+|  | `redactUrlCredentials` | `addressCredential` |
+| --- | --- | --- |
+| Hides | the whole user information of every `scheme://` address in a text | the secret part of one address |
+| So `ssh://anna@host` | loses `anna`, which a log has no use for | carries no credential, because there `anna` is the login name |
+| Reads | a text of any length, a stack or a whole log line | one address |
 
 ### An error message has two audiences
 

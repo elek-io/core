@@ -2,17 +2,17 @@ import type { FieldDefinition } from '../schema/fieldSchema.js';
 import { isDeepStrictEqual } from 'node:util';
 
 export interface FieldChangeAdded {
-  kind: 'added';
+  changeType: 'added';
   fieldDefinition: FieldDefinition;
 }
 
 export interface FieldChangeRemoved {
-  kind: 'removed';
+  changeType: 'removed';
   oldFieldDefinition: FieldDefinition;
 }
 
 export interface FieldChangeUpdated {
-  kind: 'updated';
+  changeType: 'updated';
   oldFieldDefinition: FieldDefinition;
   newFieldDefinition: FieldDefinition;
 }
@@ -50,14 +50,14 @@ export function diffFieldDefinitions(
   // Removed: in old but not in new
   for (const [id, oldFieldDefinition] of oldById) {
     if (!newById.has(id)) {
-      changes.push({ kind: 'removed', oldFieldDefinition });
+      changes.push({ changeType: 'removed', oldFieldDefinition });
     }
   }
 
   // Added: in new but not in old
   for (const [id, fieldDefinition] of newById) {
     if (!oldById.has(id)) {
-      changes.push({ kind: 'added', fieldDefinition });
+      changes.push({ changeType: 'added', fieldDefinition });
     }
   }
 
@@ -69,7 +69,7 @@ export function diffFieldDefinitions(
       isDeepStrictEqual(oldFieldDefinition, newFieldDefinition) === false
     ) {
       changes.push({
-        kind: 'updated',
+        changeType: 'updated',
         oldFieldDefinition,
         newFieldDefinition,
       });

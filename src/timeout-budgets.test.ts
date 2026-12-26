@@ -23,7 +23,7 @@ import { TEARDOWN_BOUND_MS } from './util/teardown.js';
 /**
  * Guards the suite's time budgets.
  *
- * A per-call budget below the global default for its kind caps the heaviest
+ * A per-call budget below the global default for its type caps the heaviest
  * work in a file tighter than the suite caps everything around it, which is
  * what took out single tests and hooks on the slow CI runners. The globals are
  * measured, so a per-call budget below one is a number nobody chose.
@@ -41,7 +41,7 @@ const suiteJobs = [
   { workflow: '.github/workflows/cd.yml', job: 'release' },
 ];
 
-/** The calls vitest gives a budget of its own, by the kind it is read from. */
+/** The calls vitest gives a budget of its own, by the type it is read from. */
 const budgetedCalls = new Map<string, 'test' | 'hook'>([
   ['it', 'test'],
   ['test', 'test'],
@@ -59,7 +59,7 @@ interface PerCallBudget {
   file: string;
   line: number;
   call: string;
-  kind: 'test' | 'hook';
+  callType: 'test' | 'hook';
   ms: number | undefined;
   source: string;
 }
@@ -106,11 +106,11 @@ function isModifier(node: ts.CallExpression): boolean {
  */
 function budgetArguments(
   node: ts.CallExpression,
-  kind: 'test' | 'hook'
+  callType: 'test' | 'hook'
 ): ts.Expression[] {
   const options = node.arguments.filter(ts.isObjectLiteralExpression);
   if (options.length > 0) return options;
-  const trailing = node.arguments[kind === 'test' ? 2 : 1];
+  const trailing = node.arguments[callType === 'test' ? 2 : 1];
   return trailing === undefined ? [] : [trailing];
 }
 
@@ -145,9 +145,9 @@ function perCallBudgets(file: string, source: string): PerCallBudget[] {
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && !isModifier(node)) {
       const call = calleeRoot(node.expression);
-      const kind = call === undefined ? undefined : budgetedCalls.get(call);
-      if (call !== undefined && kind !== undefined) {
-        for (const argument of budgetArguments(node, kind)) {
+      const callType = call === undefined ? undefined : budgetedCalls.get(call);
+      if (call !== undefined && callType !== undefined) {
+        for (const argument of budgetArguments(node, callType)) {
           const read = budgetOf(argument);
           if (read === undefined) continue;
           budgets.push({
@@ -156,7 +156,7 @@ function perCallBudgets(file: string, source: string): PerCallBudget[] {
               parsed.getLineAndCharacterOfPosition(argument.getStart(parsed))
                 .line + 1,
             call,
-            kind,
+            callType,
             ms: read.readable ? read.ms : undefined,
             source: argument.getText(parsed),
           });
@@ -204,7 +204,8 @@ describe('timeout budgets', () => {
     for (const file of files) {
       const source = await Fs.readFile(file, 'utf8');
       for (const budget of perCallBudgets(file, source)) {
-        const global = budget.kind === 'hook' ? hookTimeoutMs : testTimeoutMs;
+        const global =
+          budget.callType === 'hook' ? hookTimeoutMs : testTimeoutMs;
         const where = `${Path.relative(sourceRoot, budget.file)}:${budget.line} ${budget.call}`;
         if (budget.ms === undefined) {
           offenders.push(
@@ -212,7 +213,7 @@ describe('timeout budgets', () => {
           );
         } else if (budget.ms < global) {
           offenders.push(
-            `${where} gets ${budget.ms}ms, under the measured ${budget.kind} budget of ${global}ms`
+            `${where} gets ${budget.ms}ms, under the measured ${budget.callType} budget of ${global}ms`
           );
         }
       }
@@ -246,7 +247,7 @@ describe('timeout budgets', () => {
     expect(
       perCallBudgets('fixture.test.ts', source).map(
         (budget) =>
-          `${budget.line} ${budget.call} ${budget.kind} ${budget.ms ?? budget.source}`
+          `${budget.line} ${budget.call} ${budget.callType} ${budget.ms ?? budget.source}`
       )
     ).toEqual([
       '1 it test 1',

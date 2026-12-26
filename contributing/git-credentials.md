@@ -41,11 +41,30 @@ A command the `isOwnGitAccess` option of `GitService.git()` marks gets the first
 
 Reading a theme's Contract is the one caller, because that address is kept in a Project. The decision is the owner's, in the Destinations design, and the consumer side is [`../docs/git-and-sync.md`](../docs/git-and-sync.md#reading-an-address-with-your-own-git-access). Two rules hold with it:
 
-- The address is checked by `classifyUnsafeAddress` in [`git.ts`](../src/util/git.ts) before git runs. `DestinationService.create()` reads an address that way before it writes it into the Project as an origin, so a refused one is never written. Three shapes are refused:
+- The address is checked by `classifyUnsafeAddress` in [`git.ts`](../src/util/git.ts) before git runs. `DestinationService.create()` reads an address that way before it writes it into the Project as an origin, so a refused one is never written. These shapes are refused, among others:
   - a credential in the address, which would be committed,
   - a remote helper address such as `ext::`, which is a command git executes and `--` does not stop,
   - a relative path, which names a different repository in each of the two directories Core reads it from.
 - `lsRemote` passes the address after `--` regardless, so git reads one starting with a dash as an address rather than as its own option. That is hardening on top of the refusal, not a substitute for it.
+- No refusal repeats the address, because a credential can hold a character free-text masking does not find, such as a space. The caller just passed the address in, so the message has nothing to add by quoting it, see [`logging.md`](./logging.md#enforced-at-the-call-site-not-at-the-sink).
+
+### Which part of an address is a credential
+
+[`addressCredential`](../src/util/gitAddress.ts) is the one rule, exported from both entry points, and `classifyUnsafeAddress` refuses by it. The consumer side is [`../docs/git-and-sync.md`](../docs/git-and-sync.md#which-part-of-an-address-is-a-credential), and a host masking a credential on a form reads it instead of deriving the rule again.
+
+| Address | The credential |
+| --- | --- |
+| `https://anna:ghp_secret@host/repo.git` | `anna:ghp_secret`, the whole user information, because over HTTP the user is where git takes a token |
+| `ssh://anna:secret@host/repo.git` | `secret`, the password alone, because there `anna` is the login name |
+| `https://@host/repo.git` | the empty user, which is a part that is there |
+| `ssh://anna@host/repo.git` | none |
+
+The owner chose this reading over the one Core refused by before, whose pattern stopped at whitespace and so found no credential at all in `https://anna:b c@host/repo.git`.
+
+- It finds a password that is there under every scheme, and under `http` and `https` the user information that is there, each one empty or not. Whether a part holds a secret is not readable from the address, and an address with an empty part is as unusable in a Project as one with a full part.
+- It cannot refuse every user part, because an SSH address names its login, such as `git`. So a lone user is a credential under `http` and `https` alone.
+- A host masking a Project's remote has to skip a part whose value is empty, since a mask over nothing says a secret is there.
+- It lives in its own file because [`git.ts`](../src/util/git.ts) imports dugite and `node:path`, which no browser entry can take.
 
 ## The decisions
 

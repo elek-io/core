@@ -64,6 +64,7 @@ Keep a `cause` out of anything you send elsewhere: git echoes its arguments back
 | `project_on_another_host` | elek.io Cloud keeps the Project on another git host than the remote names |
 | `cloud_unreachable` | elek.io Cloud could not be reached, or did not answer in time |
 | `git_host_unreachable` | elek.io Cloud could not reach its git host |
+| `address_carries_credential` | a git address carries a credential, which must not be kept in a Project |
 | `theme_without_version` | the theme's address has tagged no version to read its Contract from |
 | `unreadable_objects` | an object the call needs cannot be read, so going on would leave it out. The `cause` holds each as a `list()` answers it in `unreadable` |
 | `older_core_version` | an older Core wrote the Project, so it opens again after an upgrade |
