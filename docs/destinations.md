@@ -37,9 +37,9 @@ const contract = await core.contracts.export({
   - Wherever Core reads a published Contract, a theme's `elek.contract.json` and the one you pass to `import()` included, one a newer major or minor exported is refused with `VersionSkew`.
   - One that names no version at all is refused with the step that writes one.
   - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`.
-- `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none, so a published Contract that states no type is refused with the edit that writes it, wherever Core reads one.
+- `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none, so a published Contract that states no type is refused with the edit that writes it, wherever Core reads one to use it.
 - `author` is who made the theme, as the theme itself states it and with nothing verified: a `name`, and an `email`, a `url` or both. `null` stands for the contact it leaves out, and `author: null` says the theme states nobody.
-  - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address, and checks nothing else about either.
+  - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address. Neither is checked beyond its shape, because both are what the theme claims about itself.
   - Give the address of the company rather than of a person. Every client Project keeps the Contract in its Git history.
 - `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text, so `{}` is refused.
   - An import adds no language to a Project for it, see [changing a theme's Contract](#changing-a-themes-contract).

@@ -115,7 +115,8 @@ export const exportContractAction = async ({
  * being overwritten on the strength of a typo in the path.
  *
  * The three keys a Contract exported before them leaves out are read as
- * absent, so the rerun those refusals ask for reaches this far.
+ * absent, so a rerun over such a file keeps its name and asks for the
+ * Destination type rather than refusing the file itself.
  */
 async function readPrevious(
   filePath: string

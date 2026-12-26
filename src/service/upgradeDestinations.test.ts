@@ -261,5 +261,19 @@ describe('upgrading a Project written before the Destination type', function () 
       cause: [{ objectType: 'destination', id: website, type: 'BadRequest' }],
     });
     expect(await execGit(projectPath, ['rev-parse', 'HEAD'])).toEqual(before);
+
+    // The edit the refusal asks for is all the upgrade waits for
+    await Fs.outputJson(filePath, file);
+    await core.git.add(projectPath, [filePath]);
+    await core.git.commit(projectPath, {
+      method: 'update',
+      reference: { objectType: 'destination', id: website },
+    });
+    await core.git.reset(projectPath, 'hard', 'HEAD');
+    await core.projects.upgrade({ id: project.id });
+
+    expect((await core.projects.read({ id: project.id })).coreVersion).toEqual(
+      core.coreVersion
+    );
   });
 });

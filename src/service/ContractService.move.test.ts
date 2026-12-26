@@ -357,6 +357,31 @@ describe('a theme that moved to another address', function () {
     expect(await addressOf(website)).toEqual(theme.url);
   });
 
+  it('refuses an address whose version holds a Contract that states no Destination type', async function () {
+    const theme = await themeWith([at('1.0.0')]);
+    const website = await websiteOn(theme);
+    const moved = await createFakeTheme();
+    const { destinationType: _destinationType, ...stated } = at('1.0.0');
+    await moved.release({
+      tag: 'v1.0.0',
+      files: { [CONTRACT_FILE_NAME]: JSON.stringify(stated, null, 2) },
+    });
+
+    // A version whose file is no Contract this Core reads joins the ones the
+    // address holds no Contract of, rather than naming the edit itself
+    await expectCoreError(
+      core.contracts.update({
+        projectId,
+        id: website.contract.id,
+        origin: { type: 'git', url: moved.url },
+      }),
+      'BadRequest',
+      'holds no Contract of "1.0.0"'
+    );
+
+    expect(await addressOf(website)).toEqual(theme.url);
+  });
+
   it('refuses an address whose version carries another Contract', async function () {
     const theme = await themeWith([at('1.0.0')]);
     const website = await websiteOn(theme);

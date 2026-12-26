@@ -227,6 +227,39 @@ describe('exportContractAction', function () {
     );
   });
 
+  it('takes a Contract written before the three keys, keeping its name', async function () {
+    const before = Path.join(core.options.dataDir, 'before-theme');
+    const {
+      destinationType: _destinationType,
+      author: _author,
+      description: _description,
+      ...stated
+    } = await written();
+    await Fs.outputJson(Path.join(before, CONTRACT_FILE_NAME), stated);
+
+    await expectCoreError(
+      exportContractAction({
+        project: projectId,
+        outDir: before,
+        version: '2.0.0',
+      }),
+      'BadRequest',
+      'Pass --destination-type.'
+    );
+    await exportContractAction({
+      project: projectId,
+      outDir: before,
+      version: '2.0.0',
+      destinationType: 'website',
+    });
+
+    const contract = await written(before);
+    expect(contract.name).toEqual(stated.name);
+    expect(contract.destinationType).toEqual('website');
+    expect(contract.author).toBeNull();
+    expect(contract.description).toBeNull();
+  });
+
   it('refuses to overwrite a file that is no Contract', async function () {
     const foreign = Path.join(core.options.dataDir, 'foreign-theme');
     await Fs.outputFile(
