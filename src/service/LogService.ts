@@ -949,8 +949,9 @@ type RedactionCounts = { masked: number; redacted: number };
  * `records` is the collapsed, scrubbed window as one JSON object per line,
  * which is what `LogTail.data` carries gzipped. `from`, `to` and
  * `isTruncated` are `LogTail`'s own, so both callers answer the same
- * window. The two counts are what the collector could not read of it,
- * which only the saved file states today.
+ * window. The two counts are what the collector could not read of the
+ * log files it opened, a day on either side of the window included, and
+ * only the saved file states them.
  */
 type CollectedTail = {
   records: string;

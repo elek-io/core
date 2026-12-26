@@ -201,18 +201,18 @@ The file opens with a comment header and carries the records below it, one JSON 
 {"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
 ```
 
-The header says what is in the file and what of the window is not, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two say what Core could not read of the window: the lines no record came out of, and the log files whose read stopped before their end.
+The header says what is in the file and what Core dropped or could not read, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two count the lines no record came out of and the files whose read stopped early, in every log file Core read for the window, a day either side included.
 
 The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
 
-What the call does with the path, which is the contract of [`core.assets.save()`](./asset-management.md#reading-and-extracting):
+What the call does with the path:
 
 - A relative path resolves against the working directory of the process, and the parent folder has to exist.
 - A file already at the path is replaced.
 - Core opens no Project to write it, so the call works in read-only mode and on a provisioned copy.
 - A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
 
-It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a log file of Core's own that it cannot read, naming the reason and the path.
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path. A log file of Core's own that it cannot read throws nothing, and the header counts it.
 
 #### Masking a text of your own
 
