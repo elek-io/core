@@ -153,16 +153,16 @@ The message of a `CoreError` carries no user and no password either. Where Core 
 
 #### When the log file fails
 
-A failure of the log file never ends your application, with the process error handlers on or off. Core cannot rotate, archive or remove a file, cannot open or write one, or cannot even make the directory it belongs in, and every other call keeps working.
+A failure of the log file never ends your application, with the process error handlers on or off. Whether Core cannot rotate, archive or remove a file, cannot open or write one, or cannot even make the directory it belongs in, every other call keeps working.
 
 - Core writes the failure on its own console as an `error` record, naming the part and the code: `Error on the log file: ENOSPC. elek.io Core goes on, and only its diagnostics are incomplete.` A command line tool and a build show that line and go on, with nothing to subscribe to.
 - `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, or the error's name where it has none, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
 - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for it. A payload that is not valid still throws.
-- `core.logger.tail()` answers the records it could read. A log directory it cannot read is no log file it can tail, so the answer holds the records of the files it reached, and none where it reached none.
+- `core.logger.tail()` answers the records it could read: those of each log file it reached, and none when it cannot read the log directory.
 - Core does not repair the log file. It never reopens it, moves it or writes it elsewhere, and a log file it could not open leaves it logging through the console alone.
-- Core hands back the process-level error handlers of the `log.hasProcessErrorHandlers` option as soon as the log file fails, because an uncaught error has no sink left to be written to. Your application ends on one as Node ends it, with its stack on the standard error.
+- Core hands back the process-level error handlers of the `log.hasProcessErrorHandlers` option as soon as the log file fails, because an uncaught error has no sink left to be written to. Your own handling, or Node's default, then takes an uncaught error, and Node's default ends your application with its stack on the standard error.
 
-Where records go after the failure depends on what raised it. An error of a transport takes that transport out of the logger, so later records reach the console alone, and the close that the error causes ends the stream the records before it were still in. An error of the log file's own stream leaves the transport in place, so once the cause has cleared the next rotation writes the file again.
+Where records go after the failure depends on what raised it. An error of a transport takes that transport out of the logger, so later records reach the console alone, and the log file can lack the last records written before the error. An error of the log file's own stream leaves the transport in place, so once the cause has cleared the next rotation writes the file again.
 
 A failure of the console is the mirror of all of it: your application keeps running, and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
 

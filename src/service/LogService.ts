@@ -296,12 +296,12 @@ export class LogService {
    *
    * A write after `close()` is dropped rather than thrown, because winston
    * ends the underlying stream and writing to an ended one raises
-   * `ERR_STREAM_WRITE_AFTER_END`. A transport that throws from its own
-   * `log` raises into this call too, which neither listener in the
-   * constructor sees, and a caller owns no log file either way.
+   * `ERR_STREAM_WRITE_AFTER_END`. A format or the console transport that
+   * throws raises into this call too, which neither listener in the
+   * constructor sees. The file transport's throw goes to its callback.
    *
-   * So neither reaches the caller and `fileErrors()` names it. The payload
-   * is parsed first, so a malformed one still fails.
+   * Neither reaches the caller, and nothing records it, `fileErrors()`
+   * included. The payload is parsed first, so a malformed one still fails.
    */
   private write(
     level: 'debug' | 'info' | 'warn' | 'error',
@@ -317,9 +317,9 @@ export class LogService {
       this.logger[level](message, { source, meta });
     } catch {
       // A caller owns no log file and no console, so nothing about either
-      // reaches it. What raised this is recorded where it was raised: the
-      // rotating file answers its write callback with the error, and a
-      // format that throws answers the stream's callback before it
+      // reaches it. The rotating file never raises here, because its `log`
+      // answers the write callback with the error, so what lands here is a
+      // format or the console, and nothing records it
     }
   }
 
