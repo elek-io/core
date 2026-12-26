@@ -46,7 +46,7 @@ For the data model these features operate on, see [`concepts.md`](./concepts.md)
 
 ## Schema evolution
 
-- **Version-aware migrations** - each entity type (Project, Asset, Collection, Component, Entry, Contract, Destination) has a migration chain of its own, which transforms an outdated file as far as the chain covers the changes since it was written. A breaking change shipping no migration leaves the shape before it unreadable, and its release names the hand edit instead.
+- **Version-aware migrations** - each entity type (Project, Asset, Collection, Component, Entry, Contract, Destination) has a migration chain of its own, which a read runs an outdated file through as far as that chain covers the changes since the file was written. A chain holding no migration for a breaking change leaves the shape before it unreadable, and that release names the hand edit instead.
 - **Project upgrade flow** - `ProjectService.upgrade()` migrates an entire Project and all its objects across Core versions on an isolated branch, then squash-merges the result. `ProjectService.listOutdated()` answers the Projects older than the installed Core in the shape every list answers, and names in `unreadable` each one whose `project.json` cannot be read or migrated.
 
 ## Consuming content
