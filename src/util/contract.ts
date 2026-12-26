@@ -221,8 +221,8 @@ export function classifyContractDuplicates(
  * step that writes a Core version for one that names none, `VersionSkew` for
  * one a newer major or minor exported, and `BadRequest` naming the hand edit
  * that writes a Destination type for one that states none, which every
- * Contract exported before that key does. A type Core does not know is left
- * to the full parse, which names the types it takes.
+ * Contract exported before that key does. That one carries every other issue
+ * of the Contract's own schema, so one edit answers all of them.
  *
  * `source` opens the message, such as `The file at "<path>"`. Anything that
  * is no object at all is left to the full parse to refuse.
@@ -248,8 +248,19 @@ export function assertContractOpens(contract: unknown, source: string): void {
   // Presence alone, so a type Core does not know is refused by the Contract's
   // own schema, which names what it takes
   if ('destinationType' in contract === false) {
+    // With everything else the schema refuses, because the theme commits and
+    // tags that version again once rather than once per problem
+    const whole = contractSchema.safeParse(contract);
+    const other = whole.success
+      ? []
+      : whole.error.issues.filter(({ path }) => path[0] !== 'destinationType');
     throw CoreError.badRequest(
-      `${source} states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.`
+      `${source} states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.${
+        other.length === 0
+          ? ''
+          : ` It is no Contract either: ${JSON.stringify(other, null, 2)}`
+      }`,
+      whole.success ? undefined : whole.error
     );
   }
 }

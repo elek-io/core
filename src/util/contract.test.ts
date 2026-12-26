@@ -437,6 +437,33 @@ describe('parseContract', function () {
     );
   });
 
+  it('names every other issue of a Contract that states no Destination type', function () {
+    const { destinationType: _, ...stated } = contractOf({});
+    const broken = {
+      ...stated,
+      author: {
+        name: 'Agentur Pagelkau',
+        email: 'hallo(at)pagelkau.example',
+        url: null,
+      },
+    };
+
+    // One refusal, so the theme edits, commits and tags that version again
+    // once rather than once per problem
+    let thrown: unknown = null;
+    try {
+      parseContract(JSON.stringify(broken), where);
+    } catch (caught) {
+      thrown = caught;
+    }
+    const message = thrown instanceof CoreError ? thrown.message : '';
+    expect(message).toContain('states no Destination type');
+    expect(message).toContain('"author"');
+    expect(message).toContain('Invalid email address');
+    // The key the first sentence names is not repeated among the issues
+    expect(message).not.toContain('"destinationType"\n      ]');
+  });
+
   it('refuses a Destination type Core does not know with the Contract as a whole', function () {
     const stated = { ...contractOf({}), destinationType: 'ftp' };
 

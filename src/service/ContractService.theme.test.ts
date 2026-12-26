@@ -3,7 +3,7 @@ import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Contract } from '../schema/index.js';
 import { CONTRACT_FILE_NAME } from '../schema/index.js';
-import core from '../test/setup.js';
+import core, { CoreError } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
   createCollection,
@@ -236,6 +236,39 @@ describe('reading a Contract from a theme', function () {
       'BadRequest',
       'states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.'
     );
+  });
+
+  it('names the author it refuses beside the Destination type it misses', async function () {
+    const theme = await createFakeTheme();
+    const { destinationType: _destinationType, ...rest } = at('1.0.0');
+    await theme.release({
+      tag: 'v1.0.0',
+      files: {
+        [CONTRACT_FILE_NAME]: JSON.stringify(
+          {
+            ...rest,
+            author: {
+              name: 'Agentur Pagelkau',
+              email: 'hallo(at)pagelkau.example',
+              url: null,
+            },
+          },
+          null,
+          2
+        ),
+      },
+    });
+
+    // One refusal for both, so the theme edits, commits and tags that
+    // version again once rather than once per problem
+    const error = await core.contracts.readFromTheme({ url: theme.url }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+    const message = error instanceof CoreError ? error.message : '';
+
+    expect(message).toContain('states no Destination type');
+    expect(message).toContain('Invalid email address');
   });
 
   it('refuses a Contract whose author states an email that is no email address', async function () {
