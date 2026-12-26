@@ -938,13 +938,11 @@ export class DestinationService
    * The Values one Entry of the Project gives one Collection of the
    * Contract, keyed by its own field slugs, which is what a site reads.
    *
-   * Every way of filling a field is applied, so a fixed Value, joined
-   * fields and matched options read as they do in a build, whether or not
-   * the website takes the Entry. A `mapping` is read in place of the one
-   * the Project has saved, and nothing of it is saved, which is what an
-   * editor building a Mapping sees. Throws `NotFound` for a Collection or
-   * Entry that is not there, `PreconditionFailed` for one nothing fills,
-   * and `BadRequest` for a `mapping` the Contract does not hold.
+   * Every way of filling a field is applied, whether or not the website
+   * takes the Entry. A `mapping` is read in place of the saved one and
+   * nothing of it is saved. Throws `NotFound` for a Collection or Entry
+   * that is not there, `PreconditionFailed` for one nothing fills, and
+   * `BadRequest` for a `mapping` the Contract does not hold.
    *
    * @see ../../docs/destinations.md
    */

@@ -128,7 +128,8 @@ theme.commit; // the commit the Contract was read from
 
 | What is wrong | What it throws |
 | --- | --- |
-| The address carries a credential, such as a password or a token, or git would run it as a command | `BadRequest` |
+| The address carries a credential, such as a password or a token | `BadRequest`, reason `address_carries_credential` |
+| git would run the address as a command, as it does an `ext::` one | `BadRequest` |
 | The address is a path on this machine and not an absolute one | `BadRequest` |
 | The address needs authentication you do not have | `Unauthorized` |
 | The address cannot be read at all, because nothing is there or this machine cannot reach it | `Internal`, with the git command that failed on the `cause` |
@@ -291,7 +292,7 @@ Every Release of the Project asks the same question of every website it holds, a
 
 ## Checking a Mapping before it is saved, and the Values it fills
 
-An app that lets an editor map a website checks the Mapping it is building before any of it is saved, and shows the Value each field takes from one of the editor's own Entries under the Mapping the website has saved.
+An app that lets an editor map a website checks the Mapping it is building before any of it is saved, and shows the Value each field takes from one of the editor's own Entries under that same Mapping.
 
 ```typescript
 const issues = await core.destinations.checkMapping({
@@ -304,11 +305,13 @@ const values = await core.destinations.values({
   id: website.id,
   contractCollectionId: contractCarsId,
   entryId: entry.id,
+  mapping: edited,
 });
 ```
 
 - `checkMapping()` answers what the Mapping given leaves the Contract without, the first five issues of the table above, and reads no Entry. It saves nothing, and throws `BadRequest` for a Mapping filling a Collection the Contract does not hold, or a field the Contract's Collection does not hold, with every such row on the `cause` the way `update()` carries them.
 - `values()` answers one Entry's Values keyed by the field slugs of one Collection of the Contract, which is the shape a site reads. Every way of filling a field is applied, whether or not the website takes that Entry.
+- A `mapping` is read in place of the one the website has saved, for the Values and for which Entries the website takes, and nothing of it is saved. Without one the saved Mapping is read. It is refused the same way `checkMapping()` refuses one, so a row the Contract does not hold throws `BadRequest`.
 - A field of the Contract nothing fills is empty there rather than absent, so the shape is the Contract's whatever the Mapping holds.
 - Both take `isWaitingVersion: true` for the version that waits beside the one in use.
 
@@ -428,7 +431,8 @@ elek website:move --project <id> --name autohaus-ebersfelde.de --theme https://g
 
 | What is wrong | What it throws |
 | --- | --- |
-| The new address carries a credential, is a relative path, or git would run it as a command | `BadRequest` |
+| The new address carries a credential | `BadRequest`, reason `address_carries_credential` |
+| The new address is a relative path, or git would run it as a command | `BadRequest` |
 | The new address cannot be read at all, or needs access you do not have | `Internal`, or `Unauthorized` |
 | The new address does not tag a version the Project keeps a copy of, carries another Contract at one of them, or tags one of them without a Contract of that version | `BadRequest`, naming every such version |
 | Another Contract the Project keeps already comes from the new address | `Conflict`, naming every Contract that does |

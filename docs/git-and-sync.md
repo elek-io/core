@@ -146,15 +146,36 @@ Three shapes of address are refused before git runs, each with `BadRequest`:
 
 `ssh://git@host/org/repo.git` is accepted, because an SSH user is part of the address rather than a credential, as it is in the shorthand `git@host:org/repo.git`.
 
-Everything a Project's remote accepts is accepted otherwise, an absolute local path included, which only works on the machine holding it. An address Core could read but that states no version of itself is refused too:
+Everything a Project's remote accepts is accepted otherwise, an absolute local path included, which only works on the machine holding it. An address Core could read but that states no version of itself is refused too. Two refusals carry a `reason`, so an app tells them from the rest without reading the message:
 
 | What stopped it | `reason` | What gets past it |
 | --- | --- | --- |
+| The address carries a credential | `address_carries_credential` | give the address without it, and let your own git access answer for it |
 | The address has tagged no version | `theme_without_version` | tag a version there as `v<version>` |
 
 Moving a theme to another address reads the new one the same way, see [moving a theme to another address](./destinations.md#moving-a-theme-to-another-address).
 
 See [`destinations.md`](./destinations.md#reading-a-themes-contract) for what is read and [`error-handling.md`](./error-handling.md) for the full error model.
+
+### Which part of an address is a credential
+
+`addressCredential()` answers which part of one address Core calls a credential, which is the part its own refusal goes by. A field that masks a credential hides exactly that part rather than deriving a rule of its own.
+
+```typescript
+import { addressCredential } from '@elek-io/core';
+
+addressCredential('https://anna:ghp_secret@github.com/acme/dealer-site.git');
+// { value: 'anna:ghp_secret', start: 8 }
+addressCredential('ssh://git@github.com/acme/dealer-site.git'); // null
+```
+
+- Under `http` and `https` the whole user information is the credential, because that is where git takes a token. Under every other scheme the password alone is, since a lone user is the login name there.
+- `start` is where the value begins in the address, counted in characters, so `address.slice(start, start + value.length)` is the credential itself.
+- A part that is there and holds nothing, such as the user of `https://@github.com/acme/dealer-site.git`, is a credential too, with an empty `value`. A mask that would show as nothing can skip it.
+- A refusal of an unsafe address never repeats the address, because a credential can hold a character that masking a text does not find, such as a space.
+- The SSH shorthand `git@github.com:acme/dealer-site.git` carries no scheme, so it carries no credential either.
+
+It reads an address and nothing else, so it needs no Project and runs in a browser as well.
 
 ## Inspecting changes against the remote
 
