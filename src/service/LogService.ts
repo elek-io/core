@@ -11,6 +11,7 @@ import type { LogCloseResult } from '../index.node.js';
 import { type ElekIoCoreOptions } from '../schema/index.js';
 import { redactUrlCredentials } from '../util/git.js';
 import type { PathTo } from '../util/node.js';
+import { CoreError } from '../util/shared.js';
 import { finishesWithin, TEARDOWN_BOUND_MS } from '../util/teardown.js';
 import {
   DAY_MS,
@@ -25,6 +26,7 @@ import {
   REDACTED_EMAIL,
   SECRET_KEY_PARTS,
   SEVERITY_NUMBERS,
+  TAIL_FILE_HEADER,
   TAIL_MARKER,
   TAIL_WINDOW_MS,
   TailBuffer,
@@ -34,12 +36,14 @@ import type {
   LogRecord,
   LogResource,
   LogTail,
+  SaveLogTailProps,
 } from '../schema/logSchema.js';
 import {
   logConsoleTransportSchema,
   logRecordSchema,
   logSchema,
   logSourceSchema,
+  saveLogTailSchema,
 } from '../schema/logSchema.js';
 
 /**
@@ -223,6 +227,65 @@ export class LogService {
    * @see ../../contributing/logging.md
    */
   public async tail(): Promise<LogTail> {
+    const collected = await this.collectTail();
+    const data = await gzip(Buffer.from(collected.records, 'utf8'));
+
+    return {
+      encoding: 'gzip+base64',
+      from: collected.from,
+      to: collected.to,
+      isTruncated: collected.isTruncated,
+      data: data.toString('base64'),
+    };
+  }
+
+  /**
+   * Writes the same window as a plain text file at `filePath`, so a User can
+   * save their diagnostics and read what they send. A comment header says what
+   * is in the file and what Core dropped or could not read.
+   *
+   * Core opens no Project, so the call works in read-only mode and on a
+   * provisioned copy, and a `filePath` inside a Project is written like
+   * any other. Throws `BadRequest` for props it refuses and `Internal`
+   * for every other failure, naming the reason and the path.
+   *
+   * @see ../../contributing/logging.md
+   */
+  public async saveTail(props: SaveLogTailProps): Promise<void> {
+    const parsed = saveLogTailSchema.safeParse(props);
+    if (parsed.success === false) {
+      throw CoreError.badRequest(parsed.error.message, parsed.error);
+    }
+
+    try {
+      const collected = await this.collectTail();
+      await Fs.writeFile(
+        parsed.data.filePath,
+        LogService.toTailFile(collected),
+        'utf8'
+      );
+    } catch (error) {
+      // What `collectTail()` or the write raised is the call's failure, so it
+      // goes over as a CoreError. The reason and the path are what the
+      // filesystem's own error says, and `assets.save()` hands the same one
+      // over as `Internal`
+      throw CoreError.fromUnknown(error);
+    }
+  }
+
+  /**
+   * Collects the window both `tail()` and `saveTail()` hand over, so the
+   * two cannot drift apart. It writes before it reads: an info record
+   * marking where the tail ended, then a yielded macrotask, a hedge
+   * against winston's missing per-transport flush.
+   *
+   * The scrubbers mask the home directory, a git signature, a credential in
+   * a URL and an address, and drop secret-named keys. Ids, paths and
+   * timestamps stay exact, so a tail is still personal data.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private async collectTail(): Promise<CollectedTail> {
     // winston hands a record to a write stream and there is no per
     // transport flush, so a tail collected right after a crash can stop
     // short of the lines it was collected for. Yielding a macrotask gives
@@ -238,17 +301,24 @@ export class LogService {
       homedir: Os.homedir(),
       platform: process.platform,
     });
+    let unreadableLines = 0;
+    let unreadableFiles = 0;
 
     for (const name of await LogService.logFilesInWindow(
       this.pathTo.logs,
       from,
       to
     )) {
-      await LogService.readLogFile(
+      const read = await LogService.readLogFile(
         Path.join(this.pathTo.logs, name),
         (line) => {
           const record = LogService.toTailRecord(line);
           if (record === null) {
+            // A blank line carries nothing, so nothing of it went
+            // missing. Every other line a record did not come out of did
+            if (line.trim() !== '') {
+              unreadableLines += 1;
+            }
             return;
           }
           const time = Date.parse(record.timestamp);
@@ -258,17 +328,54 @@ export class LogService {
           buffer.add(scrub(record));
         }
       );
+      if (read === false) {
+        unreadableFiles += 1;
+      }
     }
 
-    const data = await gzip(Buffer.from(buffer.end(), 'utf8'));
-
     return {
-      encoding: 'gzip+base64',
+      records: buffer.end(),
       from: from.toISOString(),
       to: to.toISOString(),
       isTruncated: buffer.isTruncated,
-      data: data.toString('base64'),
+      unreadableLines,
+      unreadableFiles,
     };
+  }
+
+  /**
+   * The saved file: a comment header, then the records as they are.
+   *
+   * The header says what the file holds, and what Core dropped or could
+   * not read, because a reader of the file has nothing else to read it
+   * from.
+   * Every gap is stated either way, so no line that is absent reads as
+   * nothing lost. A comment rather than a record of its own, so no line
+   * of the file claims to be one a log file held.
+   *
+   * @see ../../contributing/logging.md
+   */
+  private static toTailFile(collected: CollectedTail): string {
+    return `${[
+      TAIL_FILE_HEADER.title,
+      TAIL_FILE_HEADER.window
+        .replace('{from}', collected.from)
+        .replace('{to}', collected.to),
+      collected.isTruncated
+        ? TAIL_FILE_HEADER.dropped
+        : TAIL_FILE_HEADER.droppedNone,
+      TAIL_FILE_HEADER.unreadableLines.replace(
+        '{count}',
+        String(collected.unreadableLines)
+      ),
+      TAIL_FILE_HEADER.unreadableFiles.replace(
+        '{count}',
+        String(collected.unreadableFiles)
+      ),
+      collected.records,
+    ]
+      .filter((part) => part !== '')
+      .join('\n')}\n`;
   }
 
   /**
@@ -1003,6 +1110,7 @@ export class LogService {
 
   /**
    * Streams a log file line by line, gunzipping a rotated one on the way.
+   * Answers false where it gave up before the end of the file.
    *
    * Never read into memory whole: a real one measured 78 MB, and the
    * point of collapsing during the read is that it never has to be.
@@ -1010,7 +1118,7 @@ export class LogService {
   private static async readLogFile(
     path: string,
     onLine: (line: string) => void
-  ): Promise<void> {
+  ): Promise<boolean> {
     const file = Fs.createReadStream(path);
     const isGzipped = path.endsWith('.gz');
     const stream = isGzipped ? file.pipe(createGunzip()) : file;
@@ -1026,9 +1134,13 @@ export class LogService {
       for await (const line of lines) {
         onLine(line);
       }
+      return true;
     } catch {
       // A truncated or corrupt file gives up what it already read, which
-      // is better than a report with no logs in it at all
+      // is better than a report with no logs in it at all. What is left
+      // of it is lost, so the caller counts the file and the saved file
+      // says so
+      return false;
     } finally {
       lines.close();
       stream.destroy();
@@ -1045,3 +1157,22 @@ type LogResourceBase = Omit<LogResource, 'service.name'>;
 
 /** How much of a record was rewritten, and how much of it went */
 type RedactionCounts = { masked: number; redacted: number };
+
+/**
+ * One collected window, before it is gzipped or written as a file.
+ *
+ * `records` is the collapsed, scrubbed window as one JSON object per line,
+ * which is what `LogTail.data` carries gzipped. `from`, `to` and
+ * `isTruncated` are `LogTail`'s own, so both callers answer the same
+ * window. The two counts are what the collector could not read of the
+ * log files it read for the window, a day on either side included, and
+ * only the saved file states them.
+ */
+type CollectedTail = {
+  records: string;
+  from: string;
+  to: string;
+  isTruncated: boolean;
+  unreadableLines: number;
+  unreadableFiles: number;
+};

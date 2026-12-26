@@ -199,6 +199,40 @@ Nothing goes silently. What was replaced says what it was (`~`, `[redacted]`, `[
 
 **A tail is still personal data.** The ids in it resolve against the repository, which makes it pseudonymized rather than anonymous. Scrubbing lowers what a tail carries. It does not change what it is. Ask for consent before collecting one, and decide how long you keep one.
 
+#### Saving the tail as a file
+
+`core.logger.saveTail()` writes the same window as a plain text file, for a button that saves the diagnostics with no network involved:
+
+```typescript
+await core.logger.saveTail({ filePath: '/home/you/Desktop/elek-io-log.txt' });
+```
+
+The file opens with a comment header and carries the records below it, one JSON object per line:
+
+```text
+# elek.io Core log tail
+# Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.
+# Core dropped no record of that window.
+# Core could not read 0 lines of the log files it read for that window.
+# Core could not read 0 of the log files it read for that window to the end.
+{"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
+```
+
+The header says what is in the file and what Core dropped or could not read, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two count the lines no record came out of and the files whose read stopped early, in every log file Core read for the window, a day either side included.
+
+The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
+
+What the call does with the path:
+
+- A relative path resolves against the working directory of the process, and the parent folder has to exist.
+- A file already at the path is replaced.
+- Core opens no Project to write it, so the call works in read-only mode and on a provisioned copy.
+- A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
+
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path.
+
+A log file of Core's own that it cannot read throws nothing, and the header counts it. A log directory it cannot read throws nothing either, and the file holds the header alone, with both counts at 0.
+
 #### Masking a text of your own
 
 `core.logger.mask()` runs those same rules over any string, so an application showing text Core wrote keeps no copy of them:

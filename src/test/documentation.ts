@@ -4,6 +4,7 @@ import Fs from 'fs-extra';
 import ts from 'typescript';
 import { z } from 'zod';
 import { entryTitleFieldTypeSchema } from '../schema/fieldSchema.js';
+import { TAIL_FILE_HEADER } from '../util/log.js';
 import {
   releaseDiffSchema,
   semverBumpSchema,
@@ -477,6 +478,18 @@ function linesOf(content: string): MarkdownLine[] {
     if (isDelimiter) inFence = !inFence;
     return line;
   });
+}
+
+/**
+ * True where a line of a saved log tail is the one the template writes,
+ * whatever value the file filled its `{from}`, `{to}` or `{count}` in.
+ */
+function matchesTailFileLine(template: string, text: string): boolean {
+  const pattern = template
+    .split(/\{(?:from|to|count)\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.+');
+  return new RegExp(`^${pattern}$`).test(text);
 }
 
 /** True for a paragraph of prose, false for headings, lists, tables and quotes. */
@@ -1492,6 +1505,67 @@ export const rules: Rule[] = [
             message: `${array} carries ${type} with no row in the table`,
           });
         }
+      }
+      return violations;
+    },
+  },
+  {
+    id: 'links/log-tail-header',
+    summary: 'the documented header of a saved log tail is the one Core writes',
+    files: () => ['docs/usage.md'].filter((file) => exists(file)),
+    check: (file, content) => {
+      // Every line the block shows, which is all of them but the drop a
+      // tail that hit the ceiling writes in place of `droppedNone`
+      const written = [
+        TAIL_FILE_HEADER.title,
+        TAIL_FILE_HEADER.window,
+        TAIL_FILE_HEADER.droppedNone,
+        TAIL_FILE_HEADER.unreadableLines,
+        TAIL_FILE_HEADER.unreadableFiles,
+      ];
+      const lines = linesOf(content);
+      const opening = lines.findIndex(
+        (line) => line.inFence && line.text === TAIL_FILE_HEADER.title
+      );
+      if (opening === -1) {
+        return [
+          {
+            file,
+            line: 1,
+            message: `no block shows the saved log tail Core writes, whose first line is "${TAIL_FILE_HEADER.title}"`,
+          },
+        ];
+      }
+
+      // The comment lines of that block, which end where its records start
+      const header: MarkdownLine[] = [];
+      for (const line of lines.slice(opening)) {
+        if (!line.inFence || !line.text.startsWith('#')) break;
+        header.push(line);
+      }
+      const violations: Violation[] = [];
+
+      for (const template of written) {
+        if (header.some((line) => matchesTailFileLine(template, line.text))) {
+          continue;
+        }
+        violations.push({
+          file,
+          line: header[0]?.number ?? 1,
+          message: `the block no longer shows the line Core writes ("${template}")`,
+        });
+      }
+      for (const line of header) {
+        if (
+          written.some((template) => matchesTailFileLine(template, line.text))
+        ) {
+          continue;
+        }
+        violations.push({
+          file,
+          line: line.number,
+          message: `Core writes no header line like this one ("${line.text}")`,
+        });
       }
       return violations;
     },
