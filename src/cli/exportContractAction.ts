@@ -39,7 +39,8 @@ interface MissingValue {
   /** The bare noun, such as `name`, which each frame below words itself */
   stated?: string;
   sentence?: string;
-  option?: string;
+  /** The option that states it, which every one of them has */
+  option: string;
 }
 
 /**
@@ -208,9 +209,7 @@ function refusalOf(
   const sentences = missing.flatMap(({ sentence }) =>
     sentence === undefined ? [] : [sentence]
   );
-  const options = missing.flatMap(({ option }) =>
-    option === undefined ? [] : [option]
-  );
+  const options = missing.map(({ option }) => option);
   return [
     ...(stated.length === 0
       ? []
@@ -220,7 +219,7 @@ function refusalOf(
             : `There is no ${CONTRACT_FILE_NAME} at "${filePath}" to take ${joined(stated.map((what) => `a ${what}`))} from.`,
         ]),
     ...sentences,
-    ...(options.length === 0 ? [] : [`Pass ${joined(options)}.`]),
+    `Pass ${joined(options)}.`,
   ].join(' ');
 }
 
