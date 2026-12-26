@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addressCredential } from './gitAddress.js';
 import { classifyUnsafeAddress, firstReleaseByCommit } from './git.js';
 
 /**
@@ -143,6 +144,26 @@ describe('classifyUnsafeAddress', function () {
       'carries a credential',
     ],
     [
+      'a credential holding a space, which free-text masking does not find',
+      'https://nils:ghp secret@github.com/acme/site.git',
+      'carries a credential',
+    ],
+    [
+      'an empty userinfo under https, where the user is the token',
+      'https://@github.com/acme/site.git',
+      'carries a credential',
+    ],
+    [
+      'an empty password under ssh',
+      'ssh://git:@github.com/acme/site.git',
+      'carries a credential',
+    ],
+    [
+      'a credential behind leading whitespace, as a field passes the address',
+      '  https://nils:ghp_secret@github.com/acme/site.git',
+      'carries a credential',
+    ],
+    [
       'a path relative to wherever it is read from',
       './dealer-site.git',
       'has to be absolute',
@@ -166,13 +187,70 @@ describe('classifyUnsafeAddress', function () {
     });
   }
 
-  it('never repeats the credential it refused', function () {
-    const error = classifyUnsafeAddress(
-      'https://nils:ghp_secret@github.com/acme/site.git'
-    );
-    expect(error?.message).not.toContain('ghp_secret');
-    expect(error?.message).not.toContain('nils');
-    expect(error?.message).toContain('[redacted]@github.com/acme/site.git');
+  it('repeats no part of an address it refuses', function () {
+    for (const address of [
+      'https://nils:ghp_secret@github.com/acme/site.git',
+      'https://nils:ghp secret@github.com/acme/site.git',
+      '--upload-pack=touch /tmp/pwned',
+      'ext::sh -c touch% /tmp/pwned',
+      './dealer-site.git',
+    ]) {
+      const error = classifyUnsafeAddress(address);
+      expect(error?.message).not.toContain('nils');
+      expect(error?.message).not.toContain('ghp_secret');
+      expect(error?.message).not.toContain('ghp secret');
+      expect(error?.message).not.toContain('github.com');
+      expect(error?.message).not.toContain('/tmp/pwned');
+      expect(error?.message).not.toContain('dealer-site');
+    }
+  });
+
+  it('refuses by the rule a consumer asks, for every address that reaches the credential check', function () {
+    for (const address of [
+      ...safe,
+      'https://nils:ghp_secret@github.com/acme/site.git',
+      'https://nils@github.com/acme/site.git',
+      'https://nils:ghp secret@github.com/acme/site.git',
+      'https://@github.com/acme/site.git',
+      'ssh://git:@github.com/acme/site.git',
+      'ssh://git:secret@github.com/acme/site.git',
+      'https://host/repo.git?from=a@b',
+    ]) {
+      expect([
+        address,
+        classifyUnsafeAddress(address)?.reason === 'address_carries_credential',
+      ]).toEqual([address, addressCredential(address) !== null]);
+    }
+  });
+
+  it('names the credential refusal with a reason of its own', function () {
+    expect(
+      classifyUnsafeAddress('https://nils:ghp_secret@github.com/acme/site.git')
+        ?.reason
+    ).toEqual('address_carries_credential');
+  });
+
+  it('leaves every other refusal without a reason', function () {
+    for (const address of [
+      '',
+      'https://host/repo.git\nhost=evil',
+      '--upload-pack=touch /tmp/pwned',
+      'ext::sh -c touch% /tmp/pwned',
+      './dealer-site.git',
+    ]) {
+      expect(classifyUnsafeAddress(address)?.reason).toBeUndefined();
+    }
+  });
+
+  it('refuses an address starting with a dash as an option first', function () {
+    const address = '-https://nils:ghp_secret@github.com/acme/site.git';
+
+    // The dash refusal comes first, so the credential one must be reachable
+    expect(addressCredential(address)).not.toBeNull();
+    const error = classifyUnsafeAddress(address);
+
+    expect(error?.message).toContain('one of its own options');
+    expect(error?.reason).toBeUndefined();
   });
 
   it('keeps the user of the SSH shorthand, which is part of the address', function () {

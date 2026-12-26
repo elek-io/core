@@ -198,6 +198,7 @@ describe('A sync keeps every rule one write keeps', function () {
           projectId: project.id,
           name: '@acme/shared-name',
           version: '1.0.0',
+          destinationType: 'website',
         })
       ),
     });
@@ -205,7 +206,6 @@ describe('A sync keeps every rule one write keeps', function () {
     const add = (id: string) =>
       core.destinations.create({
         projectId: id,
-        kind: 'website',
         name: 'shared.example',
         url: theme.url,
       });
@@ -500,12 +500,12 @@ describe('A sync keeps every rule one write keeps', function () {
           projectId: project.id,
           name: '@acme/row-site',
           version: '1.0.0',
+          destinationType: 'website',
         })
       ),
     });
     const website = await core.destinations.create({
       projectId: project.id,
-      kind: 'website',
       name: 'rows.example',
       url: theme.url,
     });

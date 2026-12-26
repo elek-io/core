@@ -209,6 +209,7 @@ describe('a site reading its Entries through its own Contract', function () {
       projectId: themeProject.id,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const siteProject = await createProject('Dealer on its own model');
@@ -263,7 +264,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'autohaus-ebersfelde.de',
       url: theme.url,
     });
@@ -816,7 +816,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.1.0', files: contractFileOf(ahead) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'ahead.example',
       url: theme.url,
     });
@@ -853,7 +852,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.1.0', files: contractFileOf(ahead) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'waiting.example',
       url: theme.url,
       version: '1.0.0',
@@ -900,7 +898,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'no-theme-access.example',
       url: theme.url,
     });
@@ -1091,7 +1088,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'dropped-collection.example',
       url: theme.url,
     });
@@ -1334,7 +1330,6 @@ describe('a site reading its Entries through its own Contract', function () {
     await theme.release({ tag: 'v1.0.0', files: contractFileOf(contract) });
     const website = await core.destinations.create({
       projectId: siteProjectId,
-      kind: 'website',
       name: 'deleted-while-running.example',
       url: theme.url,
     });

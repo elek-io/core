@@ -103,7 +103,7 @@ export async function writeKeptContract(props: {
     created: new Date().toISOString(),
     updated: null,
     name: props.contracts.at(-1)?.name,
-    origin: { kind: 'git', url: props.url },
+    origin: { type: 'git', url: props.url },
   });
   const written = [contractFilePath];
   for (const contract of props.contracts) {

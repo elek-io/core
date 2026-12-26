@@ -777,6 +777,27 @@ function exportedSymbolsOf(file: string, content: string): ExportedSymbol[] {
   return symbols;
 }
 
+/**
+ * The name a key declares, whichever way it is written: an identifier, a
+ * quoted string, a number, or a computed name whose expression is a literal
+ * string. `getText()` would answer the quotes with it, which no rule reading
+ * a key can compare.
+ *
+ * A computed name built from anything else, such as a variable, answers
+ * undefined, because no rule can read it without running the file.
+ */
+function keyNameOf(name: ts.PropertyName): string | undefined {
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression)
+      ? name.expression.text
+      : undefined;
+  }
+  if (ts.isPrivateIdentifier(name)) {
+    return undefined;
+  }
+  return name.text;
+}
+
 export const rules: Rule[] = [
   {
     id: 'structure/indexed',
@@ -1610,6 +1631,43 @@ export const rules: Rule[] = [
               1,
             message:
               '.default() fills a value nobody wrote, require the key or make it .optional() and write the value in the service',
+          });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return violations;
+    },
+  },
+  {
+    id: 'naming/type-keys',
+    summary:
+      'no key is named `kind` or ends in `Kind`, see contributing/naming.md',
+    files: sourceFiles,
+    check: (file, content) => {
+      const source = ts.createSourceFile(
+        file,
+        content,
+        ts.ScriptTarget.Latest,
+        true
+      );
+      const violations: Violation[] = [];
+      // A declaration only. Reading `node.kind` off a TypeScript AST names
+      // no key of Core's own, and TypeScript keeps its names
+      const visit = (node: ts.Node) => {
+        const declares =
+          ts.isPropertyAssignment(node) ||
+          ts.isShorthandPropertyAssignment(node) ||
+          ts.isPropertySignature(node) ||
+          ts.isPropertyDeclaration(node);
+        const name = declares ? keyNameOf(node.name) : undefined;
+        if (name !== undefined && /^kind$|Kind$/.test(name)) {
+          violations.push({
+            file,
+            line:
+              source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+              1,
+            message: `the key ${name} names which member of a closed set its object is, which reads type or <noun>Type, see contributing/naming.md`,
           });
         }
         ts.forEachChild(node, visit);

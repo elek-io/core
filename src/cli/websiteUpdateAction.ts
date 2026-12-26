@@ -1,10 +1,8 @@
-import type ElekIoCore from '../index.node.js';
-import type { Destination, WebsiteUpdateProps } from '../schema/index.js';
+import type { WebsiteUpdateProps } from '../schema/index.js';
 import { issueCountsOf, isValueIssue } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
 import { CoreError } from '../util/shared.js';
-import { refuseUnreadable } from '../util/unreadable.js';
-import { getCore } from './util.js';
+import { getCore, websiteNamed, websitesOf } from './util.js';
 
 /**
  * Brings a theme's newer version to a website of a Project and switches to
@@ -24,7 +22,7 @@ export const websiteUpdateAction = async ({
   replacing,
 }: WebsiteUpdateProps) => {
   const core = getCore();
-  const website = await websiteOf(core, project, name);
+  const website = websiteNamed(await websitesOf(core, project), project, name);
   const kept = await core.destinations.keepVersion({
     projectId: project,
     id: website.id,
@@ -132,44 +130,4 @@ function whatIsLeft(unmapped: number, entries: number): string {
     );
   }
   return left.join(' and ');
-}
-
-/**
- * The website of a Project by the name it was given or by its id, which is
- * the pair an `elek.config.ts` names a Destination by too.
- *
- * Throws `NotFound` listing the names the Project holds, because a name
- * matching none would otherwise read as a Project without a website,
- * `Conflict` naming the ids of every website a name two share, and
- * `PreconditionFailed` while any website of the Project cannot be read.
- */
-async function websiteOf(
-  core: ElekIoCore,
-  projectId: string,
-  named: string
-): Promise<Destination> {
-  const { list, unreadable } = await core.destinations.list({
-    projectId,
-    limit: 0,
-  });
-  refuseUnreadable(unreadable, `websites of Project ${projectId}`);
-  const matching = list.filter((candidate) => {
-    return candidate.name === named || candidate.id === named;
-  });
-  if (matching.length > 1) {
-    throw CoreError.conflict(
-      `Project ${projectId} has ${matching.length} websites under one name: ${matching
-        .map((candidate) => `"${candidate.id}"`)
-        .join(', ')}. Rename all but one, or name the website by its id.`
-    );
-  }
-  const [website] = matching;
-  if (website === undefined) {
-    throw CoreError.notFound(
-      `Project ${projectId} has no website "${named}". It has ${
-        list.map((candidate) => `"${candidate.name}"`).join(', ') || 'none'
-      }. Name a website by its own name or its id.`
-    );
-  }
-  return website;
 }

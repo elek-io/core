@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import {
+  partialTranslatableRecordOf,
   supportedLanguageSchema,
   uuidSchema,
   versionSchema,
@@ -7,6 +8,7 @@ import {
 } from './baseSchema.js';
 import { collectionFileSchema } from './collectionSchema.js';
 import { componentFileSchema } from './componentSchema.js';
+import { destinationTypeSchema } from './destinationSchema.js';
 import { baseFileSchema } from './fileSchema.js';
 
 /**
@@ -25,12 +27,53 @@ export const contractNameSchema = z
 export type ContractName = z.infer<typeof contractNameSchema>;
 
 /**
+ * Who made a theme, as the theme itself states it and with nothing verified:
+ * a name, and an email address, a link or both, the shape npm's `author`
+ * carries. `null` stands for the one contact it leaves out.
+ *
+ * @see ../../docs/destinations.md
+ */
+export const contractAuthorSchema = z
+  .object({
+    name: z.string().trim().min(1).max(128),
+    email: z.email().max(254).nullable(),
+    url: z
+      .url({ protocol: /^https?$/ })
+      .max(2048)
+      .nullable(),
+  })
+  .refine((author) => author.email !== null || author.url !== null, {
+    message:
+      'An author gives an email address, a link, or both. State the one it leaves out as null',
+  });
+export type ContractAuthor = z.infer<typeof contractAuthorSchema>;
+
+/**
+ * What a theme says it is for, one text per language and in any set of
+ * languages, as a Collection's and a Component's description are. `null` is
+ * the one way to say the theme states none, so an empty record is refused
+ * rather than read as a second way to say it.
+ *
+ * Each language holds 512 characters at most, which is a short paragraph.
+ * The cap sits here rather than on the shared translatable string, so it
+ * reaches no label, Collection or Component, and it ships with the key
+ * because a cap added later would stop a kept copy that reads today.
+ */
+const contractDescriptionSchema = partialTranslatableRecordOf(
+  z.string().trim().min(1).max(512)
+).refine((description) => Object.keys(description).length > 0, {
+  message:
+    'A description names at least one language. Use null for no description',
+});
+
+/**
  * What a theme states it needs, as Collections and Components in Core's own
  * schemas. This is the `elek.contract.json` of a theme's repository, which
  * `contracts.export()` writes and carries the Core version that wrote it.
  *
- * A Core reads one of its own major and minor, or of an older one. The copy
- * a Project keeps carries no version of its own, see
+ * A Core refuses one a newer major or minor exported, and one that states no
+ * Destination type, which every Contract exported before that key does. The
+ * copy a Project keeps carries no version of its own, see
  * `contractVersionFileSchema`.
  */
 export const contractSchema = z.object({
@@ -38,6 +81,12 @@ export const contractSchema = z.object({
   coreVersion: versionSchema,
   name: contractNameSchema,
   version: versionSchema,
+  /** Which type of Destination a theme on this Contract is */
+  destinationType: destinationTypeSchema,
+  /** Who made the theme, or null while the theme states nobody */
+  author: contractAuthorSchema.nullable(),
+  /** What the theme is for, or null while the theme says nothing */
+  description: contractDescriptionSchema.nullable(),
   collections: z.array(collectionFileSchema),
   components: z.array(componentFileSchema),
 });
@@ -48,10 +97,10 @@ export const CONTRACT_FILE_NAME = 'elek.contract.json';
 
 /**
  * Where a Contract comes from. A git address is the only origin Core reads,
- * and a kind added later only adds a member here.
+ * and a type added later only adds a member here.
  */
-export const contractOriginSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('git'), url: z.string().trim().min(1) }),
+export const contractOriginSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('git'), url: z.string().trim().min(1) }),
 ]);
 export type ContractOrigin = z.infer<typeof contractOriginSchema>;
 
@@ -99,6 +148,11 @@ export const contractFromProjectSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
   name: contractNameSchema,
   version: versionSchema,
+  destinationType: destinationTypeSchema,
+  /** Written as null when it is left out */
+  author: contractAuthorSchema.optional(),
+  /** Written as null when it is left out */
+  description: contractDescriptionSchema.optional(),
 });
 export type ContractFromProjectProps = z.infer<
   typeof contractFromProjectSchema
@@ -175,3 +229,12 @@ export const countContractsSchema = z.strictObject({
   projectId: uuidSchema.readonly(),
 });
 export type CountContractsProps = z.infer<typeof countContractsSchema>;
+
+/**
+ * The props of a move, which change the address a Contract the Project keeps
+ * comes from and nothing else, because its name follows the theme.
+ */
+export const updateContractSchema = readContractSchema.extend({
+  origin: contractOriginSchema,
+});
+export type UpdateContractProps = z.infer<typeof updateContractSchema>;

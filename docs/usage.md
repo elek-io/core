@@ -474,8 +474,12 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
 - `elek generate:client [outDir] [language] [format] [target]` - generate a JS/TS API client. `--watch` regenerates on content changes.
 - `elek generate:types [outDir] [language] [projects]` - generate TypeScript type definitions from Project content models. `--watch` supported. Both generators emit TypeScript by default. Passing `js` compiles it, which needs `tsdown` and `typescript` installed as dev dependencies of your project, see [compiling to JavaScript](./api-clients.md#compiling-to-javascript).
 - `elek export:contract --project <id> [outDir]` - write a theme's `elek.contract.json` from a Project's Collections and Components, into `outDir`, which defaults to the current directory.
-  - `--name` is kept from the Contract already in the directory when left out, so a rerun after the Project changed follows it without repeating it. The first run has no file to read it from and needs it.
+  - `--name`, `--destination-type`, `--author-name`, `--author-email`, `--author-url` and `--description` are each kept from the Contract already in the directory when left out, so a rerun after the Project changed follows it without repeating them. The first run has no file to read them from and needs `--name` and `--destination-type`.
   - `--contract-version` is required on every run, because a Project never rewrites the copy of a version it keeps, so a changed Contract is a new version. It is not `--version`, which answers with the CLI's own version.
+  - `--destination-type` is `website`, the one type there is.
+  - An author gives `--author-email`, `--author-url` or both, beside `--author-name`. Give the address of the company rather than of a person, because every client Project keeps the Contract in its Git history.
+  - `--description` needs `--description-language`, which has no default, and holds at most 512 characters. The run sets that one language and keeps every other language the file carries, so two runs state two languages.
+  - No option clears an author or a description. Write `null` into the file, which a rerun keeps.
   - See [`destinations.md`](./destinations.md#a-contract).
 - `elek import:contract [dir] --default-language <code>` - make a new Project from the `elek.contract.json` in `dir`, which defaults to the current directory, under the Contract's own Collection and Component ids, and print its id.
   - `--name` defaults to the Contract's name and `--description` to its name and version.
@@ -495,6 +499,12 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
   - A run keeping that version again fills what the Project has gained under an id the version in use does not hold, so a field definition carrying the id the new version's Contract names covers what an earlier run left unmapped. Anything else the editor maps, in elek.io Desktop or through `core.destinations.update()`.
   - It exits non-zero while anything the new version needs is unmapped or any Entry does not fit, naming each. The website keeps the version it uses, so the site goes on building.
   - A website already on the version asked for is left alone. It writes and commits in the data directory and reads the theme's address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#following-a-themes-new-version).
+- `elek website:move --project <id> --name <website> --theme <address>` - move a website's theme to another git address, which every website of the Project on that theme follows. `<website>` is the name the website was given, or its ID.
+  - The address it came from stays in the Project's history, in the commits written before the move.
+  - Each website on that theme keeps its Mapping, the version it uses and the version that waits. Only the address changes.
+  - It refuses an address that does not tag a version the Project keeps a copy of, that carries another Contract at one of them, or that tags one of them without a Contract of that version, naming every such version. A website of the Project that Core cannot read refuses it before anything is written.
+  - A move to the address the Contract already has writes nothing, and says so instead of naming a new address.
+  - It writes and commits in the data directory and reads the new address with your own git access, the way `website:add` does, see [`destinations.md`](./destinations.md#moving-a-theme-to-another-address).
 - `elek api:start [port]` - start the local REST API (default port `31310`).
 - `elek export [outDir] [projects] [template]` - export Projects to JSON (`nested` or `separate` template). `--watch` supported.
 - `elek provision --project <id> --url <url>` - provision a copy of a Project from its remote into the data directory, for example in CI. It runs read-only, so no User is required, and private remotes authenticate through `ELEK_IO_REMOTE_ACCESS_TOKEN`.

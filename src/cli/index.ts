@@ -2,6 +2,7 @@ export * from './exportAction.js';
 export * from './provisionAction.js';
 export * from './startApiAction.js';
 export * from './websiteAddAction.js';
+export * from './websiteMoveAction.js';
 export * from './websiteUpdateAction.js';
 export * from './generateApiClientAction.js';
 export * from './exportContractAction.js';

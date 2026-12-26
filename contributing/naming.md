@@ -10,6 +10,18 @@ Examples: `isReadOnly`, `isRequired`, `isUnique`, `isProvisioned`, `hasToken`.
 
 An optional boolean prop means `false` when it is left out, and code reads it as `=== true`, never `=== false`. So a call that leaves `isWaitingVersion` out and one passing `false` behave alike, and nothing reads a left-out prop as `true`.
 
+## Type keys
+
+A key that says which member of a closed set an object is reads `type`, or `<noun>Type` wherever a bare `type` could be misread. Never `kind`.
+
+Examples: `objectType`, `fieldType`, `valueType`, `changeType`, `userType`, `destinationType`, and the bare `type` of a Contract's `origin`.
+
+- `<noun>Type` names the noun it types, so `destinationType` on a `destination.json` that also holds a `contract` reads as the Destination's own type rather than the Contract's.
+- A key saying what is wrong rather than what an object is reads `issue`, which `EntryIssue`, `DestinationIssue` and the reference issues of an Entry write all branch on.
+- Do not add `kind` back for one of these, however well it reads. Two words for one thing make every reader of every schema check which of them it takes.
+- mdast and TypeScript keep their own names, `SyntaxKind` among them, see the exception below.
+- `pnpm test` checks it. No key declared in `src/` is named `kind` or ends in `Kind`, written plainly, in quotes or as a computed name of a literal string, which leaves reading `node.kind` off a TypeScript AST alone. A computed name built from anything else is yours to keep right, because no check reads it without running the file.
+
 ## Exception: names that mirror an external tool
 
 When a key maps directly to another tool's flag or option, keep that tool's name. The reader can then look the option up in the external documentation without translating it first.

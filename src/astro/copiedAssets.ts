@@ -37,8 +37,8 @@ const copiedFolderSchema = z.strictObject({
 });
 
 /**
- * What one build of one Project wrote into the site, per kind of Asset: the
- * folder it wrote into and the names it wrote there. A kind whose folder
+ * What one build of one Project wrote into the site, per type of Asset: the
+ * folder it wrote into and the names it wrote there. A type whose folder
  * cannot be expressed below the root is absent, which records nothing and
  * removes nothing.
  */
@@ -48,8 +48,8 @@ const copiedAssetsSchema = z.strictObject({
 });
 export type CopiedAssets = z.infer<typeof copiedAssetsSchema>;
 
-/** The two kinds, in the order the record holds them */
-const kinds = ['images', 'files'] as const;
+/** The two types, in the order the record holds them */
+const types = ['images', 'files'] as const;
 
 /**
  * Where a build records what it wrote, resolved from the Astro project root
@@ -126,8 +126,8 @@ export function staleFilesOf(props: {
 
 /** Every recorded name as an absolute path below the root */
 function pathsOf(root: string, record: CopiedAssets): string[] {
-  return kinds.flatMap((kind) => {
-    const copied = record[kind];
+  return types.flatMap((type) => {
+    const copied = record[type];
     if (copied === undefined) {
       return [];
     }
@@ -141,8 +141,8 @@ function pathsOf(root: string, record: CopiedAssets): string[] {
  */
 function canonical(record: CopiedAssets): string {
   return JSON.stringify(
-    kinds.map((kind) => {
-      const copied = record[kind];
+    types.map((type) => {
+      const copied = record[type];
       return copied === undefined
         ? null
         : [copied.folder, [...copied.names].toSorted()];

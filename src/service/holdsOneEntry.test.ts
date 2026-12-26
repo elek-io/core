@@ -239,6 +239,7 @@ describe('A Collection that holds one Entry', function () {
       projectId: project.id,
       name: '@acme/one-off-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     expect(
@@ -282,6 +283,7 @@ describe('A Collection that holds one Entry', function () {
       projectId: project.id,
       name: '@acme/one-off-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const theme = await createFakeTheme();
     await theme.release({
@@ -310,7 +312,6 @@ describe('A Collection that holds one Entry', function () {
     await expectCoreError(
       core.destinations.create({
         projectId: project.id,
-        kind: 'website',
         name: 'one-off.example',
         url: theme.url,
       }),
@@ -327,6 +328,7 @@ describe('A Collection that holds one Entry', function () {
       projectId: project.id,
       name: '@acme/one-off-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
     const commit = 'a1b2c3d';
     const id = await writeKeptContract({

@@ -1,9 +1,9 @@
 import Fs from 'fs-extra';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type {
-  Contract,
-  CreateDestinationProps,
-  DestinationFile,
+import {
+  CONTRACT_FILE_NAME,
+  type Contract,
+  type DestinationFile,
 } from '../schema/index.js';
 import core, {
   flattenFieldDefinitions,
@@ -49,6 +49,7 @@ describe('DestinationService', function () {
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 
@@ -62,6 +63,23 @@ describe('DestinationService', function () {
     await theme.release({
       tag: `v${given.version}`,
       files: contractFileOf(given),
+    });
+    return theme;
+  }
+
+  /**
+   * A theme that has released the Project's own Contract with one key
+   * written over, which is how a Contract another elek.io or an older Core
+   * exported reaches `create()`. `undefined` leaves the key out
+   */
+  async function themeStating(stated: Record<string, unknown>) {
+    const theme = await createFakeTheme();
+    const { destinationType: _, ...rest } = contract;
+    await theme.release({
+      tag: `v${contract.version}`,
+      files: {
+        [CONTRACT_FILE_NAME]: JSON.stringify({ ...rest, ...stated }, null, 2),
+      },
     });
     return theme;
   }
@@ -112,6 +130,7 @@ describe('DestinationService', function () {
       projectId,
       name: '@acme/demanding-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
     for (const written of generated.collections) {
       for (const field of flattenFieldDefinitions(written.fieldDefinitions)) {
@@ -128,7 +147,6 @@ describe('DestinationService', function () {
     const theme = await themeOf(given);
     const website = await core.destinations.create({
       projectId,
-      kind: 'website',
       name,
       url: theme.url,
     });
@@ -140,14 +158,14 @@ describe('DestinationService', function () {
       const { theme, website } = await websiteOf('writes.example');
 
       expect(website.objectType).toEqual('destination');
-      expect(website.kind).toEqual('website');
+      expect(website.destinationType).toEqual('website');
       expect(website.name).toEqual('writes.example');
       expect(website.contract.version).toEqual('1.0.0');
       expect(
         await core.contracts.read({ projectId, id: website.contract.id })
       ).toMatchObject({
         name: '@acme/dealer-site',
-        origin: { kind: 'git', url: theme.url },
+        origin: { type: 'git', url: theme.url },
         versions: ['1.0.0'],
       });
       expect(
@@ -162,6 +180,67 @@ describe('DestinationService', function () {
       expect(
         (await core.git.status(core.util.pathTo.project(projectId))).files
       ).toEqual([]);
+    });
+
+    it('takes the Destination type the theme states, and keeps the author and the description in the copy', async function () {
+      const stated: Contract = {
+        ...contract,
+        author: {
+          name: 'Agentur Pagelkau',
+          email: 'hallo@pagelkau.example',
+          url: 'https://pagelkau.example',
+        },
+        description: { en: 'A dealer site', de: 'Eine Handlerseite' },
+      };
+      const { website } = await websiteOf('states.example', stated);
+
+      // The type comes from the Contract, which is why `create()` takes none
+      expect(website.destinationType).toEqual('website');
+      // The copy the Project keeps carries all three, so a Destination's
+      // page shows who made the theme without reading the theme again
+      expect(
+        (
+          await core.contracts.readVersion({
+            projectId,
+            id: website.contract.id,
+            version: '1.0.0',
+          })
+        ).contract
+      ).toMatchObject({
+        destinationType: 'website',
+        author: stated.author,
+        description: stated.description,
+      });
+    });
+
+    it('keeps the author, the description and the link out of the log', async function () {
+      const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(core.logger, level)
+      );
+
+      await websiteOf('quiet-log.example', {
+        ...contract,
+        author: {
+          name: 'Hannah Vogel',
+          email: 'hannah@pagelkau.example',
+          url: 'https://pagelkau.example/hannah',
+        },
+        description: { en: 'What the agency wrote about itself' },
+      });
+
+      const logged = spies
+        .flatMap((spy) => spy.mock.calls)
+        .map(([props]) => JSON.stringify(props))
+        .join('\n');
+      for (const written of [
+        'Hannah Vogel',
+        'hannah@pagelkau.example',
+        'https://pagelkau.example/hannah',
+        'What the agency wrote about itself',
+      ]) {
+        expect(logged).not.toContain(written);
+      }
+      spies.forEach((spy) => spy.mockRestore());
     });
 
     it("commits a new theme's Contract with the copy of its version, then the website", async function () {
@@ -213,7 +292,6 @@ describe('DestinationService', function () {
       await expectCoreError(
         core.destinations.create({
           projectId,
-          kind: 'website',
           name: 'unkept.example',
           url: theme.url,
         }),
@@ -251,7 +329,6 @@ describe('DestinationService', function () {
 
       const website = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'newest.example',
         url: theme.url,
       });
@@ -269,7 +346,6 @@ describe('DestinationService', function () {
 
       const website = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'pinned.example',
         url: theme.url,
         version: '1.0.0',
@@ -286,7 +362,6 @@ describe('DestinationService', function () {
       await expectCoreError(
         core.destinations.create({
           projectId,
-          kind: 'website',
           name: 'taken.example',
           url: theme.url,
         }),
@@ -304,7 +379,6 @@ describe('DestinationService', function () {
       await expectCoreError(
         core.destinations.create({
           projectId,
-          kind: 'website',
           name: 'untagged.example',
           url: theme.url,
         }),
@@ -335,7 +409,6 @@ describe('DestinationService', function () {
       await expectCoreError(
         core.destinations.create({
           projectId,
-          kind: 'website',
           name: 'credential.example',
           url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
         }),
@@ -347,17 +420,15 @@ describe('DestinationService', function () {
       expect(await core.contracts.count({ projectId })).toEqual(keptBefore);
     });
 
-    it('refuses a kind it does not know, and adds nothing', async function () {
-      const theme = await themeOf();
+    it('refuses a theme whose Contract states a Destination type Core does not know, and adds nothing', async function () {
+      // What a theme built on another elek.io reaches Core with
+      const theme = await themeStating({ destinationType: 'ftp' });
       const before = await core.destinations.count({ projectId });
 
       await expectCoreError(
-        // What an app sending a kind of its own reaches Core with
         core.destinations.create({
           projectId,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal is what a kind Core does not know is for
-          kind: 'ftp' as 'website',
-          name: 'unknown-kind.example',
+          name: 'unknown-type.example',
           url: theme.url,
         }),
         'BadRequest'
@@ -365,18 +436,20 @@ describe('DestinationService', function () {
       expect(await core.destinations.count({ projectId })).toEqual(before);
     });
 
-    it('refuses one that names no kind at all', async function () {
-      const theme = await themeOf();
+    it('refuses a theme whose Contract states no Destination type, naming the edit that writes one', async function () {
+      const theme = await themeStating({ destinationType: undefined });
+      const before = await core.destinations.count({ projectId });
 
       await expectCoreError(
         core.destinations.create({
           projectId,
-          name: 'no-kind.example',
+          name: 'no-type.example',
           url: theme.url,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a caller leaving the kind out sends
-        } as CreateDestinationProps),
-        'BadRequest'
+        }),
+        'BadRequest',
+        'states no Destination type. Write "destinationType": "website" into it'
       );
+      expect(await core.destinations.count({ projectId })).toEqual(before);
     });
   });
 
@@ -464,7 +537,6 @@ describe('DestinationService', function () {
       expect(
         core.destinations.isDestination({
           projectId,
-          kind: 'website',
           name: 'half-built.example',
           url: 'https://example.test/theme.git',
         })
@@ -483,7 +555,7 @@ describe('DestinationService', function () {
         created: '2026-01-01T00:00:00.000Z',
         updated: null,
         name: 'migrated.example',
-        kind: 'website',
+        destinationType: 'website',
         contract: { id: uuid(), version: '1.0.0' },
         mapping: { collections: {} },
         waiting: null,
@@ -494,7 +566,19 @@ describe('DestinationService', function () {
       // the file carries none of its own
       expect(core.destinations.migrate('0.1.0', file)).toEqual(file);
       expect(() =>
-        core.destinations.migrate('0.1.0', { ...file, kind: 'ftp' })
+        core.destinations.migrate('0.1.0', { ...file, destinationType: 'ftp' })
+      ).toThrow('cannot be migrated');
+
+      // The shape a Core before the rename wrote, which no migration covers,
+      // so the release that renamed the key names the hand edit instead. The
+      // old key is a string here, because no key of Core says it
+      const renamed = 'kind';
+      const { destinationType: _destinationType, ...older } = file;
+      expect(() =>
+        core.destinations.migrate('0.1.0', {
+          ...older,
+          [renamed]: 'website',
+        })
       ).toThrow('cannot be migrated');
     });
   });
@@ -504,7 +588,6 @@ describe('DestinationService', function () {
       const theme = await themeOf();
       const first = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'first.example',
         url: theme.url,
       });
@@ -512,7 +595,6 @@ describe('DestinationService', function () {
 
       const second = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'second.example',
         url: theme.url,
       });
@@ -525,7 +607,6 @@ describe('DestinationService', function () {
       const theme = await themeOf();
       const first = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'copy-one.example',
         url: theme.url,
       });
@@ -543,7 +624,6 @@ describe('DestinationService', function () {
 
       await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'copy-two.example',
         url: theme.url,
       });
@@ -561,7 +641,6 @@ describe('DestinationService', function () {
       const theme = await themeOf();
       const first = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'renamed-one.example',
         url: theme.url,
       });
@@ -576,7 +655,6 @@ describe('DestinationService', function () {
 
       const second = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'renamed-two.example',
         url: theme.url,
       });
@@ -597,13 +675,11 @@ describe('DestinationService', function () {
       const theme = await themeOf();
       const first = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'stays-one.example',
         url: theme.url,
       });
       const second = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'stays-two.example',
         url: theme.url,
       });
@@ -633,12 +709,12 @@ describe('DestinationService', function () {
             projectId: project.id,
             name: '@acme/released-site',
             version: '1.0.0',
+            destinationType: 'website',
           })
         ),
       });
       await core.destinations.create({
         projectId: project.id,
-        kind: 'website',
         name: 'released.example',
         url: theme.url,
       });
@@ -761,7 +837,7 @@ describe('DestinationService', function () {
           created: '2026-01-01T00:00:00.000Z',
           updated: null,
           name: `ordered-${id}.example`,
-          kind: 'website',
+          destinationType: 'website',
           contract: { id: uuid(), version: '1.0.0' },
           mapping: { collections: {} },
           waiting: null,
@@ -901,6 +977,7 @@ describe('DestinationService', function () {
           projectId,
           name: '@acme/reference-site',
           version: '1.0.0',
+          destinationType: 'website',
         })
       );
       const withoutTarget = structuredClone(referencing.mapping);
@@ -957,7 +1034,6 @@ describe('DestinationService', function () {
       });
       const demandingSite = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'demanding.example',
         url: theme.url,
       });
@@ -1002,7 +1078,6 @@ describe('DestinationService', function () {
       await theme.release({ tag: 'v2.0.0', files: contractFileOf(stricter) });
       const strict = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'strict.example',
         url: theme.url,
       });
@@ -1046,7 +1121,6 @@ describe('DestinationService', function () {
       });
       const stale = await core.destinations.create({
         projectId,
-        kind: 'website',
         name: 'stale.example',
         url: theme.url,
       });

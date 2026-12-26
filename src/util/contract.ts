@@ -5,14 +5,20 @@ import {
   type CollectionFile,
   type ComponentFile,
   type Contract,
+  type ContractCopy,
+  type ContractFile,
+  type ContractOrigin,
   type FieldDefinition,
   type FieldDefinitionOrGroup,
+  type KeptContract,
+  type PaginatedList,
   type SupportedLanguage,
   type Uuid,
 } from '../schema/index.js';
 import { compareCoreVersion, versionSkewError } from './coreVersion.js';
 import { CoreError } from './shared.js';
 import { keysOf } from './typedObject.js';
+import { refuseUnreadable } from './unreadable.js';
 
 /** A Collection or Component a Contract names but does not hold */
 export interface MissingContractReference {
@@ -111,8 +117,12 @@ export function missingContractReferences(props: {
 type Translated = Partial<Record<SupportedLanguage, string>> | null;
 
 /**
- * Every language a Contract's names, descriptions and labels carry, in the
- * order they first appear, which is what a Project made from it supports.
+ * Every language the names, descriptions and labels of a Contract's
+ * Collections and Components carry, in the order they first appear, which is
+ * what a Project made from it supports.
+ *
+ * The Contract's own description is left out, so an import never adds a
+ * language to a Project only for what the theme says about itself.
  */
 export function contractLanguages(contract: Contract): SupportedLanguage[] {
   const texts: Translated[] = [];
@@ -208,9 +218,11 @@ export function classifyContractDuplicates(
 
 /**
  * Throws while this Core does not read the Contract: `BadRequest` naming the
- * step that writes a Core version for one that names none, which every
- * Contract exported before this Core does, and `VersionSkew` for one a
- * newer major or minor exported.
+ * step that writes a Core version for one that names none, `VersionSkew` for
+ * one a newer major or minor exported, and `BadRequest` naming the hand edit
+ * that writes a Destination type for one that states none, which every
+ * Contract exported before that key does. That one carries every other issue
+ * of the Contract's own schema, so one edit answers all of them.
  *
  * `source` opens the message, such as `The file at "<path>"`. Anything that
  * is no object at all is left to the full parse to refuse.
@@ -226,14 +238,31 @@ export function assertContractOpens(contract: unknown, source: string): void {
     );
   }
   const comparison = compareCoreVersion(parsed.data.coreVersion);
-  if (comparison !== 'newer') {
-    return;
+  if (comparison === 'newer') {
+    throw versionSkewError({
+      what: source,
+      version: parsed.data.coreVersion,
+      comparison,
+    });
   }
-  throw versionSkewError({
-    what: source,
-    version: parsed.data.coreVersion,
-    comparison,
-  });
+  // Presence alone, so a type Core does not know is refused by the Contract's
+  // own schema, which names what it takes
+  if ('destinationType' in contract === false) {
+    // With everything else the schema refuses, because the theme commits and
+    // tags that version again once rather than once per problem
+    const whole = contractSchema.safeParse(contract);
+    const other = whole.success
+      ? []
+      : whole.error.issues.filter(({ path }) => path[0] !== 'destinationType');
+    throw CoreError.badRequest(
+      `${source} states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.${
+        other.length === 0
+          ? ''
+          : ` It is no Contract either: ${JSON.stringify(other, null, 2)}`
+      }`,
+      whole.success ? undefined : whole.error
+    );
+  }
 }
 
 /**
@@ -264,4 +293,45 @@ export function parseContract(text: string, source: string): Contract {
     );
   }
   return parsed.data;
+}
+
+/**
+ * Every Contract the Project keeps at a git address, in the order the list
+ * given holds them, and an empty list while it keeps none there. This is the
+ * one place that decides which records an address names.
+ *
+ * A Project keeps one record per address, so a second one at the same
+ * address is a Project a pull landed two of them in, which only a caller
+ * naming every one of them can be repaired through.
+ *
+ * Throws `PreconditionFailed` while a Contract the Project keeps cannot be
+ * read, because that one may be a record of this address.
+ */
+export function keptAtOrigin(props: {
+  projectId: Uuid;
+  kept: PaginatedList<KeptContract>;
+  origin: ContractOrigin;
+}): KeptContract[] {
+  refuseUnreadable(
+    props.kept.unreadable,
+    `Contracts of Project "${props.projectId}"`
+  );
+  return props.kept.list.filter((candidate) => {
+    return (
+      candidate.origin.type === props.origin.type &&
+      candidate.origin.url === props.origin.url
+    );
+  });
+}
+
+/** The stored file of a kept Contract, without what `read` added to it */
+export function withoutVersions(kept: KeptContract): ContractFile {
+  const { versions: _, ...contractFile } = kept;
+  return contractFile;
+}
+
+/** A published Contract as the Project keeps a copy of it */
+export function contractCopyOf(contract: Contract): ContractCopy {
+  const { coreVersion: _, ...copy } = contract;
+  return copy;
 }

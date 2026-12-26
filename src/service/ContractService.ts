@@ -1,5 +1,6 @@
 import Fs from 'fs-extra';
 import Path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   componentFileSchema,
   contractFileSchema,
@@ -11,14 +12,17 @@ import {
   listContractsSchema,
   objectTypeSchema,
   projectFromContractSchema,
+  projectScopeSchema,
   readContractSchema,
   readContractVersionSchema,
   readThemeContractSchema,
   serviceTypeSchema,
   themeVersionsSchema,
+  updateContractSchema,
   CONTRACT_FILE_NAME,
   type ComponentFile,
   type Contract,
+  type ContractFile,
   type ContractVersionFile,
   type CountContractsProps,
   type ElekIoCoreOptions,
@@ -33,15 +37,19 @@ import {
   type ReadThemeContractProps,
   type ThemeContract,
   type ThemeVersionsProps,
+  type UpdateContractProps,
   type Uuid,
   type Version,
 } from '../schema/index.js';
 import {
   assertContractOpens,
   classifyContractDuplicates,
+  contractCopyOf,
   contractLanguages,
+  keptAtOrigin,
   missingContractReferences,
   parseContract,
+  withoutVersions,
 } from '../util/contract.js';
 import { contractComponentsNeeded } from '../util/contractCreate.js';
 import { classifyUnsafeAddress } from '../util/git.js';
@@ -101,9 +109,11 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
-   * The Project's Collections and Components as a Contract, under the given
-   * name and version and with the version of this Core at its top. Nothing
-   * is written, the caller decides where it goes.
+   * The Project's Collections and Components as a Contract, under the name,
+   * version and Destination type given and with the version of this Core at
+   * its top. An author or a description the props leave out is written as
+   * `null`, and Core takes neither from a `package.json`. Nothing is
+   * written, the caller decides where it goes.
    *
    * Throws `BadRequest` naming every Collection and Component a field
    * definition points at that the Project does not hold, because a Contract
@@ -135,6 +145,9 @@ export class ContractService extends AbstractEntityService {
           coreVersion: this.coreVersion,
           name: validatedProps.name,
           version: validatedProps.version,
+          destinationType: validatedProps.destinationType,
+          author: validatedProps.author ?? null,
+          description: validatedProps.description ?? null,
           collections,
           components,
         });
@@ -243,45 +256,11 @@ export class ContractService extends AbstractEntityService {
       readThemeContractSchema,
       props,
       async (validatedProps) => {
-        const refNames = await this.tagRefNames(validatedProps.url);
-        const version = validatedProps.version ?? newestThemeVersion(refNames);
-        if (version === null) {
-          throw CoreError.preconditionFailed(
-            'The theme has tagged no version. Tag one as "v<version>", such as "v1.0.0", and read it again.',
-            undefined,
-            'theme_without_version'
-          );
-        }
-        const tag = themeVersionTag(version);
-        if (refNames.includes(`refs/tags/${tag}`) === false) {
-          throw CoreError.notFound(
-            `The theme has no tag "${tag}". Tag that version, or read one it has tagged.`
-          );
-        }
-
-        const scratchPath = Path.join(this.pathTo.tmp, uuid());
-        try {
-          const read = await this.gitService.readFileAtRemoteTag({
-            url: validatedProps.url,
-            tag,
-            filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
-            scratchPath,
-          });
-          const contract = parseContract(
-            read.content,
-            `The ${CONTRACT_FILE_NAME} of the theme at "${tag}"`
-          );
-          if (contract.version !== version) {
-            throw CoreError.badRequest(
-              `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${contract.version}" rather than "${version}". Export it with the version its tag names.`
-            );
-          }
-          return { contract, version, commit: read.commit };
-        } catch (error) {
-          throw this.asMissingContract(error, tag);
-        } finally {
-          await Fs.remove(scratchPath).catch(() => undefined);
-        }
+        return this.themeContractAt(
+          validatedProps.url,
+          await this.tagRefNames(validatedProps.url),
+          validatedProps.version
+        );
       }
     );
   }
@@ -360,6 +339,97 @@ export class ContractService extends AbstractEntityService {
   }
 
   /**
+   * Changes the git address a Contract the Project keeps comes from, and
+   * commits. Every Destination on it follows, with its Mapping and versions
+   * as they are, and the address it came from stays in the Project's history.
+   *
+   * Throws `PreconditionFailed` read-only, on a provisioned copy, off `draft`
+   * and while a kept Contract is unreadable, `Conflict` naming every kept
+   * Contract at the new address, `BadRequest` naming every version it lacks,
+   * carries another Contract at or holds no Contract of, and what
+   * `readFromTheme` throws about the address. The address it has is answered
+   * as it is.
+   */
+  public async update(props: UpdateContractProps): Promise<KeptContract> {
+    this.assertNotReadOnly('update');
+    const { projectId } = this.parseOrThrow(
+      'update',
+      projectScopeSchema,
+      props,
+      updateContractSchema
+    );
+    await this.assertNotProvisioned('update', projectId);
+    await this.assertProjectOpens('update', projectId);
+    await this.assertOnDraft('update', projectId);
+
+    return this.mutating(
+      'update',
+      updateContractSchema,
+      props,
+      async (validatedProps) => {
+        const { origin } = validatedProps;
+        const kept = await this.read({
+          projectId: validatedProps.projectId,
+          id: validatedProps.id,
+        });
+        if (
+          kept.origin.type === origin.type &&
+          kept.origin.url === origin.url
+        ) {
+          return kept;
+        }
+
+        const others = keptAtOrigin({
+          projectId: validatedProps.projectId,
+          kept: await this.list({
+            projectId: validatedProps.projectId,
+            limit: 0,
+          }),
+          origin,
+        });
+        if (others.length > 0) {
+          const named = quoted(others.map(({ id }) => id));
+          throw CoreError.conflict(
+            others.length === 1
+              ? `Project "${validatedProps.projectId}" already keeps Contract ${named} at that address, and it keeps one Contract per address. Move that Contract instead, or give this one an address of its own.`
+              : `Project "${validatedProps.projectId}" already keeps Contracts ${named} at that address, and it keeps one Contract per address. Move those Contracts instead, or give this one an address of its own.`
+          );
+        }
+        await this.assertThemeCarries(
+          validatedProps.projectId,
+          kept,
+          origin.url
+        );
+
+        const projectPath = this.pathTo.project(validatedProps.projectId);
+        const contractFilePath = this.pathTo.contractFile(
+          validatedProps.projectId,
+          kept.id
+        );
+        const contractFile: ContractFile = {
+          ...withoutVersions(kept),
+          origin,
+          updated: datetime(),
+        };
+        await this.withGitRollback(projectPath, async () => {
+          await this.jsonFileService.update(
+            contractFile,
+            contractFilePath,
+            contractFileSchema
+          );
+          await this.gitService.add(projectPath, [contractFilePath]);
+          await this.gitService.commit(projectPath, {
+            method: 'update',
+            reference: { objectType: 'contract', id: kept.id },
+          });
+        });
+
+        return { ...contractFile, versions: kept.versions };
+      }
+    );
+  }
+
+  /**
    * One page of the Contracts the Project keeps, newest first.
    *
    * Every Contract is read before the page is cut, because the folder order
@@ -429,6 +499,126 @@ export class ContractService extends AbstractEntityService {
     potentiallyOutdatedContractFile: unknown
   ) {
     return migrateContractFile(fromVersion, potentiallyOutdatedContractFile);
+  }
+
+  /**
+   * Throws `BadRequest` naming every version the Project keeps a copy of
+   * that a git address does not tag, tags with another Contract than the
+   * copy, or tags without a Contract of that version, so a move names all
+   * of them at once rather than the first.
+   *
+   * The tags the address advertises are read once, which refuses an address
+   * Core does not accept before git runs, and every version is read against
+   * those. The Contract rather than the commit is compared, because a theme
+   * can tag a version it released again at a new commit.
+   */
+  private async assertThemeCarries(
+    projectId: Uuid,
+    kept: KeptContract,
+    url: string
+  ): Promise<void> {
+    const refNames = await this.tagRefNames(url);
+    const tagged = themeVersions(refNames);
+    const missing: string[] = [];
+    const different: string[] = [];
+    const unreadable: string[] = [];
+    for (const version of kept.versions) {
+      if (tagged.includes(version) === false) {
+        missing.push(version);
+        continue;
+      }
+      const theme = await this.themeContractAt(url, refNames, version).catch(
+        (error: unknown) => {
+          if (isTagWithoutContract(error)) {
+            return null;
+          }
+          throw error;
+        }
+      );
+      if (theme === null) {
+        unreadable.push(version);
+        continue;
+      }
+      const copy = await this.readVersion({ projectId, id: kept.id, version });
+      if (isDeepStrictEqual(contractCopyOf(theme.contract), copy.contract)) {
+        continue;
+      }
+      different.push(version);
+    }
+    if (
+      missing.length === 0 &&
+      different.length === 0 &&
+      unreadable.length === 0
+    ) {
+      return;
+    }
+
+    const named = [
+      ...(missing.length === 0 ? [] : [`does not tag ${quoted(missing)}`]),
+      ...(different.length === 0
+        ? []
+        : [`carries another Contract at ${quoted(different)}`]),
+      ...(unreadable.length === 0
+        ? []
+        : [`holds no Contract of ${quoted(unreadable)}`]),
+    ];
+    throw CoreError.badRequest(
+      `Contract "${kept.id}" cannot move, because the address ${named.join(' and ')}. Project "${projectId}" keeps a copy of each of those versions. Tag every one of them there, each with the Contract the Project keeps, or keep the address the Contract has.`
+    );
+  }
+
+  /**
+   * The Contract a theme states at one of the tags a git address has already
+   * advertised, which is what `readFromTheme()` answers once it has read
+   * them. A caller comparing several versions reads the address once and
+   * hands the same ref names in for each of them.
+   *
+   * Throws what `readFromTheme()` throws from the ref names on, because the
+   * address itself is not read again here.
+   */
+  private async themeContractAt(
+    url: string,
+    refNames: readonly string[],
+    atVersion?: string
+  ): Promise<ThemeContract> {
+    const version = atVersion ?? newestThemeVersion(refNames);
+    if (version === null) {
+      throw CoreError.preconditionFailed(
+        'The theme has tagged no version. Tag one as "v<version>", such as "v1.0.0", and read it again.',
+        undefined,
+        'theme_without_version'
+      );
+    }
+    const tag = themeVersionTag(version);
+    if (refNames.includes(`refs/tags/${tag}`) === false) {
+      throw CoreError.notFound(
+        `The theme has no tag "${tag}". Tag that version, or read one it has tagged.`
+      );
+    }
+
+    const scratchPath = Path.join(this.pathTo.tmp, uuid());
+    try {
+      const read = await this.gitService.readFileAtRemoteTag({
+        url,
+        tag,
+        filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
+        scratchPath,
+      });
+      const contract = parseContract(
+        read.content,
+        `The ${CONTRACT_FILE_NAME} of the theme at "${tag}"`
+      );
+      if (contract.version !== version) {
+        throw CoreError.badRequest(
+          `The ${CONTRACT_FILE_NAME} of the theme at "${tag}" carries version "${contract.version}" rather than "${version}". Export it with the version its tag names.`
+        );
+      }
+      return { contract, version, commit: read.commit };
+    } catch (error) {
+      throw this.asMissingContract(error, tag);
+    } finally {
+      await Fs.remove(scratchPath).catch(() => undefined);
+    }
   }
 
   /**
@@ -585,4 +775,26 @@ function assertImportable(contract: Contract): void {
       `The Contract holds Components ${ids.join(', ')}, which point at each other in a ring a Project cannot hold. Point one of them at none of the others.`
     );
   }
+}
+
+/** Every item of a list, quoted, as a refusal names them */
+function quoted(items: readonly string[]): string {
+  return items.map((item) => `"${item}"`).join(', ');
+}
+
+/**
+ * Whether a refusal of one of a theme's tags is about the Contract that tag
+ * holds rather than about the address: `NotFound` for a tag holding no
+ * `elek.contract.json`, `BadRequest` for one holding a file that is no
+ * Contract or names another version.
+ *
+ * Every other failure says nothing about that one version, the `VersionSkew`
+ * of a Contract a newer Core wrote and git failing at the address itself, so
+ * it leaves the comparison rather than joining a list of versions.
+ */
+function isTagWithoutContract(error: unknown): boolean {
+  return (
+    error instanceof CoreError &&
+    (error.type === 'NotFound' || error.type === 'BadRequest')
+  );
 }

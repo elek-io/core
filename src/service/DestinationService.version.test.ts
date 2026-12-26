@@ -52,6 +52,7 @@ describe('a theme that tagged a new version', function () {
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 
@@ -121,7 +122,6 @@ describe('a theme that tagged a new version', function () {
   ) {
     return core.destinations.create({
       projectId,
-      kind: 'website',
       name: options.name ?? `website-${uuid()}.example`,
       url: theme.url,
       ...(options.version === undefined ? {} : { version: options.version }),
@@ -1127,7 +1127,7 @@ describe('a theme that tagged a new version', function () {
         created: '2026-01-01T00:00:00.000Z',
         updated: null,
         name: `predates-waiting-${id}.example`,
-        kind: 'website',
+        destinationType: 'website',
         contract: { id: uuid(), version: '1.0.0' },
         mapping: { collections: {} },
         createdFromTheme: { collectionIds: [], componentIds: [] },

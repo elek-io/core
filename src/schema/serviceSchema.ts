@@ -66,6 +66,7 @@ export const coreErrorReasonSchema = z.enum([
   'project_on_another_host',
   'cloud_unreachable',
   'git_host_unreachable',
+  'address_carries_credential',
   'theme_without_version',
   'unreadable_objects',
   'older_core_version',

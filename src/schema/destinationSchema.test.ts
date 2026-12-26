@@ -17,7 +17,7 @@ const stored = {
   created: '2026-11-24T00:00:00.000Z',
   updated: null,
   name: 'autohaus-ebersfelde.de',
-  kind: 'website',
+  destinationType: 'website',
   contract: { id: ids.contract, version: '1.0.0' },
   mapping: {
     collections: {

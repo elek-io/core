@@ -44,6 +44,7 @@ const reasons = {
   project_on_another_host: true,
   cloud_unreachable: true,
   git_host_unreachable: true,
+  address_carries_credential: true,
   theme_without_version: true,
   unreadable_objects: true,
   older_core_version: true,
@@ -192,6 +193,15 @@ const otherFailures = (): Call[] => [
   [
     'deleting an Entry that does not exist',
     () => core.entries.delete({ projectId, collectionId, id: missing }),
+  ],
+  [
+    'moving a Contract that does not exist',
+    () =>
+      core.contracts.update({
+        projectId,
+        id: missing,
+        origin: { type: 'git', url: '/srv/themes/never.git' },
+      }),
   ],
   [
     'deleting a Collection that does not exist',

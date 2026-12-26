@@ -3,7 +3,7 @@ import Path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Contract } from '../schema/index.js';
 import { CONTRACT_FILE_NAME } from '../schema/index.js';
-import core from '../test/setup.js';
+import core, { CoreError } from '../test/setup.js';
 import { contractFileOf, createFakeTheme } from '../test/theme.js';
 import {
   createCollection,
@@ -31,6 +31,7 @@ describe('reading a Contract from a theme', function () {
       projectId,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
   });
 
@@ -177,7 +178,7 @@ describe('reading a Contract from a theme', function () {
     await theme.release({
       tag: 'v1.0.0',
       files: {
-        [CONTRACT_FILE_NAME]: `{ "coreVersion": "${core.coreVersion}", "name": "@acme/dealer-site" }`,
+        [CONTRACT_FILE_NAME]: `{ "coreVersion": "${core.coreVersion}", "name": "@acme/dealer-site", "destinationType": "website" }`,
       },
     });
 
@@ -199,6 +200,115 @@ describe('reading a Contract from a theme', function () {
       core.contracts.readFromTheme({ url: theme.url }),
       'BadRequest',
       'names no Core version of its own. Export the Contract again with "elek export:contract"'
+    );
+  });
+
+  it('answers the Destination type, the author and the description the theme states', async function () {
+    const theme = await createFakeTheme();
+    const stated: Contract = {
+      ...at('1.0.0'),
+      author: {
+        name: 'Agentur Pagelkau',
+        email: 'hallo@pagelkau.example',
+        url: 'https://pagelkau.example',
+      },
+      description: { en: 'A dealer site', de: 'Eine Handlerseite' },
+    };
+    await theme.release({ tag: 'v1.0.0', files: contractFileOf(stated) });
+
+    const read = await core.contracts.readFromTheme({ url: theme.url });
+
+    expect(read.contract.destinationType).toEqual('website');
+    expect(read.contract.author).toEqual(stated.author);
+    expect(read.contract.description).toEqual(stated.description);
+  });
+
+  it('refuses a Contract that states no Destination type, with the edit that writes one', async function () {
+    const theme = await createFakeTheme();
+    const { destinationType: _, ...rest } = at('1.0.0');
+    await theme.release({
+      tag: 'v1.0.0',
+      files: { [CONTRACT_FILE_NAME]: JSON.stringify(rest, null, 2) },
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'states no Destination type. Write "destinationType": "website" into it, with "author": null and "description": null for the ones the theme leaves out, then commit it and tag that version again.'
+    );
+  });
+
+  it('names the author it refuses beside the Destination type it misses', async function () {
+    const theme = await createFakeTheme();
+    const { destinationType: _destinationType, ...rest } = at('1.0.0');
+    await theme.release({
+      tag: 'v1.0.0',
+      files: {
+        [CONTRACT_FILE_NAME]: JSON.stringify(
+          {
+            ...rest,
+            author: {
+              name: 'Agentur Pagelkau',
+              email: 'hallo(at)pagelkau.example',
+              url: null,
+            },
+          },
+          null,
+          2
+        ),
+      },
+    });
+
+    // One refusal for both, so the theme edits, commits and tags that
+    // version again once rather than once per problem
+    const error = await core.contracts.readFromTheme({ url: theme.url }).then(
+      () => null,
+      (caught: unknown) => caught
+    );
+    const message = error instanceof CoreError ? error.message : '';
+
+    expect(message).toContain('states no Destination type');
+    expect(message).toContain('Invalid email address');
+  });
+
+  it('refuses a Contract whose author states an email that is no email address', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf({
+        ...at('1.0.0'),
+        // What a theme whose author wrote the file by hand carries
+        author: {
+          name: 'Agentur Pagelkau',
+          email: 'hallo(at)pagelkau.example',
+          url: null,
+        },
+      }),
+    });
+
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'is no Contract:'
+    );
+  });
+
+  it('refuses a theme whose description passes the cap of one language', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf({
+        ...at('1.0.0'),
+        description: { en: 'a'.repeat(513) },
+      }),
+    });
+
+    // What a theme writes reaches every client Project's history, so the
+    // text it states is bounded where Core reads it
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'is no Contract:'
     );
   });
 
@@ -300,7 +410,8 @@ describe('reading a Contract from a theme', function () {
         url: 'https://nils:ghp_secret@github.com/acme/dealer-site.git',
       }),
       'BadRequest',
-      'carries a credential'
+      'carries a credential',
+      'address_carries_credential'
     );
     await core.contracts
       .readFromTheme({

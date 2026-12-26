@@ -334,6 +334,7 @@ describe('A Project of another Core version', function () {
             projectId: project.id,
             name: '@acme/never',
             version: '1.0.0',
+            destinationType: 'website',
           }),
       ],
       [
@@ -349,6 +350,15 @@ describe('A Project of another Core version', function () {
             version: '1.0.0',
           }),
       ],
+      [
+        'contracts.update',
+        () =>
+          core.contracts.update({
+            projectId: project.id,
+            id,
+            origin: { type: 'git', url: '/srv/themes/never.git' },
+          }),
+      ],
       ['contracts.list', () => core.contracts.list({ projectId: project.id })],
       [
         'contracts.count',
@@ -360,7 +370,6 @@ describe('A Project of another Core version', function () {
         () =>
           core.destinations.create({
             projectId: project.id,
-            kind: 'website',
             name: 'never.example',
             url: 'https://example.com/never.git',
           }),
