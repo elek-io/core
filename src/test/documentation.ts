@@ -64,6 +64,7 @@ const allowedFenceLanguages = new Set([
   'astro',
   'html',
   'bash',
+  'powershell',
   'json',
   'jsonc',
   'yaml',

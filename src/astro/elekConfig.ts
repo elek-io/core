@@ -10,8 +10,9 @@ import { CoreError } from '../util/shared.js';
  */
 export interface ElekProjectDeclaration {
   /**
-   * The Project's own UUID, the one elek.io Desktop shows. Validated as a
-   * UUID when the config is declared rather than when a loader runs.
+   * The Project's own UUID, which names its folder in the data directory.
+   * Validated as a UUID when the config is declared rather than when a
+   * loader runs.
    */
   id: string;
   /**

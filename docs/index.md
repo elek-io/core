@@ -10,6 +10,7 @@ New to elek.io Core? Read [`concepts.md`](./concepts.md) for the data model, the
 
 - [`features.md`](./features.md) - capability overview for evaluating Core, including current limitations
 - [`concepts.md`](./concepts.md) - the data model: Projects, Collections, Components, Entries, Values, Assets and Releases
+- [`getting-started.md`](./getting-started.md) - from an empty Astro project to a site that builds, on your machine and in a pipeline
 - [`usage.md`](./usage.md) - programmatic usage, the local API, the CLI and the Astro integration
 
 ## Content modeling

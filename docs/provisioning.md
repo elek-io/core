@@ -28,7 +28,7 @@ The CLI command works in any pipeline, no matter what runs afterwards:
 elek provision --project 3f2504e0-4f89-41d3-9a0c-0305e82c3301 --url https://github.com/acme/website-content.git
 ```
 
-`--project` is the Project's own UUID, which elek.io Desktop shows for every Project, and `--url` is the content repository it is synchronized with.
+`--project` is the Project's own UUID, which names the Project's folder in the data directory, see [`storage-layout.md`](./storage-layout.md#root-locations), and `--url` is the content repository it is synchronized with.
 
 Afterwards the Project sits in the data directory like any locally created one. Read it with the [programmatic API](./usage.md), export it with [`elek export`](./export.md), generate [typed clients](./api-clients.md), or start the [local API](./local-api.md) for another tool to consume.
 

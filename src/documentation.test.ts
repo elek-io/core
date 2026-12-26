@@ -317,7 +317,7 @@ describe('documentation', () => {
 
     /** The set the message offers, as a reader of the failure reads it. */
     const allowed =
-      'typescript, tsx, javascript, astro, html, bash, json, jsonc, yaml, http, diff, markdown, mermaid, text';
+      'typescript, tsx, javascript, astro, html, bash, powershell, json, jsonc, yaml, http, diff, markdown, mermaid, text';
 
     /** What the rule reports for a doc somebody just wrote a block into. */
     const messagesOf = (content: string) =>

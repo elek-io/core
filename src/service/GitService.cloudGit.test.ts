@@ -43,6 +43,10 @@ async function setUp(authorize?: (cloudGit: FakeCloudGit) => Authorize) {
   vi.stubEnv('GIT_ASKPASS', recorder.askpass);
   vi.stubEnv('SSH_ASKPASS', recorder.askpass);
   vi.stubEnv('SSH_ASKPASS_REQUIRE', 'force');
+  // Which helpers Core installs depends on this one, so each test below says
+  // itself whether a token is set rather than inheriting the one the person
+  // running the suite has in their environment
+  vi.stubEnv('ELEK_IO_REMOTE_ACCESS_TOKEN', undefined);
 
   return {
     cloudGit,
