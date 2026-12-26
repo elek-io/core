@@ -57,6 +57,8 @@ The resolved options are exposed on `core.options`, and the running Core version
 - **`log.hasProcessErrorHandlers`** decides whether Core registers `process.on('uncaughtException')` and `process.on('unhandledRejection')`, which is what writes an uncaught error into the log file before the process goes down. It defaults to `true`.
   - Set it to `false` where the host owns its own error handling, such as inside a build. The Astro entry does that for you.
   - `dispose()` removes the handlers again either way.
+  - An uncaught error of your own application still ends it with the handlers on, which is what they are for. A failure of Core's own log file never reaches them, see [when the log file fails](#when-the-log-file-fails).
+  - Only the log file handles them, never the console, which a failed console write would put in a cycle. A log file that failed is no sink for an uncaught error either, so Core hands the handlers back the moment one fails and your own handling, or Node's default, takes over.
 - **`log.hostVersion`** is the version of your own application, written to `service.version` on every record you log with a `source` other than `core`.
   - Core stamps its own version on its own records and has no way to read yours, so without this the records you write carry no version at all, and a log file someone hands you on its own cannot be matched to the build that produced it.
   - It must be a semantic version. A value that is not one throws a `CoreError` rather than writing something the log file's own read contract would reject. See [log files](#log-files) for what a record carries.
@@ -149,6 +151,21 @@ The message of a `CoreError` carries no user and no password either. Where Core 
 
 `resource['service.name']` is the `source` the record was logged with, so your own records stay distinguishable from Core's in the same file. `service.version` is Core's version on Core's records, and yours on yours when you set the `log.hostVersion` option above. Set it: a log file someone sends you has no other way to say which build wrote it.
 
+#### When the log file fails
+
+A failure of the log file never ends your application, with the process error handlers on or off. Whether Core cannot rotate, archive or remove a file, cannot open or write one, or cannot even make the directory it belongs in, every other call keeps working.
+
+- Core writes the failure on its own console as an `error` record, naming the part and the code: `Error on the log file: ENOSPC. elek.io Core goes on, and only its diagnostics are incomplete.` A command line tool and a build show that line and go on, with nothing to subscribe to.
+- `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, or the error's name where it has none, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
+- `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for it. A payload that is not valid still throws.
+- `core.logger.tail()` answers the records it could read: those of each log file it reached, and none when it cannot read the log directory.
+- Core does not repair the log file. It never reopens it, moves it or writes it elsewhere, and a log file it could not open leaves it logging through the console alone.
+- Core hands back the process-level error handlers of the `log.hasProcessErrorHandlers` option as soon as the log file fails, because an uncaught error has no sink left to be written to. Your own handling, or Node's default, then takes an uncaught error, and Node's default ends your application with its stack on the standard error.
+
+Where records go after the failure depends on what raised it. An error of a transport takes that transport out of the logger, so later records reach the console alone, and the log file can lack the last records written before the error. An error of the log file's own stream leaves the transport in place, so once the cause has cleared the next rotation writes the file again.
+
+A failure of the console is the mirror of all of it: your application keeps running, and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to.
+
 #### The log tail
 
 `core.logger.tail()` reads the last 24 hours of log files back as one blob:
@@ -181,6 +198,40 @@ What the tail itself removes is the short list a log file may hold because it is
 Nothing goes silently. What was replaced says what it was (`~`, `[redacted]`, `[email]`), and a record that changed carries `redaction.masked.count` and `redaction.redacted.count`, so a reader can tell a deliberate gap from an empty one.
 
 **A tail is still personal data.** The ids in it resolve against the repository, which makes it pseudonymized rather than anonymous. Scrubbing lowers what a tail carries. It does not change what it is. Ask for consent before collecting one, and decide how long you keep one.
+
+#### Saving the tail as a file
+
+`core.logger.saveTail()` writes the same window as a plain text file, for a button that saves the diagnostics with no network involved:
+
+```typescript
+await core.logger.saveTail({ filePath: '/home/you/Desktop/elek-io-log.txt' });
+```
+
+The file opens with a comment header and carries the records below it, one JSON object per line:
+
+```text
+# elek.io Core log tail
+# Covers 2026-08-20T14:02:11.000Z to 2026-08-21T14:02:11.000Z.
+# Core dropped no record of that window.
+# Core could not read 0 lines of the log files it read for that window.
+# Core could not read 0 of the log files it read for that window to the end.
+{"timestamp":"2026-08-20T15:11:04.000Z","level":"info","severityNumber":9,"message":"Created file \"~/elek.io/projects/<uuid>/project.json\"","resource":{"service.name":"core","service.version":"0.24.0","os.type":"linux","host.arch":"amd64"}}
+```
+
+The header says what is in the file and what Core dropped or could not read, because whoever opens the file reads that from nowhere else. Where the ceiling bit, the third line says that the oldest records of the window went instead. The last two count the lines no record came out of and the files whose read stopped early, in every log file Core read for the window, a day either side included.
+
+The records are the ones `tail()` hands over, through the same scrubbers, so what a tail holds and what it leaves behind, above, holds for this file too. A saved file is the same personal data, so ask the person for consent before you write one, and tell them where it lands.
+
+What the call does with the path:
+
+- A relative path resolves against the working directory of the process, and the parent folder has to exist.
+- A file already at the path is replaced.
+- Core opens no Project to write it, so the call works in read-only mode and on a provisioned copy.
+- A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
+
+It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path.
+
+A log file of Core's own that it cannot read throws nothing, and the header counts it. A log directory it cannot read throws nothing either, and the file holds the header alone, with both counts at 0.
 
 #### Masking a text of your own
 
@@ -454,6 +505,7 @@ Each step gets 5,000ms, so a step that never finishes, such as a log file a plat
 - `errors` carries the code of every error the transports raised while Core ran, or the error's name where it has none, never its message, which names the log file's own path. It is usually empty, because a transport that raises is taken out of the logger and stops being something the close waits for.
 - Both are what the close reached at its deadline. A host that disposes again reads that same report back, rather than a part that ended or an error that was raised after it, because the close itself runs once.
 - `core.logger.close()` answers the same three as `{ isFinished, waitingFor, errors }`, for a host that closes the logger on its own.
+- `core.logger.fileErrors()` answers the same codes for the log file alone, at any time rather than at a close, and carries what its own write stream raised as well, see [when the log file fails](#when-the-log-file-fails).
 
 ## The local API
 

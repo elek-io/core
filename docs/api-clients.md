@@ -98,7 +98,7 @@ Install them as dev dependencies of the project you run `elek` in. Without them 
 **TypeScript 7 needs a `tsconfig.json`**, and TypeScript 5 and 6 need none:
 
 - Without one, either command fails with "The `tsgo` generator requires a tsconfig file to be specified."
-- That `tsconfig.json` has to cover the output directory. Writing into a directory its `include` leaves out fails with `tsgo did not generate dts file` and exits 1, with the generated `.ts` file left behind.
+- That `tsconfig.json` has to cover the output directory. Writing into a directory its `include` leaves out exits 1, with the generated `.ts` file left behind. TypeScript 7.0 says `tsgo did not generate dts file`, and 7.1 says `No TypeScript 7 project found`.
 
 Core's default `./.elek.io` is outside a typical `include: ["src"]`, so writing into it fails, for example with `elek generate:types ./.elek.io js`. Any one of these fixes it:
 
@@ -114,8 +114,7 @@ Core's default `./.elek.io` is outside a typical `include: ["src"]`, so writing 
 **TypeScript 7.0 compiles with a deprecation warning**, from tsdown 0.23.5 on: "The `tsgo` generator on TypeScript 7.0 is deprecated and will be removed in the next minor. Upgrade to TypeScript 7.1 or later."
 
 - Both commands still do their work, and the warning is tsdown's rather than Core's, so a newer TypeScript 7 is what answers it.
-- Core's `typescript` peer range takes a released 7.1 and no prerelease of it. `npm install -D typescript@7.1.0-beta` beside Core exits 1 with `ERESOLVE` where no TypeScript is installed yet, and warns where a supported one already is.
-- Stay on TypeScript 7.0 or 6 until 7.1 is released.
+- TypeScript 7.1 prints no such warning, and Core's `typescript` peer range takes it. It needs the same `tsconfig.json` as 7.0.
 - `isolatedDeclarations` prints none, because Oxc generates there.
 
 ## Output location

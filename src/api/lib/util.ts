@@ -13,7 +13,7 @@ import type {
   LogService,
   ProjectService,
 } from '../../service/index.js';
-import { createMiddleware } from 'hono/factory';
+import { defineMiddleware } from 'hono/handler';
 import { trimTrailingSlash } from 'hono/trailing-slash';
 import { CoreError } from '../../util/shared.js';
 
@@ -83,7 +83,7 @@ export default function createApi(
     )
     .use(
       // Register services in context
-      createMiddleware<ApiEnv>((c, next) => {
+      defineMiddleware<ApiEnv>((c, next) => {
         c.set('logService', logService);
         c.set('projectService', projectService);
         c.set('collectionService', collectionService);

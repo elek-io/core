@@ -1,5 +1,140 @@
 # @elek-io/core
 
+## 0.32.0
+
+### Minor Changes
+
+- d43d200: **A `text`, `textarea` or `markdown` field holds its default in each language.** A theme gives its own words, such as a button's label or a footer's heading, as that field's default, one per language, so a German page never starts with the English word. Every other field type keeps one default that goes into every language.
+  
+  ```typescript
+  {
+    slug: 'contact-label',
+    fieldType: 'text',
+    valueType: 'string',
+    defaultValue: { en: 'Contact', de: 'Kontakt' },
+    // every other key unchanged
+  }
+  ```
+  
+  - A language a default leaves out stays empty. Core copies no language into another, so an editor fills it in.
+  - `null` is the one way to say there is no default. `{}` is refused, naming the field definition.
+  - A default naming a language the Project does not hold is refused, naming the field definition and the language.
+  - Each language of a `text` or `textarea` default has to meet the field's `min` and `max`, and each language of a `markdown` default its `features`. The issue names the language.
+  - A required field whose default leaves a language empty raises one `missing_required` issue per language, and a tightened constraint one `constraint_violation` per language whose content it refuses. Both carry the new `language` on `EntryTransformIssue`. A `type_mismatch` names no language, and neither does a `dynamic` field's issue, because it holds one list for every language.
+  - `defaultValueOf(fieldDefinition, languages)` is exported on the node entry and the browser entry. It gives the Value a new Entry starts with, which an app offering a create form fills from. It replaces the internal `buildDefaultValue()` and never answers `null`.
+  - `elek generate:types` writes the default as one slot per language it gives, such as `defaultValue: { en: 'Contact'; de: 'Kontakt' };`.
+  
+  **Breaking:** a stored `text`, `textarea` or `markdown` `defaultValue` holding one string or one tree does not read, and there is no migration.
+  
+  - A `collection.json` or `component.json` carrying one does not read, so `core.projects.upgrade()` refuses with `Conflict`, naming each such Collection and Component. A read-only Core and a provisioned copy read a Project an older Core wrote without upgrading it. For them, `core.collections.read()` and `core.components.read()` throw `Internal`, and `list()` answers the entity in `unreadable` rather than in `list`.
+  - A theme's `elek.contract.json` carrying one is refused with `BadRequest`, so `core.contracts.readFromTheme()` and adding a website from that theme both stop.
+  - **The hand step.** In every `collections/{collectionId}/collection.json` and `components/{componentId}/component.json` of the Project, and in each Collection and Component of every Contract copy under `contracts/{contractId}/{version}.json`, replace each `text`, `textarea` and `markdown` `defaultValue` with a record keyed by language, such as `"Kontakt"` becoming `{ "de": "Kontakt" }`. A default that is already `null` needs no change. The rename to `holdsOneEntry` in this release asks for its own hand step in the same `collection.json` files and Contract copies. Make both edits in one pass and commit once, then upgrade the Project with `core.projects.upgrade()`. For a theme, make both edits in the Project you export its Contract from, not in its `elek.contract.json`. If you do not have that Project, make one with `elek import:contract` before you install this Core. After the upgrade, export the Contract again with `elek export:contract`, commit it and tag that version again.
+  - `TextFieldDefinition`, `TextareaFieldDefinition`, `MarkdownFieldDefinition`, the field definitions of a `Contract` and the field definition schemas of `GET /openapi.json` all carry the new shape.
+  - A generated API client embeds the field definitions as they are stored, and a generated types file narrows each default to what it holds, so run `elek generate:client` and `elek generate:types` again.
+- 93508f6: **elek.io Core is published under the Functional Source License, Version 1.1, MIT Future License**, `FSL-1.1-MIT`, which `LICENSE` carries word for word and `package.json` names by its SPDX id, so npm names it and GitHub links it. Every release of Core also becomes MIT 2 years after it was made available. The license covers elek.io Core. elek.io Desktop gets its own license with its release, and elek.io Cloud its own terms.
+  
+  **Beside the license, the README answers in a table what an agency or a freelancer, a developer and anybody else can and cannot do with Core.** Building a client's website, app or portal with Core and charging for that work is allowed, so are keeping the code you write for a client closed, running Core on your own servers or a client's as part of your services while each client follows the license too, shipping the API client Core generates in a closed app with this license and the copyright notice beside it, and using Core without paying us. A Competing Use is not, such as a hosted CMS built on Core, and neither is the elek.io name or logo on your own product. Where the table and the license differ, the license decides.
+  
+  **Below its title and description, the README says that Core is in Alpha** and not ready for production use, with a link to what does not work yet and one to GitHub Discussions, so npm and GitHub both show it above the install command.
+  
+  No export, type or behavior changes.
+- 0654a9c: **An error of Core's own log file no longer ends your application, and Core says what it was.** A rotation, an archive or a removal of a log file that failed used to exit the process with code 1 about 10ms later, silently under the default `log.hasProcessErrorHandlers`, so whatever was not saved was lost. A `logs` directory Core cannot write in ended every start the same way. Core now survives all of them, with the process error handlers on and off, and every other call keeps working.
+  
+  - Core writes each failure on its own console as an `error` record naming the part and the code: `Error on the log file: ENOSPC. elek.io Core goes on, and only its diagnostics are incomplete.` A command line tool and a build show that line and go on, with nothing to subscribe to. It carries the code rather than the message, which names the log file's own path.
+  - `core.logger.fileErrors()` answers each distinct code the log file raised since Core started, or the error's name where it has none, for an application that tells a person its diagnostics are incomplete. It is empty while nothing failed.
+  - `core.logger.debug()`, `info()`, `warn()` and `error()` never throw for a log file that failed. A payload that is not valid still throws, as before.
+  - `core.logger.tail()` answers the records it could read. A log directory it cannot read holds no log file it can tail, so that answer carries no record rather than the `fs` error of the read, whose message names the directory.
+  - A console that cannot be written is the mirror of it. Your application keeps running and the log file holds an `Error on the console: EPIPE` record, because the sink that failed is not the one it writes to. That covers a pipe whose reader went away, which raises on the stream Node hands the console rather than on Core's logger.
+  - An uncaught error of your own application still ends it with the process error handlers on, which is what they are for. Only the log file handles them, and a log file that failed is no sink for one, so Core hands them back the moment it fails. Your own handling then takes the uncaught error, or Node's default prints its stack and ends your application.
+  - Core does not repair the log file. An error of a transport takes it out of the logger, so later records reach the console alone and the log file keeps the records that reached it, which can stop short of the last ones written. An error of the log file's own stream leaves the transport in place, so the next rotation writes the file again once the cause has cleared.
+- 42913e5: **Three of Core's own dependencies moved, `hono` across a major.**
+  
+  | Dependency                   | From    | To      |
+  | ---------------------------- | ------- | ------- |
+  | `@hono/node-server`          | 2.1.11  | 2.1.13  |
+  | `@scalar/hono-api-reference` | 0.12.30 | 0.12.34 |
+  | `hono`                       | 4.13.24 | 5.0.3   |
+  
+  Five packages they bring moved with them: `@scalar/client-side-rendering` 0.4.29 to 0.4.33, `@scalar/helpers` 0.21.2 to 0.21.5, `@scalar/schemas` 0.23.0 to 0.25.0, `@scalar/types` 0.35.0 to 0.37.0 and `@scalar/validation` 0.6.9 to 0.6.11.
+  
+  These moves add, remove or rename no export of any entry point and change no public type. Every peer range is as it was, zod's floor included, because `@scalar/types` still asks for `zod@^4.6.7`.
+  
+  - **`hono` 5 is ESM only and asks for Node 22.12.0 or later.** Core is ESM and runs on Node 24. The local API serves every route as before, and its log records still name the Project, Collection, Entry or Asset a request addressed.
+  - **An install resolves one copy of `hono`**, because `@scalar/hono-api-reference` 0.12.34 accepts `hono@^4.12.5 || ^5.0.0`.
+  - **`@hono/node-server` 2.1.13 is a security release** of the server the local API runs on, with eight advisories fixed. A request whose path holds a percent-encoded dot segment, such as `%2e%2e`, now gets `400` with an empty body, where the server used to resolve the segment before Core matched a route.
+  - **The page `elek api:start` serves at `/` now declares its language**, `<html lang="en">`, and is otherwise the same HTML.
+  
+  **The reference page at `/` runs on a newer Scalar**, `@scalar/api-reference` 1.89.0 instead of 1.87.1. Core carries that package's browser bundle inside `dist/node`, so a release of Core is what updates it.
+  
+  - **The bundle is 4.90 MB instead of 4.72 MB.**
+  - An operation shows its method, its path and a Test button in a bar under its title, which stays in view while the operation scrolls. Its actions sit beside that bar as icons.
+  - The bundle holds an "Open in" menu for ChatGPT, Claude, Perplexity, Grok and Cursor. Core turns it off with `hideOpenInAiLinks`, so the page shows none of it.
+  - The page still loads no font and asks no host but the one it came from.
+  
+  **`chokidar` moved from 6.0.0 to 6.0.1.** Core's CLI carries it inside `dist/cli` for `elek generate:types --watch`, which regenerates on an Entry change as before.
+  
+  **`docs/api-clients.md` covers TypeScript 7.1.** TypeScript 7.1 compiles generated clients and types without tsdown's deprecation warning, and needs the same `tsconfig.json` as 7.0.
+- 33f8a2c: **`core.logger.saveTail()` writes the log tail as a plain text file at the path your application hands it**, so a person can attach the file to a report and read what they send. No network is involved, and no gunzip step either.
+  
+  ```typescript
+  await core.logger.saveTail({ filePath: '/home/you/Desktop/elek-io-log.txt' });
+  ```
+  
+  - The file opens with a comment header saying what it is, which window it covers and what Core dropped or could not read, then carries the records below it, one JSON object per line. The oldest records the ceiling dropped, the lines no record came out of and the log files whose read stopped early are each stated either way.
+  - It holds what `core.logger.tail()` holds, because both collect the window through one reader: the same marker, the same 24 hours, the same collapsing of repeated records, the same size ceiling and the same scrubbers. A saved file is the same personal data, so ask for consent before you write one.
+  - For `filePath`, a relative path resolves against the working directory of the process, the parent folder has to exist, and a file already there is replaced.
+  - It throws `CoreError` of type `BadRequest` for props it refuses, and of type `Internal` for a folder that is missing, one that Core cannot write to, or a `filePath` that is a folder, naming the reason and the path. A log file of Core's own that it cannot read throws nothing, and the header counts it. A log directory it cannot read throws nothing either, and the file holds the header alone, with both counts at 0. Unlike the calls that write a record, it refuses props with a `CoreError` rather than with a `ZodError`.
+  - Core opens no Project to write it, so it works in read-only mode and on a provisioned copy. A `filePath` inside a Project is written like any other one, so your application checks where it sends the file.
+  - `saveLogTailSchema` and `SaveLogTailProps` are exported on the node entry and the browser entry.
+- 54f4885: **A Collection that holds one Entry carries `holdsOneEntry`, not `isSingleEntry`.** The key says how many Entries the Collection holds rather than naming a kind of Collection, because elek.io gives a Collection that holds one Entry no name of its own. Every message about one says that it holds one Entry, in place of Single Entry.
+  
+  ```typescript
+  const contactDetails = await core.collections.create({
+    projectId: project.id,
+    holdsOneEntry: true,
+    // every other key unchanged
+  });
+  ```
+  
+  **Breaking:** nothing reads `isSingleEntry` any more, neither on a call nor in a file, and there is no migration.
+  
+  - A `collection.json` carrying `isSingleEntry` does not read, so `core.projects.upgrade()` refuses with `Conflict`, naming each such Collection. A read-only Core and a provisioned copy read a Project an older Core wrote without upgrading it. For them, `core.collections.read()` throws `Internal` naming the file and `holdsOneEntry`, the key the file misses, and `core.collections.list()` answers the Collection in `unreadable` rather than in `list`. Nothing reads it as a Collection holding a list.
+  - A theme's `elek.contract.json` carrying `isSingleEntry` is refused with `BadRequest`, naming the file, so `core.contracts.readFromTheme()` and adding a website from that theme both stop.
+  - **The hand step.** In every `collections/{collectionId}/collection.json` of the Project, and in each Collection of every Contract copy under `contracts/{contractId}/{version}.json`, rename the key `isSingleEntry` to `holdsOneEntry`. The default per language of a `text`, `textarea` or `markdown` field in this release asks for its own hand step in the same `collection.json` files and Contract copies, and in every `component.json`. Make both edits in one pass and commit once, then upgrade the Project with `core.projects.upgrade()`. For a theme, make both edits in the Project you export its Contract from, not in its `elek.contract.json`. If you do not have that Project, make one with `elek import:contract` before you install this Core. After the upgrade, export the Contract again with `elek export:contract`, commit it and tag that version again.
+  - `Collection`, `CreateCollectionProps`, `UpdateCollectionProps`, the Collections of a `Contract`, the `CollectionChange` of a Release and the `Collection` schema of `GET /openapi.json` all carry `holdsOneEntry`. `elek generate:types` and `elek generate:client` read every Collection of the Project, so both stop until the key is renamed.
+- cf96e8e: **A Core opens a Project only with its own major and minor.** An older Core used to read a Project a newer one saved and drop at the next save everything it did not know, committing that. Now `project.json` carries the one Core version a Project has. While its major and minor do not match the installed Core, whichever patch is newer, Core refuses to read, save or delete anything in that Project, apart from the calls below and the upgrade itself.
+  
+  - `VersionSkew` carries the reason `older_core_version` or `newer_core_version`, so an app says either "upgrade this Project" or "update elek.io".
+  - `core.projects.list()` answers such a Project in `unreadable` with that reason, its `name` and its `remoteOriginUrl`, so an app names the Project and can delete it. `core.projects.listOutdated()` answers every Project of an older major or minor.
+  - `core.projects.delete()` keeps its own guards and removes a Project that does not open, and `core.projects.getChanges()`, which those guards ask, reads git alone. `core.projects.branches.switch({ branch: 'draft' })` runs on a Project of an older major or minor too, with no options at all, because it commits nothing and discards nothing and `draft` is the branch an upgrade needs.
+  - `core.projects.clone()` keeps a Project of an older major or minor and refuses one of a newer, leaving nothing on this computer. `core.projects.synchronize()` reads the remote's own `project.json` before it integrates anything, so a sync no longer pushes back less than a teammate shared.
+  - A read-only Core and a provisioned copy read a Project of an older major or minor too, because neither writes into it.
+  
+  **An upgrade reads every file first and writes almost nothing.** `core.projects.upgrade()` reads every file of the Project with the installed schemas and changes nothing while one does not read. With a remote it takes in what teammates shared before it writes, refusing a remote a newer Core wrote, and then writes `project.json` and the files a migration changes and no other file, so a teammate's edit of any other file meets no conflict. A teammate's upgrade that comes in this way is the upgrade, so it writes nothing of its own. It shares the result in the same step, and a rule of the sync that breaks keeps the upgraded Project without sharing it and says so.
+  
+  **Breaking: only `project.json` carries a Core version.** Every other file and every object Core answers loses `coreVersion`, which no reader could keep right. A read of a file at a commit migrates from the version that commit's `project.json` names.
+  
+  ```typescript
+  const { list, unreadable } = await core.projects.list({ limit: 0 });
+  
+  for (const project of unreadable) {
+    // "a newer elek.io saved this" or "this Project needs an upgrade"
+    console.log(project.name, project.reason, project.remoteOriginUrl);
+  }
+  ```
+  
+  An application that read `coreVersion` off an Asset, a Collection, a Component, an Entry, a Contract or a Destination reads it off the Project instead. `core.entries.migrate()`, and the same method of the Asset, Collection, Component, Contract and Destination services, takes that version as its first argument, and `core.references.readEntryFileMigrating()` takes the Project's id before the file path.
+  
+  **Breaking: a Contract carries one Core version at its top.** `core.contracts.export()` writes the version of the Core that exported it into `elek.contract.json`, and the Collections and Components inside a Contract carry none. Wherever Core reads a published Contract, it refuses one a newer major or minor exported, and one that names no version at all, as every Contract exported before this release does, with the step that writes one: export it again with `elek export:contract`, commit it and tag that version again. The copy a Project keeps carries no version and follows the Project's own `project.json`.
+
+### Patch Changes
+
+- f3ab90b: **Every code block of the documentation names its language**, so code is colored as the language it is written in and a diagram, a tree or a log reads as plain text instead of being colored as code. The two blocks that show the markup Core's markdown defaults render name HTML.
+  
+  **A block that shows a file names it in a comment on its first line.** The workflow in `docs/provisioning.md` is `.github/workflows/deploy.yml`, the Astro page that lists Assets in `docs/usage.md` is `src/pages/assets.astro`, and in `docs/markdown-content.md` the page with a collected footnotes section is the `src/pages/posts/[slug].astro` above it while the React renderers are `src/components/MdastContent.tsx`. The name reads as a comment on GitHub and in the installed package, and a renderer that takes a file name from a first-line comment shows it as the block's head instead.
+  
+  No export, type or behavior changes, and every page answers what it answered before.
+
 ## 0.31.0
 
 ### Minor Changes

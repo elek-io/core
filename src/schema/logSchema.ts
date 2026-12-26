@@ -221,3 +221,18 @@ export const logTailSchema = z.object({
   data: z.string(),
 });
 export type LogTail = z.infer<typeof logTailSchema>;
+
+/**
+ * The props of `core.logger.saveTail()`
+ *
+ * `filePath` is where the file lands, with the same contract as
+ * `core.assets.save()`: a relative path resolves against the working
+ * directory of the process, the parent folder has to exist, and a file
+ * already there is overwritten.
+ *
+ * @see ../../contributing/logging.md
+ */
+export const saveLogTailSchema = z.strictObject({
+  filePath: z.string().readonly(),
+});
+export type SaveLogTailProps = z.infer<typeof saveLogTailSchema>;

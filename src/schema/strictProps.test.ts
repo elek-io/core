@@ -112,6 +112,7 @@ const propsOfACall: Record<string, Record<string, unknown>> = {
   signUpSchema: {},
 
   logSchema: {},
+  saveLogTailSchema: {},
 
   setUserSchema: { userType: 'local' },
 
