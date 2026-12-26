@@ -57,6 +57,9 @@ export type * from './util/releasePreparation.js';
 // Which of a theme's versions is a pre-release, so a consumer offering one
 // reads it the way Core does rather than deriving the rule again
 export { isPreReleaseVersion } from './util/theme.js';
+// Which part of a git address is a credential, so a consumer masking one
+// reads it the way Core's own refusal does
+export * from './util/gitAddress.js';
 
 /**
  * One step of `dispose()`, as a stall names it.

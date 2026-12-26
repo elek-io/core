@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  addressCredential,
   extractText,
   footnoteWayBackIdentifier,
   isInTightListItem,
@@ -11,7 +12,12 @@ import {
   taskItemChecked,
   uuid,
   uuidSchema,
+  type AddressCredential,
+  type DestinationIssue,
+  type KeptVersion,
   type MdastNodeContext,
+  type ReleasePreparation,
+  type SwitchedVersion,
 } from './index.browser.js';
 
 describe('Browser', function () {
@@ -85,6 +91,25 @@ describe('Browser', function () {
     };
     const inNote: MdastNodeContext = { index: 0, ancestors: [note] };
     expect(footnoteWayBackIdentifier(inNote)).toBe('n1');
+  });
+
+  it('should expose what an app in a renderer branches on', function () {
+    expectTypeOf<DestinationIssue>().toHaveProperty('issue');
+    expectTypeOf<KeptVersion>().toHaveProperty('outcome');
+    expectTypeOf<SwitchedVersion>().toHaveProperty('issues');
+    expectTypeOf<ReleasePreparation>().toHaveProperty('destinationIssues');
+  });
+
+  it('should expose which part of a git address is a credential', function () {
+    expectTypeOf(addressCredential).toBeFunction();
+    expectTypeOf<AddressCredential>().toEqualTypeOf<{
+      value: string;
+      start: number;
+    }>();
+    expect(
+      addressCredential('https://anna:ghp_secret@github.com/acme/theme.git')
+    ).toEqual({ value: 'anna:ghp_secret', start: 8 });
+    expect(addressCredential('ssh://git@github.com/acme/theme.git')).toBeNull();
   });
 
   it('should expose the extractText helper', function () {
