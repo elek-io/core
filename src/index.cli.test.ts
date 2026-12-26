@@ -784,13 +784,17 @@ describe('CLI', function () {
         command: 'node',
         args: [...args, '--author-name', 'Agentur Pagelkau'],
       })
-    ).rejects.toThrow('Pass --author-email, --author-url, or both');
+    ).rejects.toThrow(
+      'An author gives an email address, a link, or both. Pass --author-email or --author-url.'
+    );
     await expect(
       execCommand({
         command: 'node',
         args: [...args, '--author-email', 'hallo@pagelkau.example'],
       })
-    ).rejects.toThrow('Pass --author-name');
+    ).rejects.toThrow(
+      'An author gives a name beside its email address or its link. Pass --author-name.'
+    );
   });
 
   it('should add a website via the website:add command', async function () {
