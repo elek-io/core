@@ -57,6 +57,16 @@ describe('addressCredential', function () {
       'ssh://anna:@github.com/acme/dealer-theme.git',
       '',
     ],
+    [
+      'the userinfo of an https address whitespace leads, as a field passes it',
+      '  https://anna:ghp_secret@github.com/acme/dealer-theme.git',
+      'anna:ghp_secret',
+    ],
+    [
+      'the password of an ssh address whitespace leads',
+      '\t ssh://anna:ghp_secret@github.com/acme/dealer-theme.git',
+      'ghp_secret',
+    ],
   ];
   for (const [label, address, value] of carried) {
     it(`finds ${label}`, function () {

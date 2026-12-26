@@ -2,8 +2,12 @@
  * The scheme and the userinfo of an address, up to the last `@` of its
  * authority, which is the one every client reads as the delimiter. Stopping
  * at `/`, `?` and `#` keeps an `@` in a path or a query string out of it.
+ *
+ * Whitespace before the scheme belongs to the match, so an address that
+ * reaches the rule untrimmed, such as the text of a form field, hides no
+ * credential.
  */
-const ADDRESS_USERINFO = /^([\w+.-]+):\/\/([^/?#]*)@/;
+const ADDRESS_USERINFO = /^(\s*)([\w+.-]+):\/\/([^/?#]*)@/;
 
 /** What of an address is a credential, and where it stands in it. */
 export interface AddressCredential {
@@ -21,17 +25,18 @@ export interface AddressCredential {
  * Under http and https the whole userinfo is the credential, because that is
  * where git takes a token. Under every other scheme the password alone is.
  *
- * @see ../../contributing/git-credentials.md
+ * @see ../../docs/git-and-sync.md
  */
 export function addressCredential(address: string): AddressCredential | null {
   const match = ADDRESS_USERINFO.exec(address);
   if (match === null) {
     return null;
   }
-  const scheme = (match[1] ?? '').toLowerCase();
-  const userinfo = match[2] ?? '';
-  // What `scheme://` takes up, which is where the userinfo begins
-  const start = scheme.length + 3;
+  const lead = match[1] ?? '';
+  const scheme = (match[2] ?? '').toLowerCase();
+  const userinfo = match[3] ?? '';
+  // What the whitespace and `scheme://` take up, where the userinfo begins
+  const start = lead.length + scheme.length + 3;
   if (scheme === 'http' || scheme === 'https') {
     return { value: userinfo, start };
   }
