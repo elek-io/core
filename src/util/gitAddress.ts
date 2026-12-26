@@ -13,7 +13,7 @@ const ADDRESS_USERINFO = /^(\s*)([\w+.-]+):\/\/([^/?#]*)@/;
 export interface AddressCredential {
   /** Empty where the part is there and holds nothing */
   value: string;
-  /** Where the value starts in the address, counted in characters */
+  /** Where the value starts in the address, counted in UTF-16 code units */
   start: number;
 }
 

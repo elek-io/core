@@ -170,7 +170,7 @@ addressCredential('ssh://git@github.com/acme/dealer-site.git'); // null
 ```
 
 - Under `http` and `https` the whole user information is the credential, because that is where git takes a token. Under every other scheme the password alone is, since a lone user is the login name there.
-- `start` is where the value begins in the address, counted in characters, so `address.slice(start, start + value.length)` is the credential itself.
+- `start` is where the value begins in the address, counted in UTF-16 code units as `String.length` counts them, so `address.slice(start, start + value.length)` is the credential itself.
 - A part that is there and holds nothing, such as the user of `https://@github.com/acme/dealer-site.git`, is a credential too, with an empty `value`. A mask that would show as nothing can skip it.
 - A refusal of an unsafe address never repeats the address, because a credential can hold a character that masking a text does not find, such as a space.
 - The SSH shorthand `git@github.com:acme/dealer-site.git` carries no scheme, so it carries no credential either.
