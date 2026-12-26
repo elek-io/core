@@ -41,7 +41,7 @@ const contract = await core.contracts.export({
 - `author` is who made the theme, as the theme itself states it and with nothing verified: a `name`, and an `email`, a `url` or both. `null` stands for the contact it leaves out, and `author: null` says the theme states nobody.
   - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address. Neither is checked beyond its shape, because both are what the theme claims about itself.
   - Give the address of the company rather than of a person. Every client Project keeps the Contract in its Git history.
-- `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text, so `{}` is refused.
+- `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text of at most 512 characters, so `{}` and a longer text are both refused.
   - An import adds no language to a Project for it, see [changing a theme's Contract](#changing-a-themes-contract).
 - `author` and `description` left out of `export()` are written as `null`. Core takes neither from a `package.json`.
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.

@@ -478,7 +478,7 @@ The package installs an `elek` binary. Run a command with `--help` to see all ar
   - `--contract-version` is required on every run, because a Project never rewrites the copy of a version it keeps, so a changed Contract is a new version. It is not `--version`, which answers with the CLI's own version.
   - `--destination-type` is `website`, the one type there is.
   - An author gives `--author-email`, `--author-url` or both, beside `--author-name`. Give the address of the company rather than of a person, because every client Project keeps the Contract in its Git history.
-  - `--description` needs `--description-language`, which has no default. The run sets that one language and keeps every other language the file carries, so two runs state two languages.
+  - `--description` needs `--description-language`, which has no default, and holds at most 512 characters. The run sets that one language and keeps every other language the file carries, so two runs state two languages.
   - No option clears an author or a description. Write `null` into the file, which a rerun keeps.
   - See [`destinations.md`](./destinations.md#a-contract).
 - `elek import:contract [dir] --default-language <code>` - make a new Project from the `elek.contract.json` in `dir`, which defaults to the current directory, under the Contract's own Collection and Component ids, and print its id.

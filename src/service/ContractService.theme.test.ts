@@ -293,6 +293,25 @@ describe('reading a Contract from a theme', function () {
     );
   });
 
+  it('refuses a theme whose description passes the cap of one language', async function () {
+    const theme = await createFakeTheme();
+    await theme.release({
+      tag: 'v1.0.0',
+      files: contractFileOf({
+        ...at('1.0.0'),
+        description: { en: 'a'.repeat(513) },
+      }),
+    });
+
+    // What a theme writes reaches every client Project's history, so the
+    // text it states is bounded where Core reads it
+    await expectCoreError(
+      core.contracts.readFromTheme({ url: theme.url }),
+      'BadRequest',
+      'is no Contract:'
+    );
+  });
+
   it('refuses a Contract a newer Core exported, naming both versions', async function () {
     const theme = await createFakeTheme();
     await theme.release({

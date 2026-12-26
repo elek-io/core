@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import {
-  partialTranslatableStringSchema,
+  partialTranslatableRecordOf,
   supportedLanguageSchema,
   uuidSchema,
   versionSchema,
@@ -53,14 +53,18 @@ export type ContractAuthor = z.infer<typeof contractAuthorSchema>;
  * languages, as a Collection's and a Component's description are. `null` is
  * the one way to say the theme states none, so an empty record is refused
  * rather than read as a second way to say it.
+ *
+ * Each language holds 512 characters at most, which is a short paragraph.
+ * The cap sits here rather than on the shared translatable string, so it
+ * reaches no label, Collection or Component, and it ships with the key
+ * because a cap added later would stop a kept copy that reads today.
  */
-const contractDescriptionSchema = partialTranslatableStringSchema.refine(
-  (description) => Object.keys(description).length > 0,
-  {
-    message:
-      'A description names at least one language. Use null for no description',
-  }
-);
+const contractDescriptionSchema = partialTranslatableRecordOf(
+  z.string().trim().min(1).max(512)
+).refine((description) => Object.keys(description).length > 0, {
+  message:
+    'A description names at least one language. Use null for no description',
+});
 
 /**
  * What a theme states it needs, as Collections and Components in Core's own

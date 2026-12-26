@@ -321,6 +321,30 @@ describe('ContractService', function () {
       );
     });
 
+    it('refuses a description of more than 512 characters in one language', async function () {
+      const atTheCap = 'a'.repeat(512);
+
+      const contract = await core.contracts.export({
+        projectId,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+        destinationType: 'website',
+        description: { en: atTheCap },
+      });
+
+      expect(contract.description).toEqual({ en: atTheCap });
+      await expectCoreError(
+        core.contracts.export({
+          projectId,
+          name: '@acme/dealer-site',
+          version: '1.0.0',
+          destinationType: 'website',
+          description: { en: `${atTheCap}a` },
+        }),
+        'BadRequest'
+      );
+    });
+
     it('refuses a Destination type Core does not know, and one left out', async function () {
       await expectCoreError(
         core.contracts.export({
