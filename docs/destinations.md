@@ -16,20 +16,34 @@ One theme runs many websites, and one Project keeps each Contract once however m
 
 ## A Contract
 
-A Contract is a set of Collections and Components in Core's own schemas, plus a name and a version. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
+A Contract is a set of Collections and Components in Core's own schemas, plus a name, a version, the type of Destination it is for, who made the theme and what it is for. There is no second way to define a field, so every field type, constraint and validation rule a Collection has, a Contract has too.
 
 ```typescript
 const contract = await core.contracts.export({
   projectId: project.id,
   name: '@acme/dealer-site',
   version: '1.0.0',
+  destinationType: 'website',
+  author: {
+    name: 'Acme GmbH',
+    email: 'hello@acme.example',
+    url: 'https://acme.example',
+  },
+  description: { en: 'A site for car dealers', de: 'Eine Haendlerseite' },
 });
 ```
 
 - `coreVersion` at its top is the exact version of the Core that exported the Contract, and the one version a published Contract carries.
   - Wherever Core reads a published Contract, a theme's `elek.contract.json` and the one you pass to `import()` included, one a newer major or minor exported is refused with `VersionSkew`.
-  - One that names no version at all is refused with the step that writes one. One an older Core exported is read, see [`schema-changes.md`](./schema-changes.md#which-core-opens-a-project).
-  - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`, so every copy written before this release is read.
+  - One that names no version at all is refused with the step that writes one.
+  - The copy a Project keeps of a version a website uses carries no version of its own. It follows the Project's `project.json`.
+- `destinationType` is the type of Destination a theme on this Contract is, which is `website`. Core guesses none, so a published Contract that states no type is refused with the edit that writes it, wherever Core reads one.
+- `author` is who made the theme, as the theme itself states it and with nothing verified: a `name`, and an `email`, a `url` or both. `null` stands for the contact it leaves out, and `author: null` says the theme states nobody.
+  - Core refuses an `email` that is no email address and a `url` that is no `http` or `https` address, and checks nothing else about either.
+  - Give the address of the company rather than of a person. Every client Project keeps the Contract in its Git history.
+- `description` is what the theme is for, one text per language, in whatever set of languages the theme writes, and `null` says it states none. Each language names a text, so `{}` is refused.
+  - An import adds no language to a Project for it, see [changing a theme's Contract](#changing-a-themes-contract).
+- `author` and `description` left out of `export()` are written as `null`. Core takes neither from a `package.json`.
 - `collections` and `components` hold `collection.json` and `component.json` files as they are, their ids included. Field definition ids are the identity a Mapping binds to.
 - So a Contract carries every Collection's and Component's name, slug and description, each Collection's icon, whether it holds one Entry and which field definition titles its Entries, and the labels, descriptions and validation rules of their field definitions, in every language of the Project. No Entry, Asset or Value goes with it.
 - It carries each field definition's default too. A `text`, `textarea` or `markdown` default holds one Value per language, and a language the theme leaves out stays empty, see [a theme's own words](#a-themes-own-words).
@@ -37,7 +51,16 @@ const contract = await core.contracts.export({
 - `name` is a package-like name of lowercase words, optionally scoped as `@scope/name`.
 - Every Collection and Component a field definition points at is included. A field definition naming one the Project does not hold throws `BadRequest` naming it, rather than writing a Contract whose references lead nowhere.
 
-`export()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek export:contract`, see [the CLI](./usage.md#the-cli).
+`export()` writes nothing. Write it to the theme's repository as `elek.contract.json` with `elek export:contract`, which states the same keys as options:
+
+```bash
+elek export:contract --project <id> --contract-version 1.0.0 \
+  --name @acme/dealer-site --destination-type website \
+  --author-name "Acme GmbH" --author-email hello@acme.example \
+  --description "A site for car dealers" --description-language en
+```
+
+A rerun keeps every one of them, so a later version repeats `--contract-version` alone, see [the CLI](./usage.md#the-cli).
 
 ## Changing a theme's Contract
 
@@ -51,11 +74,11 @@ elek export:contract --project <id> --contract-version 1.1.0
 
 1. `elek import:contract` makes a new Project from the `elek.contract.json` in the directory, under the Contract's own Collection and Component ids, and prints its id.
 2. Change its Collections and Components, in elek.io Desktop or through Core.
-3. `elek export:contract` writes the next version over the file, keeping its name. Tag it to release it, see [reading a theme's Contract](#reading-a-themes-contract).
+3. `elek export:contract` writes the next version over the file, keeping its name, its Destination type, its author and its description. Tag it to release it, see [reading a theme's Contract](#reading-a-themes-contract).
 
 `core.contracts.import({ contract, name, description, defaultLanguage })` does the same from code and answers the new Project.
 
-- The Project supports every language the Contract's names, descriptions and labels carry, and `defaultLanguage`. A label missing one of them stays as it was exported.
+- The Project supports every language the Collections and Components of the Contract carry in their names, descriptions and labels, and `defaultLanguage`. A label missing one of them stays as it was exported. The Contract's own `description` adds no language, because it is what the theme says about itself.
 - Each Component and then each Collection is committed as a `create` on `draft`. The Project holds no Entry, no Contract and no Destination.
 - Import is the only call that writes a Collection or a Component under an id it is given. `collections.create()` and `components.create()` always pick a new one.
 - `elek import:contract` names the Project after the Contract, and describes it by the Contract's name and version, unless `--name` and `--description` say otherwise.
@@ -135,6 +158,7 @@ theme.commit; // the commit the Contract was read from
 | The address cannot be read at all, because nothing is there or this machine cannot reach it | `Internal`, with the git command that failed on the `cause` |
 | The address tagged no version | `PreconditionFailed`, reason `theme_without_version` |
 | The version is not tagged there, or holds no `elek.contract.json` | `NotFound` |
+| The `elek.contract.json` states no Destination type | `BadRequest`, naming the edit that writes one |
 | The `elek.contract.json` is no Contract, does not parse as JSON, or carries another version than its tag | `BadRequest` |
 
 ## Adding a website
@@ -142,7 +166,6 @@ theme.commit; // the commit the Contract was read from
 ```typescript
 const website = await core.destinations.create({
   projectId: project.id,
-  destinationType: 'website',
   name: 'autohaus-ebersfelde.de',
   url: 'https://github.com/acme/dealer-site.git',
 });
@@ -185,7 +208,8 @@ const before = await core.destinations.read({
 });
 ```
 
-- `destinationType` says what a Destination is, and `website` is the one type there is. A type Core does not know throws `BadRequest` and writes nothing.
+- `create()` names no type of Destination. The Destination takes the `destinationType` its theme's Contract states, and `website` is the one type there is. A Contract stating no type, or one Core does not know, throws `BadRequest` and writes nothing.
+- The copy the Project keeps carries the Contract's `destinationType`, `author` and `description`, so an app shows who made the theme and what it is for without reading the theme again.
 - `read()` takes a `commitHash` to read the Destination as it was at that commit, and `history()` lists the commits that wrote its own `destination.json`, newest first, rather than the Project's own history.
 - `core.destinations.isDestination(object)` says whether an object is one, and `core.destinations.migrate(file)` brings a `destination.json` an older Core wrote into today's shape. `core.contracts.migrate(file)` does the same for a `contract.json`.
 - Upgrading a Project rewrites both with every other object file, see [schema evolution](./features.md#schema-evolution).
@@ -455,7 +479,7 @@ Each of these is refused before anything is written, so the Project keeps the ad
 ```
 
 - `contract.json` names where the Contract comes from, `{ "type": "git", "url": "..." }` for a theme's address. `core.contracts.update()` changes it for a theme that moved, see [moving a theme to another address](#moving-a-theme-to-another-address).
-- A `{version}.json` copy carries the Contract as it was read and the commit of its origin it came from, so the Project stays self-contained and offline.
+- A `{version}.json` copy carries the Contract as it was read, its `destinationType`, `author` and `description` included, and the commit of its origin it came from, so the Project stays self-contained and offline.
 - A copy is never rewritten. A version already kept is the one a Destination keeps using.
 - A Destination holds a copy's version under `contract.version` for the one it uses, and under `waiting.version` with a Mapping of its own for a newer one that waits.
 - It holds what it created from its theme under `createdFromTheme`, so an app groups those Collections under the website and a second create uses the Components the first one made.

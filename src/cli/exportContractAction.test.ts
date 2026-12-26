@@ -51,11 +51,15 @@ describe('exportContractAction', function () {
       outDir,
       name: '@acme/dealer-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     const contract = await written();
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.0.0');
+    expect(contract.destinationType).toEqual('website');
+    expect(contract.author).toBeNull();
+    expect(contract.description).toBeNull();
     expect(contract.collections.map(({ id }) => id)).toEqual([collection.id]);
     expect(contract.components).toHaveLength(1);
   });
@@ -68,6 +72,7 @@ describe('exportContractAction', function () {
       outDir: fresh,
       name: '@acme/fresh-site',
       version: '1.0.0',
+      destinationType: 'website',
     });
 
     expect((await written(fresh)).name).toEqual('@acme/fresh-site');
@@ -79,6 +84,71 @@ describe('exportContractAction', function () {
     const contract = await written();
     expect(contract.name).toEqual('@acme/dealer-site');
     expect(contract.version).toEqual('1.0.0');
+    expect(contract.destinationType).toEqual('website');
+  });
+
+  it('needs a Destination type on a first run', async function () {
+    const first = Path.join(core.options.dataDir, 'first-typed-theme');
+
+    await expectCoreError(
+      exportContractAction({
+        project: projectId,
+        outDir: first,
+        name: '@acme/dealer-site',
+        version: '1.0.0',
+      }),
+      'BadRequest',
+      'Pass --destination-type.'
+    );
+
+    expect(await Fs.pathExists(Path.join(first, CONTRACT_FILE_NAME))).toEqual(
+      false
+    );
+  });
+
+  it('keeps each part of the author and each language of the description', async function () {
+    await exportContractAction({
+      project: projectId,
+      outDir,
+      version: '1.0.0',
+      authorName: 'Acme GmbH',
+      authorEmail: 'hello@acme.example',
+      description: 'A site for car dealers',
+      descriptionLanguage: 'en',
+    });
+
+    // A run that names one part takes the rest from the file, and one that
+    // names one language keeps the others
+    await exportContractAction({
+      project: projectId,
+      outDir,
+      version: '1.0.0',
+      authorUrl: 'https://acme.example',
+      description: 'Eine Haendlerseite',
+      descriptionLanguage: 'de',
+    });
+
+    const contract = await written();
+    expect(contract.author).toEqual({
+      name: 'Acme GmbH',
+      email: 'hello@acme.example',
+      url: 'https://acme.example',
+    });
+    expect(contract.description).toEqual({
+      en: 'A site for car dealers',
+      de: 'Eine Haendlerseite',
+    });
+
+    // A null the theme's author writes into the file is kept, which is the
+    // one way to clear either
+    await Fs.outputJson(Path.join(outDir, CONTRACT_FILE_NAME), {
+      ...(await written()),
+      author: null,
+      description: null,
+    });
+    await exportImpliedRerun();
+    expect((await written()).author).toBeNull();
+    expect((await written()).description).toBeNull();
   });
 
   it('takes the version from every run, never from the file', function () {
@@ -209,6 +279,11 @@ describe('exportContractAction', function () {
         outDir,
         name: '@acme/dealer-site',
         version: '1.0.0',
+        authorName: 'Hannah Vogel',
+        authorEmail: 'hannah@acme.example',
+        authorUrl: 'https://acme.example/hannah',
+        description: 'What the agency wrote about itself',
+        descriptionLanguage: 'en',
       });
     } finally {
       // Read before restoring, which drops what the spy recorded
@@ -222,6 +297,14 @@ describe('exportContractAction', function () {
     expect(logFile).toContain(projectId);
     expect(logFile).not.toContain('@acme/dealer-site');
     expect(logFile).not.toContain(outDir);
+    for (const stated of [
+      'Hannah Vogel',
+      'hannah@acme.example',
+      'https://acme.example/hannah',
+      'What the agency wrote about itself',
+    ]) {
+      expect(logFile).not.toContain(stated);
+    }
   });
 
   it('refuses a Project it cannot read, leaving the Contract as it was', async function () {
