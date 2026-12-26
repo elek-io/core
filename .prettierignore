@@ -2,3 +2,7 @@ pnpm-lock.yaml
 src/test/tmp/project-export.json
 CHANGELOG.md
 .changeset/README.md
+
+# The copy of the shapes of the files Core stores. Its own test writes it, in
+# a format of its own, see src/schema/storedFileShapes.test.ts
+src/schema/storedFileShapes.json

@@ -53,7 +53,11 @@ import {
 } from '../util/contract.js';
 import { contractComponentsNeeded } from '../util/contractCreate.js';
 import { classifyUnsafeAddress } from '../util/git.js';
-import { isFileNotFound, type PathTo } from '../util/node.js';
+import {
+  isFileNotFound,
+  themeContractFileIn,
+  type PathTo,
+} from '../util/node.js';
 import { CoreError, datetime, uuid } from '../util/shared.js';
 import {
   newestThemeVersion,
@@ -602,7 +606,7 @@ export class ContractService extends AbstractEntityService {
       const read = await this.gitService.readFileAtRemoteTag({
         url,
         tag,
-        filePath: Path.join(scratchPath, CONTRACT_FILE_NAME),
+        filePath: themeContractFileIn(scratchPath),
         scratchPath,
       });
       const contract = parseContract(

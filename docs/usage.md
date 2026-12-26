@@ -50,7 +50,7 @@ The resolved options are exposed on `core.options`, and the running Core version
 - **`dataDir`** sets the data directory everything lives in, see [`storage-layout.md`](./storage-layout.md). It takes precedence over the `ELEK_IO_DATA_DIR` environment variable, which takes precedence over the default `~/elek.io`.
   - Relative paths are resolved against the current working directory once at construction. `~` is not expanded, that is a shell feature, so pass an absolute path or let the shell expand it.
   - The directory does not need to exist, Core creates it. An empty or whitespace-only value throws a `CoreError`.
-  - The resolved absolute path is exposed as `core.options.dataDir`, and `core.util.pathTo` builds every path from it.
+  - The resolved absolute path is exposed as `core.options.dataDir`, and `core.util.pathTo` builds every path from it, apart from its `*In` members, which take a root of their own.
 - **`log.level`** is the lowest level Core's own logger writes, one of `error`, `warn`, `info` and `debug`. It takes precedence over the `ELEK_IO_LOG_LEVEL` environment variable, which takes precedence over the default `info`.
   - A value that is none of the four throws a `CoreError`, so a typo says so instead of quietly leaving the logs as they were.
   - Set it to `error` where Core is a library inside another tool's output, such as an Astro build. It reaches Core's own logger only, so whatever the host tool logs is untouched, see [Astro integration](#astro-integration).

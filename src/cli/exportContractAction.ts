@@ -9,6 +9,7 @@ import {
   type ExportContractProps,
   type SupportedLanguage,
 } from '../schema/index.js';
+import { themeContractFileIn } from '../util/node.js';
 import { CoreError } from '../util/shared.js';
 import { getCore } from './util.js';
 
@@ -57,7 +58,7 @@ interface MissingValue {
 export const exportContractAction = async (props: ExportContractProps) => {
   const core = getCore();
   const resolvedOutDir = Path.resolve(props.outDir);
-  const filePath = Path.join(resolvedOutDir, CONTRACT_FILE_NAME);
+  const filePath = themeContractFileIn(resolvedOutDir);
   const previous = await readPrevious(filePath);
   const stated = resolveProps({ filePath, previous, given: props });
 

@@ -16,6 +16,7 @@ import {
   mappingIssuesOf,
 } from '../util/destinationCheck.js';
 import type { DestinationIssue } from '../util/destinationIssue.js';
+import { copiedAssetsFileIn } from '../util/node.js';
 import { collectReferencesInValue } from '../util/valueReferences.js';
 import {
   buildEntryValuesSchema,
@@ -28,7 +29,6 @@ import {
   type ElekConfig,
 } from './elekConfig.js';
 import {
-  copiedAssetsPath,
   readCopiedAssets,
   staleFilesOf,
   writeCopiedAssets,
@@ -329,7 +329,7 @@ export function elekAssetsLoader<const T extends ElekConfig>(
       `Loading elek.io Assets of Project "${alias}", saving images to "${imageDir}" and every other file to "${publicDir}"`
     );
 
-    const recordPath = copiedAssetsPath(root, alias);
+    const recordPath = copiedAssetsFileIn(root, alias);
     const recorded = await readCopiedAssets({
       path: recordPath,
       alias,

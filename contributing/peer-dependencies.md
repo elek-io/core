@@ -65,6 +65,8 @@ Re-check whenever you bump `zod`, `astro`, `@scalar/*`, `@hono/zod-openapi`, or 
 3. Run `pnpm dedupe` and confirm the guard passes.
 4. Add a changeset. Raising the floor is a breaking change for consumers pinned below it.
 
+A `zod` or `@hono/zod-openapi` update can also write one stored shape another way, which the suite reads as a changed shape. Such an update waits for a Core minor, see [the shape of a stored file](./testing.md#the-shape-of-a-stored-file).
+
 ## dugite (`^3.2.3`, required)
 
 dugite is the git bindings the Node entry runs every Project operation through (see `src/service/GitService.ts`). It does not brand its types by version, so there is no single-copy problem here. A range is still better than an exact pin, because an exact peer forces every consumer onto one release and risks a peer conflict.

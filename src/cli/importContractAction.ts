@@ -5,7 +5,7 @@ import {
   type ImportContractProps,
 } from '../schema/index.js';
 import { parseContract } from '../util/contract.js';
-import { isFileNotFound } from '../util/node.js';
+import { isFileNotFound, themeContractFileIn } from '../util/node.js';
 import { CoreError } from '../util/shared.js';
 import { getCore } from './util.js';
 
@@ -26,7 +26,7 @@ export const importContractAction = async ({
   description,
 }: ImportContractProps) => {
   const core = getCore();
-  const filePath = Path.join(Path.resolve(dir), CONTRACT_FILE_NAME);
+  const filePath = themeContractFileIn(Path.resolve(dir));
   const text = await Fs.readFile(filePath, 'utf8').catch((error: unknown) => {
     if (isFileNotFound(error)) {
       throw CoreError.notFound(

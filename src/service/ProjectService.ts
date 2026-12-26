@@ -89,7 +89,7 @@ import {
   migrating,
   projectMigrations,
 } from './migrations/index.js';
-import { isNotEmpty, PROVISIONED_MARKER } from '../util/node.js';
+import { isNotEmpty, projectFileIn, PROVISIONED_MARKER } from '../util/node.js';
 import { collectionUpdateProps } from '../util/collection.js';
 import { acceptedContentLossOf } from '../util/contentLoss.js';
 import { redactUrlCredentials } from '../util/git.js';
@@ -282,7 +282,7 @@ export class ProjectService
         // Read loosely, so a Project an older Core wrote comes down and
         // shows with its upgrade rather than failing the download
         const json = await this.jsonFileService.unsafeRead(
-          Path.join(tmpProjectPath, 'project.json')
+          projectFileIn(tmpProjectPath)
         );
         const loose = upgradeableFileSchema.parse(json);
         const comparison = compareCoreVersion(loose.coreVersion);
@@ -536,7 +536,7 @@ export class ProjectService
     path: string
   ): Promise<void> {
     const projectFile = migrateProjectSchema.parse(
-      await this.jsonFileService.unsafeRead(Path.join(path, 'project.json'))
+      await this.jsonFileService.unsafeRead(projectFileIn(path))
     );
     if (projectFile.id !== id) {
       throw CoreError.badRequest(
