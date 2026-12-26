@@ -138,6 +138,7 @@ describe('importContractAction', function () {
     const foreign = Path.join(core.options.dataDir, 'foreign-theme');
     await Fs.outputJson(Path.join(foreign, CONTRACT_FILE_NAME), {
       coreVersion: core.coreVersion,
+      destinationType: 'website',
       something: 'else',
     });
     const before = await core.projects.count();
