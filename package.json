@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",
-    "@hono/zod-openapi": "1.6.4",
+    "@hono/zod-openapi": "1.7.0",
     "@scalar/hono-api-reference": "0.12.34",
     "@sindresorhus/slugify": "4.0.1",
     "fs-extra": "11.4.1",
